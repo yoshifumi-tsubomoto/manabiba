@@ -1,0 +1,5855 @@
+/**
+ * マナビバ ― 学びのログが集まる場所
+ * Code.gs：サーバー側の処理をすべてこの1ファイルにまとめる（手作業で貼り付けやすくするため）
+ *   1. 画面の振り分け・本人確認
+ *   2. データ（シートの読み書き・セットアップ・名簿）
+ * 画面はすべて App.html の1ファイル。校内版だけの機能は GradeLocal.gs（配布版には入れない）。
+ *
+ * 画面（URL の ?p= で切り替える）
+ *   （なし）  生徒のホーム
+ *   teach     授業の開始・ノートの配布・設定（教師）
+ *   board     教室用：提出状況／みんなのノート（教師）
+ *   eval      評価（教師）
+ *   grade     成績処理（教師）
+ *   setup     初回セットアップ（教師。データ用シートがまだ無いときは自動でここ）
+ */
+
+const APP_NAME = 'マナビバ';
+const APP_VERSION = '0.5.0';
+
+const TEACHER_PAGES = ['teach', 'board', 'eval', 'grade', 'setup', 'hw'];
+const EVAL_PAGES = ['eval', 'grade', 'hw'];
+/** できあがった画面（それ以外は「準備中」と表示する） */
+const BUILT_PAGES = ['teach', 'setup', 'board', 'eval', 'grade', 'hw'];
+
+function doGet(e) {
+  const p = (e && e.parameter && e.parameter.p) || '';
+  if (p === 'devapi') return devApi_(e.parameter);
+  try {
+    migrate_();
+    const me = whoAmI_();
+    if (!isSetupDone_()) {
+      if (!me.isTeacher) return message_('準備中です', 'このアプリはまだ準備中です。先生の準備が終わるまでお待ちください。');
+      return page_('setup', 'セットアップ', { me: me });
+    }
+    // ノートのページの「＋ページを足す」から来たとき（生徒）
+    // スライドの「✍ 手で書く」・手書きの画像から来たとき（生徒）：そのページの手書きの画面を開く
+    if (p === 'ink') {
+      if (!me.student) return message_('名簿に見つかりません', 'このリンクは生徒のアカウントで開いてください。');
+      return page_('student', '手で書く', { me: me, ink: { lesson: String(e.parameter.l || ''), page: String(e.parameter.pg || '') } });
+    }
+    if (p === 'add') {
+      if (!me.student) return message_('名簿に見つかりません', 'このリンクは生徒のアカウントで開いてください。');
+      return page_('student', 'ページを足す', { me: me, add: { lesson: String(e.parameter.l || ''), unit: String(e.parameter.u || '') } });
+    }
+    // 評価用は鍵が合うときだけ。合わないときは、評価用があることもわからないように教師用の最初の画面にする
+    const evalOk = EVAL_PAGES.indexOf(p) >= 0 && me.isTeacher && String(e.parameter.k || '') === evalKey_();
+    if (TEACHER_PAGES.indexOf(p) >= 0 && (EVAL_PAGES.indexOf(p) < 0 || evalOk)) {
+      if (!me.isTeacher) return message_('この画面は開けません', 'この画面は先生だけが開けます。');
+      const map = { teach: ['teach', '授業'], board: ['board', '教室'], eval: ['eval', '評価'], grade: ['grade', '成績処理'], setup: ['setup', 'セットアップ'], hw: ['teach', '宿題'] };
+      if (BUILT_PAGES.indexOf(p) < 0) return message_(map[p][1] + '（準備中）', 'この画面は次の段階で作ります。');
+      let tab = String((e && e.parameter && e.parameter.tab) || '');
+      if (p === 'hw') tab = 'hw'; else if (tab === 'hw') tab = '';
+      return page_(map[p][0], map[p][1], { me: me, lesson: String((e && e.parameter && e.parameter.l) || ''), tab: tab, group: tab === 'hw' ? 'eval' : '' });
+    }
+    // 先生は最初に「授業」の画面。生徒のホームの見え方は ?p=me で確かめる（名簿にテスト用の行があるとき）
+    if (me.isTeacher && p !== 'me') {
+      return page_('teach', '授業', { me: me, tab: String((e && e.parameter && e.parameter.tab) || '').replace(/^hw$/, '') });
+    }
+    if (!me.student && me.isTeacher && p === 'me') {
+      return message_('生徒の画面は生徒のアカウントで', '先生のアカウント（' + me.email + '）は名簿にないので、生徒のホームの見え方はここでは確かめられません。生徒のアカウント（授業で使う Chromebook など）で、同じURLを開いて確かめてください。');
+    }
+    if (!me.student) {
+      return message_('名簿に見つかりません', 'ログインしているアカウント（' + me.email + '）が名簿に見つかりませんでした。学校のアカウントでログインしているか確かめて、先生に知らせてください。');
+    }
+    return page_('student', 'ホーム', { me: me });
+  } catch (err) {
+    console.error(err && err.stack || err);
+    return message_('エラーが起きました', 'もう一度開き直してください。直らないときは先生に知らせてください。（' + (err && err.message || err) + '）');
+  }
+}
+
+/**
+ * 権限の許可用：Apps Script エディタでこの関数を選んで「実行」すると、
+ * アプリに必要な権限（スプレッドシート・Drive・スライド・外部への接続・フォーム・トリガー）をまとめて許可できる。
+ * 新しい版で権限が増えたときも、もう一度実行する。
+ */
+function authorize() {
+  SpreadsheetApp.getActive();
+  DriveApp.getRootFolder();
+  SlidesApp.getActivePresentation;
+  UrlFetchApp.getRequest;
+  ScriptApp.getProjectTriggers(); // 振り返りをノートに入れる仕掛け
+  FormApp.getActiveForm;
+  console.log('許可は済んでいます（' + APP_NAME + ' ' + APP_VERSION + '）');
+}
+
+/** 開発版の自動の動作確認だけが使う（大きなデータを送るとき）。本文は {fn, args} の JSON。 */
+function doPost(e) {
+  let body = {};
+  try { body = JSON.parse(e.postData.contents); } catch (err) { /* 下で関数が見つからないと返す */ }
+  return devApi_({ fn: body.fn, args: JSON.stringify(body.args || []) });
+}
+
+/** HTML テンプレートを読み込んで返す。data は画面側で <?!= json(data) ?> として使える。 */
+/**
+ * 画面のまとまり：生徒用／教師用（授業・教室・準備）／評価用（宿題・評価・成績処理）
+ * 教室のタブは大きく映すので、評価用へのリンクを出さない。
+ */
+function role_(page, data) {
+  if (page === 'student') return { name: '生徒用', cls: 'r-s', group: '' };
+  if (page === 'eval' || page === 'grade' || (page === 'teach' && data.group === 'eval')) return { name: '評価用', cls: 'r-e', group: 'eval' };
+  if (page === 'teach' || page === 'board' || page === 'setup') return { name: '教師用', cls: 'r-t', group: 'teach' };
+  return { name: '', cls: '', group: '' };
+}
+function page_(page, title, data) {
+  const t = HtmlService.createTemplateFromFile('App');
+  t.data = data || {};
+  t.data.page = page;
+  t.appName = APP_NAME;
+  t.appVersion = APP_VERSION;
+  t.role = role_(page, t.data);
+  // 先生の画面の上に並べる行き先。評価用は完全に独立させ、教師用・教室・生徒の画面との間にリンクを置かない
+  //（授業用のタブレットや映す画面から、評価・成績に入れないようにするため）
+  t.nav = !t.role.group || page === 'setup' ? null : t.role.group === 'eval'
+    ? { group: 'eval', hw: evalUrl_('hw'), eval: evalUrl_('eval'), grade: evalUrl_('grade'), reflectForm: '', reflectView: '' }
+    : { group: 'teach', start: appUrl_('teach'), toi: appUrl_('teach') + '&tab=toi', kmap: appUrl_('teach') + '&tab=kmap', hwout: appUrl_('teach') + '&tab=hwout', board: appUrl_('board'), prep: appUrl_('teach') + '&tab=tpl', reflectForm: '', reflectView: '' };
+  if (t.nav && t.nav.group === 'teach') try { t.nav.reflectForm = String(getSetting_('振り返りのURL') || ''); t.nav.reflectView = String(getSetting_('振り返りを見るURL') || ''); } catch (e) {}
+  return t.evaluate()
+    .setTitle((t.role.name ? '【' + t.role.name + '】' : '') + title + '｜' + APP_NAME)
+    .addMetaTag('viewport', 'width=device-width, initial-scale=1')
+    .setXFrameOptionsMode(HtmlService.XFrameOptionsMode.DEFAULT);
+}
+
+function message_(title, text) {
+  return page_('message', title, { title: title, text: text });
+}
+
+/** テンプレートで JSON を安全に埋め込む */
+function json(obj) {
+  return JSON.stringify(obj).replace(/</g, '\\u003c');
+}
+
+/** ウェブアプリの URL（画面どうしのリンクを作るときに使う） */
+/* 評価用の鍵：評価用の画面（宿題・評価・成績処理）は、この鍵の付いたURLでだけ開く。
+ * URLから推測できないようにするため。鍵は設定シートの「評価用の鍵」。変えたいときは resetEvalKey を実行する。 */
+function evalKey_() {
+  let k = String(getSetting_('評価用の鍵') || '');
+  if (!/^[0-9a-f]{32}$/.test(k)) { k = Utilities.getUuid().replace(/-/g, ''); setSetting_('評価用の鍵', k); }
+  return k;
+}
+function evalUrl_(p) { return appUrl_(p) + '&k=' + evalKey_(); }
+/** Apps Script のエディタで実行：評価用のURLを表示する（ログに出る） */
+function showEvalUrl() { Logger.log('評価用のURL（先生のパソコンだけでブックマーク）：\n' + evalUrl_('eval')); }
+/** Apps Script のエディタで実行：評価用の鍵を作り直す（前のURLは使えなくなる） */
+function resetEvalKey() { setSetting_('評価用の鍵', ''); showEvalUrl(); }
+
+function appUrl_(p) {
+  const url = ScriptApp.getService().getUrl();
+  return p ? url + '?p=' + encodeURIComponent(p) : url;
+}
+
+/* ===================== 本人確認 ===================== */
+
+/**
+ * ログイン中の人を調べる。
+ * 返り値：{ email, isTeacher, student: 名簿の1行 or null }
+ */
+function whoAmI_() {
+  const email = (Session.getActiveUser().getEmail() || '').toLowerCase();
+  const teachers = teacherEmails_();
+  const isTeacher = !!email && teachers.indexOf(email) >= 0;
+  let student = null;
+  if (email && isSetupDone_()) {
+    student = findStudentByEmail_(email);
+  }
+  return { email: email, isTeacher: isTeacher, student: student };
+}
+
+/** 教師のアドレス一覧。設定に無ければ、このアプリの持ち主（デプロイした人）だけ。 */
+function teacherEmails_() {
+  const owner = (Session.getEffectiveUser().getEmail() || '').toLowerCase();
+  let list = [];
+  if (isSetupDone_()) {
+    const v = getSetting_('教師のアドレス');
+    if (v) list = String(v).split(/[,、\s]+/).map(function (s) { return s.trim().toLowerCase(); }).filter(String);
+  }
+  if (owner && list.indexOf(owner) < 0) list.push(owner);
+  return list;
+}
+
+/** サーバー処理の入口で使う：教師でなければ止める */
+function requireTeacher_() {
+  const me = whoAmI_();
+  if (!me.isTeacher) throw new Error('この操作は先生だけができます。');
+  return me;
+}
+
+/** サーバー処理の入口で使う：名簿にいる生徒でなければ止める */
+function requireStudent_() {
+  const me = whoAmI_();
+  if (!me.student) throw new Error('名簿にあるアカウントでログインしてください。');
+  return me;
+}
+
+/* ===================== 画面から呼ぶ処理（共通） ===================== */
+
+/** 画面の最初に呼ぶ：自分の情報と、アプリの情報 */
+function api_whoami() {
+  const me = whoAmI_();
+  return {
+    email: me.email,
+    isTeacher: me.isTeacher,
+    student: me.student ? { no: me.student.no, name: me.student.name, grade: me.student.grade, cls: me.student.cls } : null,
+    appName: APP_NAME,
+    appVersion: APP_VERSION,
+    term: isSetupDone_() ? (getSetting_('課題の呼び方') || '課題') : '課題'
+  };
+}
+
+/** 先生用の画面のリンク一覧（教室用と評価・成績は別々に開く） */
+function api_teacherLinks() {
+  requireTeacher_();
+  return [
+    { label: '教師用（授業・教室・準備）', url: appUrl_('teach') },
+    { label: '教室（提出状況・みんなのノート・発表）', url: appUrl_('board') },
+    { label: 'セットアップ', url: appUrl_('setup') },
+    { label: '生徒のホームの見え方（テスト用の行があるとき）', url: appUrl_('me') }
+  ];
+}
+
+/* =====================================================================
+ * 2. データ：データ用シートの読み書き、ロック、初回セットアップ、名簿の読み込み
+ *
+ * このスクリプトは「データ用スプレッドシート」に紐づけて使う（拡張機能 → Apps Script）。
+ * シートはすべて1行目が見出し。読み書きは見出し名で行い、列の並びには依存しない。
+ * ===================================================================== */
+
+const SCHEMA_VERSION = 28; // 28：「資料」シート（資料置き場） // 27：授業記録・授業の予定に「小課題ID」（課題の地図とつなぐ） // 26：「課題の地図」シート // 25：問いに「場面の列」、答えに「場面」（気づきを集める） // 24：座席表に「教室」（教室ごとの机の並び） // 23：班に「席」、「座席表」シート（理科室の班の机の並び） // 22：「問い」「答え」シート（問いかけ） // 21：「班の共有」シート // 20：「班」「班のスライド」「班メモ」シート // 19：授業記録に「点検」 // 18：「督促」シート // 17：「宿題の非表示」シート // 16：提出に「動画ID」 // 15：授業記録に「宿題の形」「宿題のページ」 // 14：「手書き」シート // 13：「授業の予定」シート // 12：「ものさし」シート、評価に「選択」、授業記録に「ものさし」 // 11：授業記録に「配る予定」 // 10：「書き込み」「スタンプ図形」シート  // 8：宿題に遅れ受付・遅れ減点 9：「ひとこと」シート（言葉のスタンプ）  // 2：テンプレートに「サムネイルID」「分類」 3：「お気に入り」「並び順」 4：単元に「教科」 5：「交流」シート 6：授業記録に「種類」（家庭学習） 7：宿題（授業記録に宿題ID・内容・返し方・段階・成績・観点）
+
+/** シートの定義（実装設計書「データ：シートごとの列の定義」と合わせる） */
+const SHEETS = {
+  '設定': ['項目', '値'],
+  '名簿': ['メールアドレス', '生徒番号', '学年', '学級', '氏名'],
+  '在籍': ['メールアドレス', '種類', '日付', 'メモ'],
+  '交流': ['メールアドレス', '受けるクラス', 'メモ'],
+  'ひとこと': ['授業ID', 'メールアドレス', '言葉', '更新日時'],
+  '書き込み': ['授業ID', 'メールアドレス', '画像', 'データ', '更新日時'],
+  'スタンプ図形': ['スタンプID', '名前', 'データ', '並び順'],
+  '単元': ['単元ID', '名称', '学年', '並び順', '表紙テンプレートID', '教科'],
+  '課題': ['課題ID', '単元ID', '文面'],
+  'テンプレート': ['テンプレートID', '名前', '種類', 'ファイルID', 'ページID', 'サムネイルID', '分類', 'お気に入り', '並び順'],
+  '授業記録': ['授業ID', '年度', '学期', 'クラス', '時数', '日付', '単元ID', '課題ID', 'ページのテンプレートID', '締切', '重み', '振り返り', '公開状態', '公開時刻', '名前表示', '種類', '宿題ID', '内容', '返し方', '段階', '成績', '観点', '遅れ受付', '遅れ減点', '配る予定', 'ものさし', '宿題の形', '宿題のページ', '点検', '小課題ID'],
+  'ノート': ['単元ID', 'メールアドレス', 'ファイルID', '作成日'],
+  'ノートページ': ['授業ID', 'メールアドレス', 'ファイルID', 'ページID', '最後に確認した版'],
+  '提出': ['提出ID', '授業ID', 'メールアドレス', '版', '提出日時', '遅れ', '種類', '画像ID', 'サムネイルID', '動画ID'],
+  '出欠': ['授業ID', 'メールアドレス', '欠席', '記録日時'],
+  '評価': ['授業ID', 'メールアドレス', '観点', '得点', '満点', '方式', '二分法', '更新日時', '更新番号', '選択'],
+  'ものさし': ['ものさしID', '名前', '選択肢', '並び順'],
+  '宿題の非表示': ['授業ID', 'メールアドレス', '日時'],
+  '督促': ['督促ID', '授業ID', 'メールアドレス', '文面', '送った日時', '見た日時'],
+  '手書き': ['ファイルID', 'ページID', 'メールアドレス', 'データファイルID', '貼った', '更新日時'],
+  '授業の予定': ['予定ID', 'クラス', '並び順', '単元ID', '課題', 'テンプレートID', '締切', '振り返り', '配る予定', '更新日時', '小課題ID'],
+  'テスト': ['テストID', '名前', '学期', '実施日', '満点（知）', '満点（思）', '満点（態）'],
+  'テスト得点': ['テストID', 'メールアドレス', '観点', '得点'],
+  '重み': ['学期', '観点', '資料の種類', '割合'],
+  '学期結果': ['年度', '学期', 'メールアドレス', '知', '思', '態', '評定', '手で変えた', '理由メモ'],
+  '組み合わせ表': ['組み合わせ', '評定の候補', '付箋が必要な評定', '並びの例外'],
+  '学年末表': ['学期の組み合わせ', '学年末', '付箋が必要な値'],
+  '班': ['クラス', '開始日', '班', 'メールアドレス', '席'],
+  '座席表': ['クラス', '開始日', '配置', '教室'],
+  '課題の地図': ['クラス', '単元ID', '内容', '更新日時'],
+  '資料': ['資料ID', '単元ID', '種類', '名前', 'ファイルID', 'URL', '小さな画像', '並び', '日時'],
+  '班のスライド': ['クラス', '単元ID', '班', 'ファイルID', '共有した人', '作成日'],
+  '班メモ': ['メモID', 'クラス', '単元ID', '班', 'メールアドレス', '文面', '声', '日時'],
+  '問い': ['問いID', 'クラス', '並び', '場面', '文', '答え方', '選択肢', '根拠', '理由必須', '名前', '前の問いID', '状態', '作成日時', '送った日時', 'まとめ', '場面の列'],
+  '答え': ['答えID', '問いID', 'メールアドレス', '選択', '根拠', '理由', 'ノート', '日時', '場面'],
+  '班の共有': ['共有ID', 'クラス', '単元ID', '班', '種類', 'ファイルID', '小さな画像', 'メールアドレス', '日時']
+};
+
+/** 設定の初期値 */
+const DEFAULT_SETTINGS = {
+  'データ形式のバージョン': SCHEMA_VERSION,
+  'セットアップ完了': false,
+  '年度': '',
+  '教師のアドレス': '',
+  '名簿の参照先': '',          // 空欄＝このスプレッドシートの「名簿」シートを使う
+  '名簿のシート名': '名簿',
+  '名簿の列': '{"email":"メールアドレス","studentNo":"生徒番号","grade":"学年","cls":"学級","name":"氏名"}',
+  '出席番号の取り方': '下2桁',   // 「下2桁」：生徒番号 2105 → 5番 ／「そのまま」
+  '初期の締切': '当日中',
+  '振り返りのURL': '',         // 生徒が書く振り返りのフォーム
+  '振り返りを見るURL': '',       // みんなの振り返りを読むページ（生徒の他者参照・先生）
+  'マナビバ手書きのURL': '',     // ほかのスライドに手で書くアプリ（別のプロジェクト）
+  '課題の呼び方': '課題',
+  '評価の観点': '知識・技能,思考・判断・表現,主体的に学習に取り組む態度',
+  '判定の境目A': 80,
+  '判定の境目B': 50,
+  '保存先フォルダID': '',
+  '見本集のファイル': '',
+  '教科': '理科',              // 単元名の候補に使う
+  '担当クラス': '',            // 空欄＝名簿のすべてのクラス。「2年A,2年B」のように書く
+  '学年をまたぐ学級': '',
+  'スタンプの言葉': '○付けまでやりましょう｜自信のない問題には△印をつけましょう｜仕分け記号が書いてありません｜ヒントを見たら、△をつけましょう',      // 特別支援学級など。「ひまわり,あおぞら」のように書く。学年を付けずに1つのクラスにまとめる
+  '単元名の出典': ''            // 空欄＝その教科の最初の出典（理科は東京書籍）         // 「今の一覧を見本として保存」で作ったスライド。「見本を作る」はこれを写す
+};
+
+/* ===================== 基本 ===================== */
+
+function ss_() { return SpreadsheetApp.getActive(); }
+
+function sheet_(name) {
+  const sh = ss_().getSheetByName(name);
+  if (!sh) throw new Error('シート「' + name + '」がありません。セットアップを実行してください。');
+  return sh;
+}
+
+/** シートを「見出し → 値」のオブジェクトの配列として読む */
+function readTable_(name) {
+  if (TBL_MEMO_ && TBL_MEMO_[name]) return TBL_MEMO_[name].map(function (o) { return Object.assign({}, o); });
+  const sh = sheet_(name);
+  const values = sh.getDataRange().getValues();
+  if (values.length < 1) return [];
+  const head = values[0].map(String);
+  const rows = [];
+  for (let r = 1; r < values.length; r++) {
+    const row = values[r];
+    if (row.every(function (v) { return v === '' || v === null; })) continue;
+    const o = { _row: r + 1 };
+    head.forEach(function (h, c) { if (h) o[h] = row[c]; });
+    rows.push(o);
+  }
+  return rows;
+}
+
+/* ===== 速さ：開くときに使うシートを、1回の呼び出しでまとめて読む =====
+ * 1枚ずつ読むと、行の数に関係なく1枚0.2〜0.5秒かかる。Sheets API の batchGet なら何枚でも1回で済む。
+ * 読んだ内容は、その処理の中だけで使う（TBL_MEMO_）。書き込むと捨てる。読めなかったときは、ふつうに1枚ずつ読む。 */
+let TBL_MEMO_ = null;
+const DATE_COLS_ = ['開始日', '日付', '締切', '公開時刻', '提出日時', '送った日時', '見た日時', '実施日', '更新日時', '作成日', '日時', '記録日時']; // 日付の列（見出しを足したらここにも）
+function preloadTables_(names) {
+  TBL_MEMO_ = TBL_MEMO_ || {};
+  const need = names.filter(function (n) { return !TBL_MEMO_[n]; });
+  if (!need.length) return;
+  try {
+    if (typeof Sheets === 'undefined') return; // 「Sheets」サービスが入っていないとき（appsscript.json）
+    const ss = ss_();
+    const got = Sheets.Spreadsheets.Values.batchGet(ss.getId(), { ranges: need.map(function (n) { return "'" + n.replace(/'/g, "''") + "'"; }), valueRenderOption: 'UNFORMATTED_VALUE', dateTimeRenderOption: 'SERIAL_NUMBER' });
+    // 日付は「1899/12/30 からの日数（シートの時刻帯）」で来るので Date に直す
+    const tz = ss.getSpreadsheetTimeZone() || 'Asia/Tokyo';
+    const off = function (ms) { const z = Utilities.formatDate(new Date(ms), tz, 'Z'), m = /([+-])(\d\d)(\d\d)/.exec(z); return m ? (m[1] === '-' ? -1 : 1) * (Number(m[2]) * 60 + Number(m[3])) * 60000 : 0; };
+    const toDate = function (n) { const ms = Math.round((n - 25569) * 86400000); return new Date(ms - off(ms)); };
+    (got.valueRanges || []).forEach(function (vr, i) {
+      const values = vr.values || [], rows = [];
+      if (!values.length) { TBL_MEMO_[need[i]] = rows; return; }
+      const head = values[0].map(String), dc = head.map(function (h) { return DATE_COLS_.indexOf(h) >= 0; });
+      for (let r = 1; r < values.length; r++) {
+        const row = values[r] || [];
+        if (row.every(function (v) { return v === '' || v === null || v === undefined; })) continue;
+        const o = { _row: r + 1 };
+        head.forEach(function (h, c) { if (!h) return; const v = row[c]; o[h] = v === undefined || v === null ? '' : dc[c] && typeof v === 'number' ? toDate(v) : v; });
+        rows.push(o);
+      }
+      TBL_MEMO_[need[i]] = rows;
+    });
+  } catch (e) { /* 読めなければ、ふつうに読む */ }
+}
+/** 開くときの処理を、シートをまとめて読んでから行う */
+function withTables_(names, fn) {
+  const before = TBL_MEMO_;
+  preloadTables_(names);
+  try { return fn(); } finally { TBL_MEMO_ = before; }
+}
+
+/* ===== 速さ：開くときの結果を、データが変わるまでとっておく（5分まで） =====
+ * どこかで書き込むと（withLock_ の終わり）「データの版」が変わり、とっておいた結果は使われなくなる。 */
+function bumpData_() { try { CacheService.getScriptCache().put('dv', newId_(''), 21600); } catch (e) {} }
+function dataVer_() {
+  const c = CacheService.getScriptCache(); let v = c.get('dv');
+  if (!v) { v = newId_(''); c.put('dv', v, 21600); }
+  return v;
+}
+function cachePutBig_(c, key, obj, sec) {
+  const s = JSON.stringify(obj), size = 30000, n = Math.ceil(s.length / size);
+  if (n > 30) return;
+  const o = {}; for (let i = 0; i < n; i++) o[key + '_' + i] = s.substr(i * size, size);
+  o[key] = String(n);
+  try { c.putAll(o, sec); } catch (e) {}
+}
+function cacheGetBig_(c, key) {
+  const n = Number(c.get(key) || 0); if (!n) return null;
+  const ks = []; for (let i = 0; i < n; i++) ks.push(key + '_' + i);
+  const g = c.getAll(ks); if (!ks.every(function (k) { return g[k]; })) return null;
+  try { return JSON.parse(ks.map(function (k) { return g[k]; }).join('')); } catch (e) { return null; }
+}
+function cachedBoot_(key, fn) {
+  const c = CacheService.getScriptCache(), v = dataVer_(), day = Utilities.formatDate(new Date(), 'Asia/Tokyo', 'yyyyMMdd');
+  const hit = cacheGetBig_(c, key);
+  if (hit && hit.v === v && hit.day === day && Date.now() - hit.at < 300000) return hit.data;
+  const data = fn();
+  cachePutBig_(c, key, { v: v, day: day, at: Date.now(), data: data }, 300);
+  return data;
+}
+
+/** 見出しに合わせて行を追加する（見出しに無い項目は無視する） */
+function appendRows_(name, objs) {
+  TBL_MEMO_ = null;
+  if (!objs.length) return;
+  const sh = sheet_(name);
+  const head = sh.getRange(1, 1, 1, sh.getLastColumn()).getValues()[0].map(String);
+  const rows = objs.map(function (o) { return head.map(function (h) { return o[h] === undefined ? '' : o[h]; }); });
+  sh.getRange(sh.getLastRow() + 1, 1, rows.length, head.length).setValues(rows);
+}
+
+/**
+ * keys の列が一致する行があれば上書き、なければ追加する。
+ * 書き込む前に必ずロックの中で呼ぶ。
+ */
+/** keys の列が一致する行があれば上書きする。なければ何もしない（消された行を作り直さないため） */
+function updateOnly_(name, keys, obj) {
+  TBL_MEMO_ = null;
+  const sh = sheet_(name);
+  const values = sh.getDataRange().getValues();
+  const head = values[0].map(String);
+  const idx = keys.map(function (k) { return head.indexOf(k); });
+  for (let r = 1; r < values.length; r++) {
+    if (idx.every(function (c, i) { return String(values[r][c]) === String(obj[keys[i]]); })) {
+      const row = head.map(function (h, c) { return obj[h] === undefined ? values[r][c] : obj[h]; });
+      sh.getRange(r + 1, 1, 1, head.length).setValues([row]);
+      return true;
+    }
+  }
+  return false;
+}
+function upsert_(name, keys, obj) {
+  TBL_MEMO_ = null;
+  const sh = sheet_(name);
+  const values = sh.getDataRange().getValues();
+  const head = values[0].map(String);
+  const idx = keys.map(function (k) { return head.indexOf(k); });
+  for (let r = 1; r < values.length; r++) {
+    if (idx.every(function (c, i) { return String(values[r][c]) === String(obj[keys[i]]); })) {
+      const row = head.map(function (h, c) { return obj[h] === undefined ? values[r][c] : obj[h]; });
+      sh.getRange(r + 1, 1, 1, head.length).setValues([row]);
+      return 'updated';
+    }
+  }
+  appendRows_(name, [obj]);
+  return 'added';
+}
+
+/** 書き込みは必ずこの中で行う（同時に書いても壊れないように順番待ちにする） */
+function withLock_(fn) {
+  const lock = LockService.getScriptLock();
+  if (lock.hasLock()) return fn(); // すでにロックの中（入れ子）なら、そのまま
+  if (!lock.tryLock(20000)) throw new Error('混み合っています。少し待ってからもう一度押してください。');
+  TBL_MEMO_ = null; // 書く前に、まとめて読んだ内容は捨てる
+  // 書いた内容を確定させてからロックを放す（同時に進める作業どうしで、書いた行が上書きされないように）
+  try { const r = fn(); SpreadsheetApp.flush(); return r; } finally { bumpData_(); lock.releaseLock(); }
+}
+
+function newId_(prefix) {
+  return (prefix || '') + Utilities.getUuid().replace(/-/g, '').slice(0, 12);
+}
+
+function nowText_() {
+  return Utilities.formatDate(new Date(), 'Asia/Tokyo', 'yyyy/MM/dd HH:mm:ss');
+}
+
+/* ===================== 設定 ===================== */
+
+function isSetupDone_() {
+  const sh = ss_().getSheetByName('設定');
+  if (!sh) return false;
+  return String(getSetting_('セットアップ完了')).toUpperCase() === 'TRUE';
+}
+
+function getSettings_() {
+  const cache = CacheService.getScriptCache();
+  const hit = cache.get('settings');
+  if (hit) return JSON.parse(hit);
+  const out = {};
+  const sh = ss_().getSheetByName('設定');
+  if (sh) sh.getDataRange().getValues().slice(1).forEach(function (r) { if (r[0] !== '') out[String(r[0])] = r[1]; });
+  cache.put('settings', JSON.stringify(out), 300);
+  return out;
+}
+
+function getSetting_(key) {
+  const v = getSettings_()[key];
+  return v === undefined ? DEFAULT_SETTINGS[key] : v;
+}
+
+function setSetting_(key, value) {
+  withLock_(function () { upsert_('設定', ['項目'], { '項目': key, '値': value }); });
+  CacheService.getScriptCache().remove('settings');
+}
+
+/* ===================== 初回セットアップ ===================== */
+
+/**
+ * 画面「セットアップ」から呼ぶ。シートとフォルダを作り、設定の初期値を入れる。
+ * 何度実行しても、既にあるシートやデータは消さない。
+ */
+function api_runSetup(opts) {
+  const owner = (Session.getEffectiveUser().getEmail() || '').toLowerCase();
+  const me = (Session.getActiveUser().getEmail() || '').toLowerCase();
+  if (isSetupDone_()) requireTeacher_();
+  else if (me !== owner) throw new Error('最初のセットアップは、このアプリを作った先生のアカウントで行ってください。');
+  opts = opts || {};
+  return withLock_(function () {
+    const made = ensureSheets_();
+    const ss = ss_();
+    // 最初からある空の「シート1」は消す
+    const first = ss.getSheetByName('シート1') || ss.getSheetByName('Sheet1');
+    if (first && ss.getSheets().length > 1 && first.getLastRow() === 0) ss.deleteSheet(first);
+
+    // 設定の初期値（既にある項目は上書きしない）
+    const now = readTable_('設定');
+    const have = now.map(function (r) { return String(r['項目']); });
+    const add = [];
+    Object.keys(DEFAULT_SETTINGS).forEach(function (k) {
+      if (have.indexOf(k) < 0) add.push({ '項目': k, '値': DEFAULT_SETTINGS[k] });
+    });
+    appendRows_('設定', add);
+    CacheService.getScriptCache().remove('settings');
+
+    if (!getSettings_()['年度']) upsert_('設定', ['項目'], { '項目': '年度', '値': schoolYear_(new Date()) });
+    if (!getSettings_()['教師のアドレス']) upsert_('設定', ['項目'], { '項目': '教師のアドレス', '値': owner });
+
+    // 保存先フォルダ
+    let folderId = getSettings_()['保存先フォルダID'];
+    if (!folderId) {
+      const folder = DriveApp.createFolder(APP_NAME);
+      folderId = folder.getId();
+      upsert_('設定', ['項目'], { '項目': '保存先フォルダID', '値': folderId });
+    }
+    if (opts.dummyRoster) makeDummyRoster_(opts.dummyCount || 35, owner);
+
+    upsert_('設定', ['項目'], { '項目': 'セットアップ完了', '値': true });
+    upsert_('設定', ['項目'], { '項目': 'データ形式のバージョン', '値': SCHEMA_VERSION });
+    CacheService.getScriptCache().removeAll(['settings', 'roster']);
+    return { made: made, folderUrl: DriveApp.getFolderById(folderId).getUrl(), year: getSetting_('年度') };
+  });
+}
+
+/** シートと見出しをそろえる（足りないシート・列を足す。既存の列やデータは動かさない）。作ったシートの名前を返す */
+function ensureSheets_() {
+  const ss = ss_(), made = [];
+  Object.keys(SHEETS).forEach(function (name) {
+    let sh = ss.getSheetByName(name);
+    if (!sh) { sh = ss.insertSheet(name); made.push(name); }
+    const head = SHEETS[name];
+    const cur = sh.getLastColumn() ? sh.getRange(1, 1, 1, sh.getLastColumn()).getValues()[0].map(String) : [];
+    const missing = head.filter(function (h) { return cur.indexOf(h) < 0; });
+    if (!cur.filter(String).length) sh.getRange(1, 1, 1, head.length).setValues([head]);
+    else if (missing.length) sh.getRange(1, cur.length + 1, 1, missing.length).setValues([missing]);
+    sh.setFrozenRows(1);
+    sh.getRange(1, 1, 1, sh.getLastColumn()).setFontWeight('bold');
+  });
+  return made;
+}
+/** データ形式の版が古ければ、自動で新しい形にそろえる（画面を開いたときに呼ぶ） */
+function migrate_() {
+  if (!isSetupDone_()) return;
+  const v = Number(getSetting_('データ形式のバージョン')) || 1;
+  if (v >= SCHEMA_VERSION) return;
+  withLock_(function () {
+    ensureSheets_();
+    if (v < 4) {
+      const subj = String(getSetting_('教科') || '理科');
+      readTable_('単元').forEach(function (u) { if (!u['教科']) updateOnly_('単元', ['単元ID'], { '単元ID': u['単元ID'], '教科': subj }); });
+    }
+    if (v < 12 && !readTable_('ものさし').length) appendRows_('ものさし', DEFAULT_SCALES.map(function (x, i) { return { 'ものさしID': x[0], '名前': x[1], '選択肢': JSON.stringify(x[2].map(function (o) { return { label: o[0], pts: o[1] }; })), '並び順': i + 1 }; }));
+    upsert_('設定', ['項目'], { '項目': 'データ形式のバージョン', '値': SCHEMA_VERSION });
+    CacheService.getScriptCache().removeAll(['settings', 'roster']);
+  });
+}
+
+/** 4月始まりの年度 */
+function schoolYear_(d) {
+  return d.getMonth() >= 3 ? d.getFullYear() : d.getFullYear() - 1;
+}
+
+/* ===================== 名簿 ===================== */
+
+/**
+ * 名簿を読む。結果は10分間キャッシュする。
+ * 返り値：[{ email, studentNo, no, grade, cls, name, active }]
+ *   no      … 出席番号（設定「出席番号の取り方」が「下2桁」なら生徒番号の下2桁）
+ *   active  … 転出の印が付いていない（今日の時点で）
+ */
+function loadRoster_() {
+  const cache = CacheService.getScriptCache();
+  const hit = cache.get('roster');
+  if (hit) return JSON.parse(hit);
+  const src = String(getSetting_('名簿の参照先') || '').trim();
+  const sheetName = String(getSetting_('名簿のシート名') || '名簿');
+  const cols = JSON.parse(getSetting_('名簿の列') || DEFAULT_SETTINGS['名簿の列']);
+  const sh = src ? SpreadsheetApp.openById(fileIdFromUrl_(src)).getSheetByName(sheetName) : ss_().getSheetByName(sheetName);
+  if (!sh) throw new Error('名簿のシート「' + sheetName + '」が見つかりません。設定を確かめてください。');
+  const values = sh.getDataRange().getValues();
+  const head = values[0].map(function (h) { return String(h).trim(); });
+  const c = {};
+  Object.keys(cols).forEach(function (k) { c[k] = head.indexOf(cols[k]); });
+  if (c.sex === undefined || c.sex < 0) c.sex = head.indexOf('性別'); // あれば使う（座席表で男女の色を分ける）
+  if (c.email < 0 || c.name < 0) throw new Error('名簿の「メールアドレス」と「氏名」の列が見つかりません。名簿の列の対応を設定してください。');
+  const lastTwo = String(getSetting_('出席番号の取り方')) === '下2桁';
+  const marks = enrollmentMarks_();
+  const today = new Date();
+  const mixed = String(getSetting_('学年をまたぐ学級') || '').split(/[,、\s]+/).map(function (x) { return x.trim(); }).filter(String);
+  const list = [];
+  for (let r = 1; r < values.length; r++) {
+    const row = values[r];
+    const email = String(row[c.email] || '').trim().toLowerCase();
+    if (!email) continue;
+    const raw = c.studentNo >= 0 ? String(row[c.studentNo]).trim() : '';
+    const no = raw ? (lastTwo ? Number(raw.slice(-2)) : Number(raw)) : r;
+    const m = marks[email];
+    const out = m && m.type === '転出' && m.date && m.date <= today;
+    const grade = c.grade >= 0 ? String(row[c.grade]) : '', cls = c.cls >= 0 ? String(row[c.cls]) : '';
+    const mx = mixed.indexOf(cls) >= 0;
+    list.push({
+      email: email, studentNo: raw, no: mx ? (Number(grade) || 0) * 100 + no : no,
+      grade: grade, cls: cls, mixed: mx,
+      name: String(row[c.name] || ''),
+      sex: c.sex >= 0 ? (/^(男|M|m|1)/.test(String(row[c.sex]).trim()) ? 'm' : /^(女|F|f|2)/.test(String(row[c.sex]).trim()) ? 'f' : '') : '',
+      active: !out
+    });
+  }
+  // 交流：この教科を在籍の学級ではなく別のクラス（交流級）で受ける生徒。名簿に同じ人が2行あっても1人にする
+  const ex = {};
+  try { readTable_('交流').forEach(function (r) { if (r['受けるクラス']) ex[String(r['メールアドレス']).toLowerCase()] = String(r['受けるクラス']); }); } catch (e) { /* シートがまだない */ }
+  const seen = {};
+  for (let i = 0; i < list.length; i++) { if (seen[list[i].email]) { list.splice(i, 1); i--; } else seen[list[i].email] = 1; }
+  list.forEach(function (s) { s.home = classLabel_(s); if (ex[s.email] && ex[s.email] !== s.home) s.attend = ex[s.email]; });
+  list.sort(function (a, b) { return classLabel_(a).localeCompare(classLabel_(b)) || a.no - b.no; });
+  try { cache.put('roster', JSON.stringify(list), 600); } catch (e) { /* 大きすぎるときはキャッシュしない */ }
+  return list;
+}
+
+function findStudentByEmail_(email) {
+  email = String(email).toLowerCase();
+  const list = loadRoster_();
+  for (let i = 0; i < list.length; i++) if (list[i].email === email) return list[i];
+  return null;
+}
+
+/** 在籍シートの印：メールアドレス → { type, date } （同じ人に複数あれば最後の行） */
+function enrollmentMarks_() {
+  const out = {};
+  const sh = ss_().getSheetByName('在籍');
+  if (!sh) return out;
+  readTable_('在籍').forEach(function (r) {
+    const d = r['日付'] instanceof Date ? r['日付'] : (r['日付'] ? new Date(r['日付']) : null);
+    out[String(r['メールアドレス']).toLowerCase()] = { type: String(r['種類']), date: d };
+  });
+  return out;
+}
+
+function fileIdFromUrl_(s) {
+  const m = String(s).match(/\/d\/([a-zA-Z0-9_-]{20,})/);
+  return m ? m[1] : String(s).trim();
+}
+
+/* ----- 画面「セットアップ」から呼ぶ：名簿の参照先の確認と保存 ----- */
+
+/** 名簿の候補を開いて、シート名・見出し・先頭3行を返す（列の対応を決める画面用） */
+function api_previewRoster(src, sheetName) {
+  requireTeacher_();
+  const ssx = src ? SpreadsheetApp.openById(fileIdFromUrl_(src)) : ss_();
+  const names = ssx.getSheets().map(function (s) { return s.getName(); });
+  const sh = sheetName ? ssx.getSheetByName(sheetName) : null;
+  if (!sh) return { file: ssx.getName(), sheets: names, head: [], sample: [], guess: {} };
+  const values = sh.getDataRange().getValues();
+  const head = (values[0] || []).map(function (h) { return String(h).trim(); });
+  return {
+    file: ssx.getName(), sheets: names, head: head,
+    sample: values.slice(1, 4).map(function (r) { return r.map(String); }),
+    rows: Math.max(0, values.length - 1),
+    guess: guessColumns_(head)
+  };
+}
+
+/** 見出しの名前から、どの列が何かを推測する */
+function guessColumns_(head) {
+  const rules = {
+    email: [/メール/, /mail/i, /アカウント/],
+    studentNo: [/生徒番号/, /^番号$/, /出席番号/, /^No/i],
+    grade: [/学年/],
+    cls: [/学級/, /^組$/, /クラス/],
+    name: [/氏名/, /^名前$/, /生徒名/],
+    sex: [/性別/, /^男女$/]
+  };
+  const out = {};
+  Object.keys(rules).forEach(function (k) {
+    for (let i = 0; i < head.length && !out[k]; i++) {
+      if (rules[k].some(function (re) { return re.test(head[i]); })) out[k] = head[i];
+    }
+  });
+  return out;
+}
+
+/** 名簿の参照先と列の対応を保存し、読み込めるか試す */
+function api_saveRosterConfig(cfg) {
+  requireTeacher_();
+  withLock_(function () {
+    upsert_('設定', ['項目'], { '項目': '名簿の参照先', '値': cfg.src || '' });
+    upsert_('設定', ['項目'], { '項目': '名簿のシート名', '値': cfg.sheetName || '名簿' });
+    upsert_('設定', ['項目'], { '項目': '名簿の列', '値': JSON.stringify(cfg.cols || {}) });
+    upsert_('設定', ['項目'], { '項目': '出席番号の取り方', '値': cfg.noRule || '下2桁' });
+  });
+  CacheService.getScriptCache().removeAll(['settings', 'roster']);
+  const list = loadRoster_();
+  const classes = {};
+  list.forEach(function (s) { const k = classLabel_(s); classes[k] = (classes[k] || 0) + 1; });
+  return { count: list.length, classes: classes, first: list.slice(0, 3).map(function (s) { return s.no + '番 ' + s.name; }) };
+}
+
+/** 動作確認用の架空の名簿を「名簿」シートに作る。先生自身も「0番 先生（テスト用）」として入れる。 */
+function makeDummyRoster_(n, ownerEmail) {
+  const sur = ['青木', '石田', '上野', '遠藤', '大西', '加藤', '木村', '久保', '小池', '斉藤', '佐野', '島田', '杉山', '高橋', '田村', '千葉', '土屋', '中川', '西村', '野口', '橋本', '平井', '福田', '藤本', '堀', '前田', '松井', '三浦', '宮崎', '村上', '森', '山口', '山本', '吉田', '渡辺'];
+  const giv = ['ゆい', 'そうた', 'はるか', 'れん', 'みお', 'ひなた', 'あおい', 'だいき', 'さくら', 'ゆうと', 'りこ', 'かいと', 'ほのか', 'はると', 'めい', 'こうき', 'ゆな', 'しょう', 'あかり', 'りく', 'ことね', 'たくみ', 'まな', 'ひろと', 'えま', 'そら', 'いちか', 'けんた', 'のあ', 'ゆうま', 'みゆ', 'かな', 'しゅん', 'あやね', 'つばさ'];
+  const sh = sheet_('名簿');
+  if (sh.getLastRow() > 1) return; // 既に名簿があるときは作らない
+  const rows = [{ 'メールアドレス': ownerEmail, '生徒番号': 2100, '学年': 2, '学級': 'A', '氏名': '先生（テスト用）' }];
+  for (let i = 1; i <= n; i++) {
+    rows.push({
+      'メールアドレス': 'dummy' + String(i).padStart(2, '0') + '@example.invalid',
+      '生徒番号': 2100 + i, '学年': 2, '学級': 'A',
+      '氏名': sur[(i - 1) % sur.length] + ' ' + giv[((i - 1) * 7) % giv.length],
+      '性別': DUMMY_SEX_[giv[((i - 1) * 7) % giv.length]] || ''
+    });
+  }
+  appendRows_('名簿', rows);
+}
+
+/** 転出・転入の印を付ける（教師） */
+function api_setEnrollment(email, type, dateText, memo) {
+  requireTeacher_();
+  withLock_(function () {
+    appendRows_('在籍', [{ 'メールアドレス': String(email).toLowerCase(), '種類': type, '日付': dateText, 'メモ': memo || '' }]);
+  });
+  CacheService.getScriptCache().remove('roster');
+  return true;
+}
+
+/** 名簿の一覧（教師） */
+function api_getRoster() {
+  requireTeacher_();
+  return loadRoster_();
+}
+
+/* =====================================================================
+ * 3. ノート：テンプレート、単元、ノートの配布（Google スライド）
+ * ===================================================================== */
+
+const JOB_LIMIT_MS = 270000; // 1回の実行で使う時間の上限（6分の制限より短く）
+const JOB_STEP_MS = 30000;   // 作業の1回の呼び出しで進める長さ（短く区切って、画面に進み具合を出す）
+const PH = { no: '{{番号}}', name: '{{名前}}', unit: '{{単元}}', n: '{{時数}}', date: '{{日付}}', goal: '{{課題}}' };
+
+function rootFolder_() {
+  return DriveApp.getFolderById(getSetting_('保存先フォルダID'));
+}
+/** ルートの下に names の順でフォルダをたどり、無ければ作る */
+function folderPath_(names) {
+  let f = rootFolder_();
+  names.forEach(function (n) {
+    const it = f.getFoldersByName(String(n));
+    f = it.hasNext() ? it.next() : f.createFolder(String(n));
+  });
+  return f;
+}
+/** クラスの呼び方：ふつうは「2年A」。学年をまたぐ学級は学級の名前だけ（例「ひまわり」） */
+function classLabel_(s) { return s.attend || (s.mixed ? s.cls : s.grade + '年' + s.cls); }
+function classStudents_(cls) {
+  return loadRoster_().filter(function (s) { return classLabel_(s) === cls && s.active; });
+}
+function canShare_(email) { return !/@example\.invalid$/.test(email); }
+function slideUrl_(fileId, pageId) {
+  return 'https://docs.google.com/presentation/d/' + fileId + '/edit' + (pageId ? '#slide=id.' + pageId : '');
+}
+
+/* ----- テンプレート ----- */
+
+/*
+ * この授業用に直すページ：テンプレートやスライドのページを「授業用のページ」のスライドに写し、種類「授業用」で覚える。
+ * 種類「授業用」はテンプレートの一覧や生徒の「ページを足す」には出ない。テンプレートに追加すると種類「ページ」になる。
+ */
+function lessonPageDeck_() {
+  const props = PropertiesService.getScriptProperties();
+  let fileId = props.getProperty('lessonPageFileId'), pres = null;
+  if (fileId) try { pres = SlidesApp.openById(fileId); } catch (e) { pres = null; }
+  if (!pres) {
+    pres = SlidesApp.create('マナビバ_授業用のページ'); fileId = pres.getId(); props.setProperty('lessonPageFileId', fileId);
+    DriveApp.getFileById(fileId).moveTo(folderPath_(['テンプレート']));
+    pres.__fresh = true;
+  }
+  return pres;
+}
+/** 先生：ページ（いくつでも）を授業用に写す。返す：{ pages: [{ id, fileId, pageId, name }], url（1枚目を開くURL） } */
+function api_makeLessonPages(pages, name) {
+  requireTeacher_();
+  pages = (Array.isArray(pages) ? pages : []).slice(0, MAX_PAGES);
+  if (!pages.length) throw new Error('ページがありません。');
+  const pres = lessonPageDeck_(), fresh = !!pres.__fresh, out = [], files = {};
+  name = String(name || 'ページ').slice(0, 40);
+  pages.forEach(function (g, i) {
+    files[g.fileId] = files[g.fileId] || SlidesApp.openById(g.fileId);
+    const src = files[g.fileId].getSlideById(g.pageId);
+    if (!src) throw new Error('元のページが見つかりません（消されたかもしれません）。');
+    const sl = pres.appendSlide(src), nm = name + (pages.length > 1 ? '（' + (i + 1) + '）' : '') + '（授業用）';
+    try { sl.getNotesPage().getSpeakerNotesShape().getText().setText(NOTE_PREFIX + nm); } catch (e) {}
+    out.push({ id: newId_('T'), fileId: pres.getId(), pageId: sl.getObjectId(), name: nm });
+  });
+  if (fresh && pres.getSlides().length > out.length) pres.getSlides()[0].remove();
+  pres.saveAndClose();
+  withLock_(function () {
+    appendRows_('テンプレート', out.map(function (x) { return { 'テンプレートID': x.id, '名前': x.name, '種類': '授業用', 'ファイルID': x.fileId, 'ページID': x.pageId, '分類': '', 'お気に入り': false }; }));
+  });
+  return { pages: out, url: slideUrl_(out[0].fileId, out[0].pageId) };
+}
+/** 先生：授業用のページをテンプレートに追加する（種類を「ページ」に、名前を付ける） */
+function api_promoteTemplate(id, name) {
+  requireTeacher_();
+  const t = readTable_('テンプレート').filter(function (r) { return r['テンプレートID'] === id; })[0];
+  if (!t) throw new Error('ページが見つかりません。');
+  const nm = String(name || '').trim().slice(0, 40) || String(t['名前']).replace('（授業用）', '');
+  withLock_(function () { updateOnly_('テンプレート', ['テンプレートID'], { 'テンプレートID': id, '種類': 'ページ', '名前': nm, '分類': '自分で直した' }); });
+  try { SlidesApp.openById(t['ファイルID']).getSlideById(t['ページID']).getNotesPage().getSpeakerNotesShape().getText().setText(NOTE_PREFIX + nm); } catch (e) {}
+  return api_listTemplates();
+}
+
+function api_listTemplates() {
+  requireTeacher_();
+  return readTable_('テンプレート').map(function (r, i) {
+    return { id: r['テンプレートID'], name: r['名前'], kind: r['種類'], fileId: r['ファイルID'], pageId: r['ページID'], cat: r['分類'] || (r['種類'] === 'ページ' ? '基本' : ''),
+      fav: String(r['お気に入り']).toUpperCase() === 'TRUE', order: r['並び順'] === '' || r['並び順'] == null ? 1e6 + i : Number(r['並び順']), row: i };
+  }).sort(function (a, b) { return a.order - b.order; });
+}
+const NOTE_PREFIX = 'テンプレート：';
+const NOTE_PREFIXES = ['テンプレート：', 'マナビバのページ：'];  // 前の書き方も読む
+function noteName_(note) {
+  for (let i = 0; i < NOTE_PREFIXES.length; i++) if (note.indexOf(NOTE_PREFIXES[i]) === 0) return note.slice(NOTE_PREFIXES[i].length).split('\n')[0].trim().slice(0, 40);
+  return '';
+}
+function tplMustExist_(id) {
+  if (!readTable_('テンプレート').some(function (r) { return r['テンプレートID'] === id; })) throw new Error('テンプレートが見つかりません。');
+}
+/**
+ * 一覧の行の重なりを直す：同じテンプレートIDの行、同じスライドの同じページを指す行は、最初の1行だけ残す。
+ * テンプレートの画面を開くたびに呼ぶ（重なりがなければ何もしない）。
+ */
+function repairTemplates_() {
+  const sh = sheet_('テンプレート'), v = sh.getDataRange().getValues(), head = v[0].map(String);
+  const ci = head.indexOf('テンプレートID'), cf = head.indexOf('ファイルID'), cp = head.indexOf('ページID');
+  const seenId = {}, seenPage = {}, drop = [];
+  for (let r = 1; r < v.length; r++) {
+    const id = String(v[r][ci]), pk = v[r][cp] ? v[r][cf] + '|' + v[r][cp] : '';
+    if (!id && !v[r][cf]) continue;
+    if (seenId[id] || (pk && seenPage[pk])) drop.push(r + 1);
+    seenId[id] = 1; if (pk) seenPage[pk] = 1;
+  }
+  if (!drop.length) return 0;
+  withLock_(function () { drop.reverse().forEach(function (row) { sh.deleteRow(row); }); });
+  return drop.length;
+}
+/** 名前を変える */
+function api_renameTemplate(id, name) {
+  requireTeacher_();
+  name = String(name || '').trim();
+  if (!name) throw new Error('名前を入れてください。');
+  tplMustExist_(id);
+  name = name.slice(0, 40);
+  withLock_(function () { updateOnly_('テンプレート', ['テンプレートID'], { 'テンプレートID': id, '名前': name }); });
+  // スライドのメモ欄「テンプレート：名前」もそろえる
+  const t = readTable_('テンプレート').filter(function (r) { return r['テンプレートID'] === id; })[0];
+  if (t && t['ページID']) try {
+    const pres = SlidesApp.openById(t['ファイルID']), sl = pres.getSlideById(t['ページID']);
+    if (sl) { sl.getNotesPage().getSpeakerNotesShape().getText().setText(NOTE_PREFIX + name); pres.saveAndClose(); }
+  } catch (e) { /* メモ欄が書けなくても名前は変わる */ }
+  return true;
+}
+/** お気に入り */
+function api_setFavorite(id, on) {
+  requireTeacher_();
+  tplMustExist_(id);
+  withLock_(function () { updateOnly_('テンプレート', ['テンプレートID'], { 'テンプレートID': id, 'お気に入り': !!on }); });
+  return true;
+}
+/** 並べ替え：ids の順に並び順を付け直す（ほかのものはそのまま） */
+function api_setTemplateOrder(ids) {
+  requireTeacher_();
+  const all = api_listTemplates().map(function (t) { return t.id; });
+  // ids に含まれるものを、もともとあった位置の並びのまま ids の順に入れ替える
+  const pos = all.map(function (id, i) { return ids.indexOf(id) >= 0 ? i : -1; }).filter(function (i) { return i >= 0; });
+  pos.forEach(function (p, k) { all[p] = ids[k]; });
+  withLock_(function () {
+    const sh = sheet_('テンプレート'), v = sh.getDataRange().getValues(), head = v[0].map(String);
+    const ci = head.indexOf('テンプレートID'), co = head.indexOf('並び順');
+    if (v.length > 1) sh.getRange(2, co + 1, v.length - 1, 1).setValues(v.slice(1).map(function (row) { const k = all.indexOf(row[ci]); return [k >= 0 ? (k + 1) * 10 : row[co]]; }));
+  });
+  return true;
+}
+/**
+ * 複製して直す：ページは「マナビバ_複製したページ」に写し、表紙はファイルごと写す。
+ * 元のすぐ後ろに並べる。返す：新しいテンプレート（開くためのURLつき）
+ */
+function api_duplicateTemplate(id) {
+  requireTeacher_();
+  const list = api_listTemplates();
+  const t = list.filter(function (x) { return x.id === id; })[0];
+  if (!t) throw new Error('テンプレートが見つかりません。');
+  const folder = folderPath_(['テンプレート']);
+  const name = t.name + 'のコピー';
+  let fileId, pageId = '';
+  if (t.kind === '表紙') {
+    fileId = DriveApp.getFileById(t.fileId).makeCopy('マナビバ_' + name, folder).getId();
+  } else {
+    const props = PropertiesService.getScriptProperties();
+    fileId = props.getProperty('dupFileId');
+    let pres = null;
+    if (fileId) try { pres = SlidesApp.openById(fileId); } catch (e) { pres = null; }
+    let fresh = false;
+    if (!pres) { pres = SlidesApp.create('マナビバ_複製したページ'); fileId = pres.getId(); fresh = true; props.setProperty('dupFileId', fileId); DriveApp.getFileById(fileId).moveTo(folder); }
+    const src = SlidesApp.openById(t.fileId).getSlideById(t.pageId);
+    if (!src) throw new Error('元のページが見つかりません。');
+    const sl = pres.appendSlide(src);
+    sl.getNotesPage().getSpeakerNotesShape().getText().setText(NOTE_PREFIX + name);
+    if (fresh) pres.getSlides()[0].remove();
+    pageId = sl.getObjectId();
+    pres.saveAndClose();
+  }
+  const nid = newId_('T');
+  withLock_(function () {
+    appendRows_('テンプレート', [{ 'テンプレートID': nid, '名前': name, '種類': t.kind, 'ファイルID': fileId, 'ページID': pageId, '分類': t.cat, 'お気に入り': t.fav }]);
+  });
+  const ids = api_listTemplates().map(function (x) { return x.id; }).filter(function (x) { return x !== nid; });
+  ids.splice(ids.indexOf(id) + 1, 0, nid);
+  api_setTemplateOrder(ids);
+  return { id: nid, url: slideUrl_(fileId, pageId) };
+}
+
+/** スライドのファイルを登録する。表紙＝ファイル全体、ページ＝1枚ごとに1つのテンプレート */
+function api_registerTemplate(url, kind, baseName) {
+  requireTeacher_();
+  const fileId = fileIdFromUrl_(url);
+  const pres = SlidesApp.openById(fileId);
+  const rows = [];
+  if (kind === '表紙') {
+    rows.push({ 'テンプレートID': newId_('T'), '名前': baseName || pres.getName(), '種類': '表紙', 'ファイルID': fileId, 'ページID': '' });
+  } else {
+    pres.getSlides().forEach(function (sl, i) {
+      rows.push({ 'テンプレートID': newId_('T'), '名前': slideTitle_(sl) || ((baseName || 'ページ') + (i + 1)), '種類': 'ページ', 'ファイルID': fileId, 'ページID': sl.getObjectId() });
+    });
+  }
+  withLock_(function () { appendRows_('テンプレート', rows); });
+  return rows.length;
+}
+
+/**
+ * テンプレートを一覧から消す（授業で使ったものも消せる。ノートには写し終わっているので困らない）。
+ * 単元の表紙に使っていたときは、その単元の表紙を「未設定」にする（単元の一覧で選び直す）。
+ * 見本（アプリが作ったファイル）は、どの行からも使われなくなったらファイルもごみ箱へ。自分で作ったスライドは残す。
+ */
+function api_deleteTemplate(id) {
+  requireTeacher_();
+  return withLock_(function () {
+    const all = readTable_('テンプレート');
+    const t = all.filter(function (r) { return r['テンプレートID'] === id; })[0];
+    if (!t) throw new Error('テンプレートが見つかりません。');
+    const units = readTable_('単元').filter(function (u) { return u['表紙テンプレートID'] === id; });
+    units.forEach(function (u) { upsert_('単元', ['単元ID'], { '単元ID': u['単元ID'], '表紙テンプレートID': '' }); });
+    const sh = sheet_('テンプレート');
+    const v = sh.getDataRange().getValues(), c = v[0].map(String).indexOf('テンプレートID');
+    for (let r = v.length - 1; r >= 1; r--) if (v[r][c] === id) sh.deleteRow(r + 1);
+    const stillUsed = all.some(function (r) { return r['テンプレートID'] !== id && r['ファイルID'] === t['ファイルID']; });
+    if (stillUsed && t['ページID']) try {
+      if (/^マナビバ_/.test(DriveApp.getFileById(t['ファイルID']).getName())) { const pres = SlidesApp.openById(t['ファイルID']), sl = pres.getSlideById(t['ページID']); if (sl) { sl.remove(); pres.saveAndClose(); } }
+    } catch (e) { /* スライドが消せなくても一覧からは消える */ }
+    if (!stillUsed) {
+      try { const f = DriveApp.getFileById(t['ファイルID']); if (/^マナビバ_/.test(f.getName())) f.setTrashed(true); } catch (e) { /* 消せなくても一覧からは消える */ }
+    }
+    if (t['サムネイルID']) try { DriveApp.getFileById(t['サムネイルID']).setTrashed(true); } catch (e) { /* なくてもよい */ }
+    return { units: units.map(function (u) { return u['名称']; }) };
+  });
+}
+
+/** まとめて消す（1回の読み書きで行う） */
+function api_deleteTemplates(ids) {
+  requireTeacher_();
+  ids = ids || [];
+  return withLock_(function () {
+    const all = readTable_('テンプレート');
+    const del = all.filter(function (r) { return ids.indexOf(r['テンプレートID']) >= 0; });
+    const keep = all.filter(function (r) { return ids.indexOf(r['テンプレートID']) < 0; });
+    // 単元の表紙だったものは未設定にする
+    const units = readTable_('単元').filter(function (u) { return ids.indexOf(u['表紙テンプレートID']) >= 0; });
+    units.forEach(function (u) { upsert_('単元', ['単元ID'], { '単元ID': u['単元ID'], '表紙テンプレートID': '' }); });
+    // 行を消す（下から）
+    const sh = sheet_('テンプレート'), v = sh.getDataRange().getValues(), c = v[0].map(String).indexOf('テンプレートID');
+    for (let r = v.length - 1; r >= 1; r--) if (ids.indexOf(v[r][c]) >= 0) sh.deleteRow(r + 1);
+    // ファイルの後片付け：アプリが作ったファイルだけ。まだ使う行があればそのページだけ消し、なければファイルごとごみ箱へ
+    const byFile = {};
+    del.forEach(function (r) { (byFile[r['ファイルID']] = byFile[r['ファイルID']] || []).push(r); });
+    Object.keys(byFile).forEach(function (f) {
+      try {
+        const file = DriveApp.getFileById(f);
+        if (!/^マナビバ_/.test(file.getName())) return;
+        if (!keep.some(function (r) { return r['ファイルID'] === f; })) { file.setTrashed(true); return; }
+        const pres = SlidesApp.openById(f);
+        byFile[f].forEach(function (r) { const sl = r['ページID'] && pres.getSlideById(r['ページID']); if (sl) sl.remove(); });
+        pres.saveAndClose();
+      } catch (e) { /* 後片付けができなくても一覧からは消える */ }
+    });
+    del.forEach(function (r) { if (r['サムネイルID']) try { DriveApp.getFileById(r['サムネイルID']).setTrashed(true); } catch (e) { /* なくてもよい */ } });
+    return { count: del.length, units: units.map(function (u) { return u['名称']; }) };
+  });
+}
+
+/** 単元の表紙を選び直す */
+function api_setUnitCover(unitId, coverId) {
+  requireTeacher_();
+  const t = readTable_('テンプレート').filter(function (r) { return r['テンプレートID'] === coverId && r['種類'] === '表紙'; })[0];
+  if (!t) throw new Error('表紙のテンプレートを選んでください。');
+  withLock_(function () { upsert_('単元', ['単元ID'], { '単元ID': unitId, '表紙テンプレートID': coverId }); });
+  return true;
+}
+
+/** スライドの最初の文字（{{…}} を除く）を名前の候補にする */
+function slideTitle_(sl) {
+  const els = sl.getShapes();
+  for (let i = 0; i < els.length; i++) {
+    const t = els[i].getText().asString().replace(/\{\{[^}]*\}\}/g, '').trim().split('\n')[0].trim();
+    if (t) return t.slice(0, 20);
+  }
+  return '';
+}
+
+/* 見本のテンプレートの見た目（16:9、720×405pt） */
+/*
+ * 基本デザイン（テーマ）。色・書体・見出しの形・欄の形をまとめたもの。
+ * 見本を作るときに1つ選び、表紙もページの形もそのデザインでそろえる。
+ *  header：'bar'（左に縦線＋下線）／'band'（色の帯）／'pill'（丸い札）／'under'（太い下線）
+ *  box：欄の形 'rect'／'round'。boxFill：欄の地の色（配列なら順に使う）。label：'text'（欄の左上に文字）／'tab'（色の札）
+ *  bg：'ruled' ならノートの罫線を背景に敷く
+ */
+const THEMES = {
+  teal: { name: 'すっきり青緑', font: 'Noto Sans JP', ink: '#1d2b33', sub: '#6b7c85', accent: '#1f6f78', line: '#d3dfe2', lineW: 1, header: 'bar',
+    box: 'rect', boxFill: ['#ffffff'], label: 'text', thFill: '#1f6f78', thInk: '#ffffff', zebra: '#f5f9f9', coverBg: '#fbfcfc' },
+  tealGrid: { name: 'すっきり青緑（方眼つき）', font: 'Noto Sans JP', ink: '#1d2b33', sub: '#6b7c85', accent: '#1f6f78', line: '#9fbcc2', lineW: 1, header: 'bar',
+    box: 'rect', boxFill: [null], label: 'text', thFill: '#1f6f78', thInk: '#ffffff', zebra: null, bg: 'grid', coverBg: '#fbfcfc' },
+  notebook: { name: 'ノート風', font: 'Noto Sans JP', ink: '#22324a', sub: '#6f7d92', accent: '#2f5597', line: '#b9c7de', lineW: 0.75, header: 'under',
+    box: 'rect', boxFill: [null], label: 'text', thFill: '#e4ebf7', thInk: '#22324a', zebra: null, bg: 'ruled', ruled: '#dde6f3', coverBg: '#fdfdf8' },
+  board: { name: '黒板風', font: 'Noto Sans JP', ink: '#1e2a24', sub: '#5d6b63', accent: '#2f5d46', line: '#2f5d46', lineW: 1.5, header: 'band',
+    box: 'rect', boxFill: ['#ffffff'], label: 'tab', thFill: '#2f5d46', thInk: '#ffffff', zebra: '#f1f6f3', coverBg: '#f6f8f4' },
+  soft: { name: 'やわらか', font: 'M PLUS Rounded 1c', ink: '#3b3541', sub: '#857c8c', accent: '#d9725a', line: '#f0ddd6', lineW: 0, header: 'pill',
+    box: 'round', boxFill: ['#fff4ec', '#eef7f1', '#eef2fb', '#fbeff3'], label: 'text', thFill: '#f6c8b9', thInk: '#3b3541', zebra: '#fff8f3', coverBg: '#fffaf6' },
+  mono: { name: 'モノクロ', font: 'Noto Sans JP', ink: '#111111', sub: '#555555', accent: '#111111', line: '#333333', lineW: 1, header: 'under',
+    box: 'rect', boxFill: ['#ffffff'], label: 'text', thFill: '#e6e6e6', thInk: '#111111', zebra: null, coverBg: '#ffffff' }
+};
+const THEME_COMMON = { grid: '#e7eef0', gridBold: '#cddbde', gridPlain: '#dbe5e8' };
+var TPL_STYLE = Object.assign({}, THEME_COMMON, THEMES.teal);
+var BOX_COUNT = 0;
+/** 使うデザインを切り替える（この実行のあいだ有効） */
+function useTheme_(key) { TPL_STYLE = Object.assign({}, THEME_COMMON, THEMES[key] || THEMES.teal, { key: THEMES[key] ? key : 'teal' }); BOX_COUNT = 0; }
+/** 方眼：線の太さ・色はそろえて、余白なしでページ全体に敷き詰める（背景にするので生徒は触れない） */
+const FULL_GRID = [{ x0: 0, y0: 0, x1: 720, y1: 405, plain: true }];
+
+/** 見本のテンプレート（表紙1つ、ページ2種類：白紙・方眼）を作って登録する。ページの形30種類は api_startTemplateSet で続けて作る */
+function api_makeSampleTemplates(theme) {
+  requireTeacher_();
+  useTheme_(theme);
+  const folder = folderPath_(['テンプレート']);
+  // 表紙
+  const cover = SlidesApp.create('マナビバ_表紙の見本');
+  const c = cover.getSlides()[0];
+  c.getPageElements().forEach(function (e) { e.remove(); });
+  coverDraw_(c);
+  cover.saveAndClose();
+  DriveApp.getFileById(cover.getId()).moveTo(folder);
+  // ページ
+  const pages = SlidesApp.create('マナビバ_ページの見本');
+  const blank = pages.getSlides()[0];
+  blank.getPageElements().forEach(function (e) { e.remove(); });
+  header_(blank, '白紙');
+  const grid = pages.appendSlide(SlidesApp.PredefinedLayout.BLANK);
+  header_(grid, '方眼');
+  gridBg_(grid, FULL_GRID, {});
+  pages.saveAndClose();
+  DriveApp.getFileById(pages.getId()).moveTo(folder);
+  const ps = SlidesApp.openById(pages.getId()).getSlides();
+  const rows = [{ 'テンプレートID': newId_('T'), '名前': '表紙（見本）', '種類': '表紙', 'ファイルID': cover.getId(), 'ページID': '' }];
+  ['白紙', '方眼'].forEach(function (n, i) {
+    rows.push({ 'テンプレートID': newId_('T'), '名前': n, '種類': 'ページ', 'ファイルID': pages.getId(), 'ページID': ps[i].getObjectId(), '分類': '基本' });
+  });
+  withLock_(function () { appendRows_('テンプレート', rows); });
+  return rows.length;
+}
+
+/* ----- ページの形30種類（見本集） ----- */
+
+/** 見出しの下の書き込み欄。label は左上に小さく出る */
+function box_(sl, x, y, w, h, label) {
+  const S = TPL_STYLE;
+  const b = sl.insertShape(S.box === 'round' ? SlidesApp.ShapeType.ROUND_RECTANGLE : SlidesApp.ShapeType.RECTANGLE, x, y, w, h);
+  const fill = S.boxFill[BOX_COUNT++ % S.boxFill.length];
+  if (fill) b.getFill().setSolidFill(fill); else b.getFill().setTransparent();
+  if (S.lineW) { b.getBorder().getLineFill().setSolidFill(S.line); b.getBorder().setWeight(S.lineW); } else b.getBorder().setTransparent();
+  if (label && S.label === 'tab') {
+    const first = label.split('\n')[0], rest = label.split('\n').slice(1).join('\n');
+    const tag = sl.insertShape(SlidesApp.ShapeType.RECTANGLE, x, y, Math.min(w, 16 + first.length * 12.5), 20);
+    tag.getFill().setSolidFill(S.accent); tag.getBorder().setTransparent();
+    tag.getText().setText(first).getTextStyle().setFontFamily(S.font).setFontSize(11).setBold(true).setForegroundColor('#ffffff');
+    tag.setContentAlignment(SlidesApp.ContentAlignment.MIDDLE);
+    label = rest ? '\n' + rest : '';
+  }
+  if (label) {
+    b.getText().setText(label).getTextStyle().setFontFamily(S.font).setFontSize(12).setBold(true).setForegroundColor(S.accent);
+    b.getText().getParagraphStyle().setParagraphAlignment(SlidesApp.ParagraphAlignment.START);
+  }
+  b.setContentAlignment(SlidesApp.ContentAlignment.TOP);
+  return b;
+}
+function ellipse_(sl, cx, cy, rx, ry, label) {
+  const S = TPL_STYLE;
+  const e = sl.insertShape(SlidesApp.ShapeType.ELLIPSE, cx - rx, cy - ry, rx * 2, ry * 2);
+  e.getFill().setTransparent(); e.getBorder().getLineFill().setSolidFill(S.accent); e.getBorder().setWeight(1.25);
+  if (label) e.getText().setText(label).getTextStyle().setFontFamily(S.font).setFontSize(12).setBold(true).setForegroundColor(S.accent);
+  return e;
+}
+function arrow_(sl, x1, y1, x2, y2) {
+  const l = sl.insertLine(SlidesApp.LineCategory.STRAIGHT, x1, y1, x2, y2);
+  l.getLineFill().setSolidFill(TPL_STYLE.accent); l.setWeight(2); l.setEndArrow(SlidesApp.ArrowStyle.FILL_ARROW);
+  return l;
+}
+function table_(sl, x, y, w, h, heads, rows) {
+  const S = TPL_STYLE;
+  const t = sl.insertTable(rows + 1, heads.length, x, y, w, h);
+  heads.forEach(function (hd, i) {
+    const c = t.getCell(0, i);
+    c.getFill().setSolidFill(S.thFill); c.setContentAlignment(SlidesApp.ContentAlignment.MIDDLE);
+    if (hd) c.getText().setText(hd).getTextStyle().setFontFamily(S.font).setFontSize(11).setBold(true).setForegroundColor(S.thInk);
+  });
+  if (S.zebra) for (let r = 2; r <= rows; r += 2) for (let k = 0; k < heads.length; k++) t.getCell(r, k).getFill().setSolidFill(S.zebra);
+  return t;
+}
+function note_(sl, x, y, w, s) { return text_(sl, s, x, y, w, 22, { size: 11, color: TPL_STYLE.sub }); }
+
+/**
+ * 方眼を背景にする（regions：[{x0,y0,x1,y1,axes}]）。背景なので生徒が動かせない。
+ * 同じ形は ctx にとっておいて使い回す（画像化の回数を減らす）。
+ */
+function gridBg_(sl, regions, ctx) {
+  const key = JSON.stringify(regions);
+  ctx.grid = ctx.grid || {};
+  if (!ctx.grid[key]) {
+    const S = TPL_STYLE;
+    const tmp = SlidesApp.create('マナビバ_方眼の下書き');
+    const g = tmp.getSlides()[0];
+    g.getPageElements().forEach(function (e) { e.remove(); });
+    regions.forEach(function (r) {
+      const col = function (i) { return r.plain ? S.gridPlain : (i % 5 ? S.grid : S.gridBold); };
+      for (let i = 0, x = r.x0; x <= r.x1; x += 16, i++) line_(g, x, r.y0, x, r.y1, col(i));
+      for (let i = 0, y = r.y1; y >= r.y0; y -= 16, i++) line_(g, r.x0, y, r.x1, y, col(i));
+      if (r.axes) {
+        const ax = g.insertLine(SlidesApp.LineCategory.STRAIGHT, r.x0, r.y1, r.x1, r.y1); ax.getLineFill().setSolidFill(S.ink); ax.setWeight(1.5); ax.setEndArrow(SlidesApp.ArrowStyle.FILL_ARROW);
+        const ay = g.insertLine(SlidesApp.LineCategory.STRAIGHT, r.x0, r.y1, r.x0, r.y0); ay.getLineFill().setSolidFill(S.ink); ay.setWeight(1.5); ay.setEndArrow(SlidesApp.ArrowStyle.FILL_ARROW);
+      }
+    });
+    tmp.saveAndClose();
+    const blob = UrlFetchApp.fetch(thumb_(tmp.getId(), g.getObjectId(), 'LARGE')).getBlob();
+    DriveApp.getFileById(tmp.getId()).setTrashed(true);
+    ctx.grid[key] = Utilities.base64Encode(blob.getBytes());
+  }
+  sl.getBackground().setPictureFill(Utilities.newBlob(Utilities.base64Decode(ctx.grid[key]), 'image/png', 'grid.png'));
+}
+
+/** 30種類の形。x：24〜696、y：64〜390 が書く場所 */
+const PAGE_DESIGNS = [
+  // 記録・実験
+  ['記録・実験', '結果の表＋考察', function (s) { table_(s, 24, 68, 420, 300, ['回数', '条件', '結果', '気づき'], 6); box_(s, 460, 68, 236, 300, '考察'); }],
+  ['記録・実験', '予想・方法・結果・考察', function (s) { box_(s, 24, 68, 330, 156, '① 予想'); box_(s, 366, 68, 330, 156, '② 方法'); box_(s, 24, 234, 330, 156, '③ 結果'); box_(s, 366, 234, 330, 156, '④ 考察'); }],
+  ['記録・実験', '仮説と検証', function (s) { box_(s, 24, 68, 330, 322, '仮説と、そう考えた根拠'); box_(s, 366, 68, 330, 200, '結果'); box_(s, 366, 278, 330, 112, '判定（仮説は正しかったか）'); }],
+  ['記録・実験', '実験の条件', function (s) { table_(s, 24, 68, 672, 170, ['', '変える条件', 'そろえる条件'], 4); box_(s, 24, 250, 672, 140, '予想される結果'); }],
+  ['記録・実験', '結果の表＋グラフ', function (s, c) { table_(s, 24, 68, 300, 322, ['回数', '測定値', 'メモ'], 8); gridBg_(s, [{ x0: 360, y0: 72, x1: 696, y1: 376, axes: true }], c); }],
+  ['記録・実験', '装置の図と手順', function (s) { box_(s, 24, 68, 400, 322, '装置の図'); box_(s, 436, 68, 260, 322, '手順\n①\n\n②\n\n③\n\n④\n\n⑤'); }],
+  ['記録・実験', '観察スケッチ', function (s) { ellipse_(s, 190, 229, 160, 160, ''); note_(s, 24, 64, 200, 'スケッチ'); box_(s, 380, 68, 316, 210, '気づいたこと'); box_(s, 380, 288, 316, 102, '観察したもの・日時・場所'); }],
+  ['記録・実験', '顕微鏡の観察', function (s) { ellipse_(s, 190, 229, 160, 160, ''); note_(s, 24, 64, 200, '視野'); box_(s, 380, 68, 316, 56, '倍率：　　　倍　　日時：'); box_(s, 380, 134, 316, 164, '見えたもの'); box_(s, 380, 308, 316, 82, '名前（わかれば）'); }],
+  ['記録・実験', '天気の記録', function (s) { table_(s, 24, 68, 672, 322, ['日時', '天気', '気温(℃)', '湿度(%)', '気圧(hPa)', '雲のようす', '風向・風力'], 7); }],
+  ['記録・実験', '定点観察', function (s) { box_(s, 24, 68, 330, 156, '日付：'); box_(s, 366, 68, 330, 156, '日付：'); box_(s, 24, 234, 330, 156, '日付：'); box_(s, 366, 234, 330, 156, '日付：'); }],
+  // 考える・まとめる
+  ['考える・まとめる', '問い・考え・まとめ', function (s) { box_(s, 24, 68, 672, 54, '問い'); box_(s, 24, 132, 330, 160, '自分の考え'); box_(s, 366, 132, 330, 160, '友だちの考え'); box_(s, 24, 302, 672, 88, 'まとめ'); }],
+  ['考える・まとめる', 'ベン図', function (s) { ellipse_(s, 270, 205, 150, 130, ''); ellipse_(s, 450, 205, 150, 130, ''); note_(s, 130, 64, 120, 'A：'); note_(s, 500, 64, 120, 'B：'); box_(s, 24, 344, 672, 46, 'わかったこと'); }],
+  ['考える・まとめる', '比べる表', function (s) { table_(s, 24, 68, 672, 322, ['観点', 'A：', 'B：', 'C：'], 6); }],
+  ['考える・まとめる', '原因と結果', function (s) { box_(s, 24, 72, 260, 100, '原因'); arrow_(s, 292, 122, 428, 122); box_(s, 436, 72, 260, 100, '結果'); box_(s, 24, 184, 260, 100, '原因'); arrow_(s, 292, 234, 428, 234); box_(s, 436, 184, 260, 100, '結果'); box_(s, 24, 300, 672, 90, 'つまり'); }],
+  ['考える・まとめる', '概念マップ', function (s) {
+    const pts = [[150, 110], [360, 92], [570, 110], [150, 348], [360, 366], [570, 348]];
+    pts.forEach(function (p) { const l = s.insertLine(SlidesApp.LineCategory.STRAIGHT, 360, 229, p[0], p[1]); l.getLineFill().setSolidFill(TPL_STYLE.line); l.setWeight(1.5); });
+    ellipse_(s, 360, 229, 80, 40, 'キーワード').getFill().setSolidFill('#ffffff');
+    pts.forEach(function (p) { ellipse_(s, p[0], p[1], 70, 26, '').getFill().setSolidFill('#ffffff'); });
+  }],
+  ['考える・まとめる', '時間の流れ', function (s) { arrow_(s, 30, 229, 690, 229); for (let i = 0; i < 5; i++) { const x = 40 + i * 132; box_(s, x, i % 2 ? 244 : 84, 120, 130, ''); } }],
+  ['考える・まとめる', '4コマで説明', function (s) { for (let i = 0; i < 4; i++) { box_(s, 24 + i * 170, 68, 162, 226, '①②③④'.charAt(i)); box_(s, 24 + i * 170, 302, 162, 88, ''); } }],
+  ['考える・まとめる', '図と説明', function (s) { box_(s, 24, 68, 400, 322, '図'); box_(s, 436, 68, 260, 322, '説明'); }],
+  ['考える・まとめる', '用語カード', function (s) { box_(s, 24, 68, 330, 64, '言葉'); box_(s, 24, 142, 330, 130, '意味'); box_(s, 24, 282, 330, 108, '例'); box_(s, 366, 68, 330, 322, '図'); }],
+  ['考える・まとめる', '振り返り', function (s) { box_(s, 24, 68, 672, 100, 'わかったこと'); box_(s, 24, 178, 672, 100, 'まだ疑問に思うこと'); box_(s, 24, 288, 672, 102, '次にしたいこと・調べたいこと'); }],
+  // データ・計算
+  ['データ・計算', 'グラフ用の方眼', function (s, c) { gridBg_(s, [{ x0: 72, y0: 80, x1: 680, y1: 368, axes: true }], c); note_(s, 24, 60, 300, 'グラフの題名：'); note_(s, 24, 372, 300, '縦軸：　　　　　　横軸：'); }],
+  ['データ・計算', '計算の手順', function (s) { box_(s, 24, 68, 672, 66, 'わかっていること・求めるもの'); box_(s, 24, 144, 672, 60, '式'); box_(s, 24, 214, 672, 94, '代入して計算'); box_(s, 24, 318, 440, 72, '答え'); box_(s, 476, 318, 220, 72, '単位'); }],
+  ['データ・計算', '測定のばらつき', function (s) { table_(s, 24, 68, 440, 322, ['条件', '1回目', '2回目', '3回目', '平均'], 7); box_(s, 476, 68, 220, 322, 'ばらつきの理由'); }],
+  ['データ・計算', '単位の換算', function (s) { table_(s, 24, 68, 672, 322, ['もとの量', 'どう換算するか（式）', '換算した量'], 7); }],
+  // 協働・発表
+  ['協働・発表', '班の考え', function (s) { for (let i = 0; i < 4; i++) box_(s, 24 + i * 170, 68, 162, 150, '（　　　）さん'); box_(s, 24, 228, 672, 162, '班としての考え'); }],
+  ['協働・発表', '付箋の板', function (s) {
+    box_(s, 24, 68, 672, 322, '付箋の板（付箋は複製して使う）');
+    ['#fff3b0', '#ffd6e0', '#d4f0ff', '#d9f5d6'].forEach(function (col, i) { const n = s.insertShape(SlidesApp.ShapeType.RECTANGLE, 560, 100 + i * 70, 120, 60); n.getFill().setSolidFill(col); n.getBorder().setTransparent(); });
+  }],
+  ['協働・発表', '発表用の1枚', function (s) { box_(s, 24, 68, 672, 62, '主張（いちばん言いたいこと）'); box_(s, 24, 140, 330, 250, '根拠（データ・事実）'); box_(s, 366, 140, 330, 250, '図・グラフ'); }],
+  ['協働・発表', '相互評価', function (s) { table_(s, 24, 68, 672, 322, ['発表した人', 'よかった点', '質問・アドバイス'], 6); }],
+  // 単元全体
+  ['単元全体', '単元の見通し', function (s) { table_(s, 24, 68, 672, 322, ['時', '学習すること', 'できた', 'ひとこと'], 9); }],
+  ['単元全体', '単元のまとめ', function (s) { box_(s, 24, 68, 330, 200, '大事な図'); box_(s, 366, 68, 330, 200, '大事な言葉'); box_(s, 24, 278, 672, 112, 'つながり（前の単元・生活との関係）'); }]
+];
+
+/*
+ * 見本集：調整したテンプレートの一覧を1つのスライドにまとめておき、「見本を作る」でそれを写す。
+ * メモ欄の1行目「表紙：名前」か「テンプレート：名前」、2行目「分類：…」で、写したあとに一覧へ登録する。
+ * 配布版では SAMPLE_SET_ID に、公開した見本集のファイルIDを入れる（設定の「見本集のファイル」が優先）。
+ */
+const SAMPLE_SET_ID = '';
+function sampleSetId_() { return String(getSetting_('見本集のファイル') || SAMPLE_SET_ID || '').trim(); }
+
+/** 今のテンプレートの一覧（表紙→ページ、一覧の順）を、見本集のスライドにまとめて保存する */
+function api_saveSampleSet() {
+  requireTeacher_();
+  const list = api_listTemplates();
+  const covers = list.filter(function (t) { return t.kind === '表紙'; }), pages = list.filter(function (t) { return t.kind === 'ページ'; });
+  if (!pages.length) throw new Error('ページのテンプレートがありません。');
+  const pres = SlidesApp.create('マナビバ_見本集（' + Utilities.formatDate(new Date(), 'Asia/Tokyo', 'yyyy-MM-dd') + '）');
+  const first = pres.getSlides()[0];
+  const opened = {};
+  const src = function (fileId) { return opened[fileId] = opened[fileId] || SlidesApp.openById(fileId); };
+  let n = 0; const ng = [];
+  covers.forEach(function (t) {
+    try { const sl = pres.appendSlide(src(t.fileId).getSlides()[0]); sl.getNotesPage().getSpeakerNotesShape().getText().setText('表紙：' + t.name); n++; } catch (e) { ng.push(t.name); }
+  });
+  pages.forEach(function (t) {
+    try { const sl = pres.appendSlide(src(t.fileId).getSlideById(t.pageId)); sl.getNotesPage().getSpeakerNotesShape().getText().setText(NOTE_PREFIX + t.name + '\n分類：' + (t.cat || '')); n++; } catch (e) { ng.push(t.name); }
+  });
+  first.remove();
+  pres.saveAndClose();
+  const file = DriveApp.getFileById(pres.getId());
+  file.moveTo(folderPath_(['テンプレート']));
+  const old = String(getSetting_('見本集のファイル') || '');
+  withLock_(function () { setSetting_('見本集のファイル', pres.getId()); });
+  if (old && old !== pres.getId()) try { DriveApp.getFileById(old).setTrashed(true); } catch (e) { /* なくてもよい */ }
+  return { count: n, ng: ng, url: 'https://docs.google.com/presentation/d/' + pres.getId() + '/edit' };
+}
+function api_sampleSetInfo() {
+  requireTeacher_();
+  const id = sampleSetId_();
+  if (!id) return null;
+  try { const f = DriveApp.getFileById(id); return { url: f.getUrl(), name: f.getName(), updated: Utilities.formatDate(f.getLastUpdated(), 'Asia/Tokyo', 'M/d H:mm') }; } catch (e) { return null; }
+}
+/**
+ * 見本集を写して一覧に登録する。見本集がないときは { fallback: true }（コードで作る見本に切り替える）。
+ */
+function api_loadSampleSet() {
+  requireTeacher_();
+  const id = sampleSetId_();
+  if (!id) return { fallback: true };
+  let master;
+  try { master = DriveApp.getFileById(id); } catch (e) { return { fallback: true }; }
+  const folder = folderPath_(['テンプレート']);
+  // ページ：見本集を1回写し、表紙のページを取り除く
+  const pf = master.makeCopy('マナビバ_ページの形', folder);
+  const pp = SlidesApp.openById(pf.getId());
+  const rows = [], coverIdx = [];
+  pp.getSlides().forEach(function (sl, i) {
+    const note = sl.getNotesPage().getSpeakerNotesShape().getText().asString().trim();
+    if (note.indexOf('表紙：') === 0) { coverIdx.push([i, note.slice(3).split('\n')[0].trim()]); sl.remove(); return; }
+    const name = noteName_(note) || ('ページ' + (i + 1));
+    const m = note.match(/分類：(.*)/);
+    rows.push({ 'テンプレートID': newId_('T'), '名前': name, '種類': 'ページ', 'ファイルID': pf.getId(), 'ページID': sl.getObjectId(), '分類': m ? m[1].trim() : '' });
+  });
+  pp.saveAndClose();
+  // 表紙：表紙ごとにファイルを写し、その1枚だけ残す
+  coverIdx.forEach(function (c) {
+    const cf = master.makeCopy('マナビバ_表紙_' + c[1], folder);
+    const cp = SlidesApp.openById(cf.getId());
+    cp.getSlides().forEach(function (sl, i) { if (i !== c[0]) sl.remove(); });
+    cp.saveAndClose();
+    rows.unshift({ 'テンプレートID': newId_('T'), '名前': c[1], '種類': '表紙', 'ファイルID': cf.getId(), 'ページID': '' });
+  });
+  rows.forEach(function (r, i) { r['並び順'] = (i + 1) * 10; });
+  withLock_(function () { appendRows_('テンプレート', rows); });
+  return { fallback: false, count: rows.length };
+}
+
+/** 30種類の見本集を作る作業を始める（区切りながら進める） */
+function api_startTemplateSet(theme, variants) {
+  requireTeacher_();
+  variants = variants && variants.length ? variants : ['plain', 'grid'];
+  const pres = SlidesApp.create(variants.length === 1 && variants[0] === 'grid' ? 'マナビバ_ページの形（方眼つき）' : 'マナビバ_ページの形');
+  const id = pres.getId();
+  pres.saveAndClose();
+  DriveApp.getFileById(id).moveTo(folderPath_(['テンプレート']));
+  const items = [];
+  variants.forEach(function (v) { PAGE_DESIGNS.forEach(function (d, i) { if (v === 'grid' && /方眼|グラフ/.test(d[1])) return; items.push({ i: i, v: v, label: d[1] + (v === 'grid' ? '（方眼）' : '') }); }); });
+  if (items.length) items[0].first = true;
+  const jobId = newId_('J');
+  jobSave_(jobId, { type: 'tplset', params: { fileId: id, theme: theme || 'teal', thumbFolder: folderPath_(['テンプレート', 'サムネイル']).getId() }, items: items, i: 0, errors: [] });
+  return { jobId: jobId, total: items.length };
+}
+function tplSetOne_(p, it, ctx) {
+  const th = it.v === 'grid' ? (p.theme || 'teal') + 'Grid' : p.theme;
+  if (ctx.theme !== th) { useTheme_(THEMES[th] ? th : 'tealGrid'); ctx.theme = th; }
+  const d = PAGE_DESIGNS[it.i];
+  const name = d[1] + (it.v === 'grid' ? '（方眼）' : ''), cat = it.v === 'grid' ? '方眼つき：' + d[0] : d[0];
+  const pres = SlidesApp.openById(p.fileId);
+  let sl;
+  if (it.first) { sl = pres.getSlides()[0]; sl.getPageElements().forEach(function (e) { e.remove(); }); }
+  else sl = pres.appendSlide(SlidesApp.PredefinedLayout.BLANK);
+  header_(sl, name);
+  d[2](sl, ctx);
+  pres.saveAndClose();
+  const pageId = sl.getObjectId();
+  let thumbId = '';
+  try { thumbId = saveTplThumb_(p.fileId, pageId, name, DriveApp.getFolderById(p.thumbFolder)); } catch (e) { /* 画像はあとで一覧を開いたときに作る */ }
+  withLock_(function () {
+    appendRows_('テンプレート', [{ 'テンプレートID': newId_('T'), '名前': name, '種類': 'ページ', 'ファイルID': p.fileId, 'ページID': pageId, 'サムネイルID': thumbId, '分類': cat }]);
+  });
+}
+function saveTplThumb_(fileId, pageId, name, folder) {
+  const blob = UrlFetchApp.fetch(thumb_(fileId, pageId || Slides.Presentations.get(fileId, { fields: 'slides.objectId' }).slides[0].objectId, 'MEDIUM')).getBlob().setName(name + '.png');
+  return folder.createFile(blob).getId();
+}
+
+/**
+ * スライドで直されたファイルについて、メモ欄「テンプレート：○○」と一覧をそろえる。
+ * ・登録済みのページ：メモ欄の名前が変わっていれば、一覧の名前も変える
+ * ・まだ登録していないページで、メモ欄が「テンプレート：」で始まるもの：一覧に足す（分類は前のページと同じ）
+ */
+function syncNotes_(fileId, rows) {
+  if (!rows.length || rows[0]['種類'] !== 'ページ') return;
+  let slides;
+  try { slides = SlidesApp.openById(fileId).getSlides(); } catch (e) { return; }
+  const byPage = {}; rows.forEach(function (r) { byPage[r['ページID']] = r; });
+  let lastCat = rows[0]['分類'] || '';
+  const add = [];
+  slides.forEach(function (sl) {
+    const pid = sl.getObjectId();
+    let note = '';
+    try { note = sl.getNotesPage().getSpeakerNotesShape().getText().asString().trim(); } catch (e) { return; }
+    const m = noteName_(note);
+    const r = byPage[pid];
+    if (r) {
+      lastCat = r['分類'] || lastCat;
+      if (m && m !== r['名前']) withLock_(function () { updateOnly_('テンプレート', ['テンプレートID'], { 'テンプレートID': r['テンプレートID'], '名前': m }); });
+    } else if (m) {
+      add.push({ 'テンプレートID': newId_('T'), '名前': m, '種類': 'ページ', 'ファイルID': fileId, 'ページID': pid, '分類': lastCat });
+    }
+  });
+  // 同時に2回動いても重ならないように、ロックの中で登録済みかを確かめ直してから足す
+  if (add.length) withLock_(function () {
+    const now = {}; readTable_('テンプレート').forEach(function (r) { if (r['ファイルID'] === fileId) now[r['ページID']] = 1; });
+    const fresh = add.filter(function (r) { return !now[r['ページID']]; });
+    if (fresh.length) appendRows_('テンプレート', fresh);
+  });
+}
+
+/** ページの中身の指紋（変わったかどうかを見るため。ふつうの読み取り） */
+function pageHash_(fileId, pageId) {
+  const j = pageId ? Slides.Presentations.Pages.get(fileId, pageId, { fields: 'pageElements,pageProperties' })
+    : Slides.Presentations.get(fileId, { fields: 'slides(pageElements,pageProperties)' }).slides[0];
+  return Utilities.base64Encode(Utilities.computeDigest(Utilities.DigestAlgorithm.MD5, stableJson_(j)));
+}
+/** 項目の並びを名前順にそろえた JSON（Slides API は項目の並びが毎回変わるため）。画像の一時URLは除く */
+function stableJson_(v) {
+  if (Array.isArray(v)) return '[' + v.map(stableJson_).join(',') + ']';
+  if (v && typeof v === 'object') return '{' + Object.keys(v).sort().filter(function (k) { return k !== 'contentUrl'; }).map(function (k) { return JSON.stringify(k) + ':' + stableJson_(v[k]); }).join(',') + '}';
+  return JSON.stringify(v);
+}
+/**
+ * テンプレートの小さい画像（ID → data URL）。
+ * まだ画像がないもの、スライドで直されたもの（ファイルの版が変わり、ページの中身も変わったもの）は、1回に8つまで作り直す。
+ * 返す：{ thumbs: {...}, missing: 残りの数 }
+ */
+function api_templateThumbs() {
+  requireTeacher_();
+  repairTemplates_();
+  const rows = readTable_('テンプレート');
+  const props = PropertiesService.getScriptProperties();
+  const out = {}, cache = CacheService.getScriptCache(), broken = [];
+  let made = 0, missing = 0, folder = null;
+  // ファイルごとに版を確かめ、変わっていたらページの指紋を比べる
+  const byFile = {};
+  rows.forEach(function (r) { (byFile[r['ファイルID']] = byFile[r['ファイルID']] || []).push(r); });
+  const stale = {}, fileDone = {};
+  Object.keys(byFile).forEach(function (f) {
+    let rev = '';
+    try {
+      const info = Slides.Presentations.get(f, { fields: 'revisionId,slides.objectId' });
+      rev = info.revisionId;
+      const have = (info.slides || []).map(function (x) { return x.objectId; });
+      byFile[f].forEach(function (r) { if (r['ページID'] && have.indexOf(r['ページID']) < 0) broken.push(r['テンプレートID']); });
+    } catch (e) { byFile[f].forEach(function (r) { broken.push(r['テンプレートID']); }); return; }
+    const old = props.getProperty('tfrev_' + f);
+    fileDone[f] = rev;
+    if (old === rev) return;
+    if (old) syncNotes_(f, byFile[f]);
+    byFile[f].forEach(function (r) {
+      try {
+        const h = pageHash_(f, r['ページID']), k = 'tph_' + r['テンプレートID'];
+        if (props.getProperty(k) && props.getProperty(k) !== h) stale[r['テンプレートID']] = h;
+        else if (!props.getProperty(k)) props.setProperty(k, h);
+      } catch (e) { /* ページが消されているときは飛ばす */ }
+    });
+  });
+  const rows2 = readTable_('テンプレート');
+  rows2.forEach(function (r) {
+    let tid = r['サムネイルID'];
+    const id = r['テンプレートID'];
+    if (broken.indexOf(id) >= 0) return;
+    if (!tid || stale[id]) {
+      if (made >= 8) { missing++; fileDone[r['ファイルID']] = null; return; }
+      try {
+        folder = folder || folderPath_(['テンプレート', 'サムネイル']);
+        const old = tid;
+        tid = saveTplThumb_(r['ファイルID'], r['ページID'], r['名前'], folder); made++;
+        withLock_(function () { updateOnly_('テンプレート', ['テンプレートID'], { 'テンプレートID': id, 'サムネイルID': tid }); });
+        props.setProperty('tph_' + id, stale[id] || pageHash_(r['ファイルID'], r['ページID']));
+        if (old) try { DriveApp.getFileById(old).setTrashed(true); } catch (e) { /* なくてもよい */ }
+      } catch (e) {
+        // スライドのファイルやページがもうないものは「壊れている」として知らせる（作り直しを繰り返さない）
+        if (/not found|見つかりません|Requested entity|Invalid requests|Invalid value|No item/i.test(e.message) || !pageExists_(r['ファイルID'], r['ページID'])) { broken.push(id); return; }
+        missing++; fileDone[r['ファイルID']] = null; return;
+      }
+    }
+    const k = 'tt_' + tid, hit = cache.get(k);
+    if (hit) { out[id] = hit; return; }
+    try { const d = blobDataUrl_(DriveApp.getFileById(tid).getBlob()); out[id] = d; if (d.length < 95000) cache.put(k, d, 21600); } catch (e) { /* 画像が消されているときは飛ばす */ }
+  });
+  // 全部作り終えたファイルだけ、版を覚える（残りは次の回に）
+  Object.keys(fileDone).forEach(function (f) { if (fileDone[f]) props.setProperty('tfrev_' + f, fileDone[f]); });
+  return { thumbs: out, missing: missing, broken: broken };
+}
+function pageExists_(fileId, pageId) {
+  try { const p = SlidesApp.openById(fileId); return pageId ? !!p.getSlideById(pageId) : true; } catch (e) { return false; }
+}
+
+/** 表紙（デザインに合わせる） */
+function coverDraw_(c) {
+  const S = TPL_STYLE;
+  rect_(c, 0, 0, 720, 405, S.coverBg || '#ffffff');
+  if (S.header === 'band') rect_(c, 0, 0, 720, 150, S.accent);
+  else if (S.header === 'pill') { const o = c.insertShape(SlidesApp.ShapeType.ELLIPSE, 520, -90, 300, 300); o.getFill().setSolidFill(S.boxFill[0]); o.getBorder().setTransparent(); }
+  else if (S.header === 'under') rect_(c, 60, 82, 600, 2, S.accent);
+  else rect_(c, 0, 0, 14, 405, S.accent);
+  const onBand = S.header === 'band';
+  text_(c, '学びのノート', 60, onBand ? 34 : 92, 400, 24, { size: 13, color: onBand ? '#dfe9e3' : S.accent, bold: true });
+  text_(c, PH.unit, 60, onBand ? 62 : 120, 600, 80, { size: 34, color: onBand ? '#ffffff' : S.ink, bold: true });
+  if (!onBand) rect_(c, 60, 214, 48, 3, S.accent);
+  runs_(c, [[PH.no + '番', { size: 16, color: S.sub }], ['　', { size: 16, color: S.sub }], [PH.name, { size: 22, color: S.ink, bold: true }]], 60, 258, 600, 40);
+  rect_(c, 60, 304, 600, 1, S.line);
+}
+
+/** 開発用：5つのデザインで、表紙と2つのページを並べた見比べ用のスライドを作る */
+function api_devThemePreview() {
+  requireTeacher_();
+  const pres = SlidesApp.create('マナビバ_デザインの見比べ');
+  const first = pres.getSlides()[0];
+  Object.keys(THEMES).forEach(function (k) {
+    useTheme_(k);
+    const c = pres.appendSlide(SlidesApp.PredefinedLayout.BLANK); coverDraw_(c);
+    [1, 0, 10].forEach(function (i) { const sl = pres.appendSlide(SlidesApp.PredefinedLayout.BLANK); header_(sl, PAGE_DESIGNS[i][1]); PAGE_DESIGNS[i][2](sl, {}); });
+  });
+  first.remove();
+  pres.saveAndClose();
+  DriveApp.getFileById(pres.getId()).moveTo(folderPath_(['テンプレート']));
+  return pres.getId();
+}
+
+/** ページの見出し：左に「第n時」の札、日付、課題。下に細い線。 */
+function header_(slide, label) {
+  const S = TPL_STYLE;
+  BOX_COUNT = 0;
+  if (S.bg === 'ruled') ruledBg_(slide);
+  if (S.bg === 'grid') gridBg_(slide, FULL_GRID, GRID_CACHE);
+  const runs = function (c1, c2, c3) { return [['第' + PH.n + '時', { size: 13, color: c1, bold: true }], ['　', { size: 13, color: c2 }], [PH.date, { size: 11, color: c2 }], ['　　', { size: 13, color: c2 }], [PH.goal, { size: 15, color: c3, bold: true }]]; };
+  if (S.header === 'band') {
+    rect_(slide, 0, 0, 720, 52, S.accent);
+    runs_(slide, runs('#ffffff', '#dfe9e3', '#ffffff'), 24, 9, 672, 34);
+  } else if (S.header === 'pill') {
+    const tag = slide.insertShape(SlidesApp.ShapeType.ROUND_RECTANGLE, 24, 15, 110, 30);
+    tag.getFill().setSolidFill(S.accent); tag.getBorder().setTransparent();
+    tag.getText().setText('第' + PH.n + '時').getTextStyle().setFontFamily(S.font).setFontSize(13).setBold(true).setForegroundColor('#ffffff');
+    tag.getText().getParagraphStyle().setParagraphAlignment(SlidesApp.ParagraphAlignment.CENTER); tag.setContentAlignment(SlidesApp.ContentAlignment.MIDDLE);
+    runs_(slide, [[PH.date, { size: 11, color: S.sub }], ['　　', { size: 13, color: S.sub }], [PH.goal, { size: 15, color: S.ink, bold: true }]], 142, 13, 554, 34);
+  } else if (S.header === 'under') {
+    runs_(slide, runs(S.accent, S.sub, S.ink), 24, 12, 672, 34);
+    rect_(slide, 24, 50, 672, 2, S.accent);
+  } else {
+    rect_(slide, 24, 18, 4, 26, S.accent);
+    runs_(slide, runs(S.accent, S.sub, S.ink), 32, 14, 664, 34);
+    rect_(slide, 24, 54, 672, 1, S.line);
+  }
+  slide.getNotesPage().getSpeakerNotesShape().getText().setText(NOTE_PREFIX + label);
+}
+var GRID_CACHE = {};
+/** ノート風：罫線を背景に敷く（画像にして使い回す） */
+var RULED_CACHE = null;
+function ruledBg_(slide) {
+  if (!RULED_CACHE) {
+    const tmp = SlidesApp.create('マナビバ_罫線の下書き');
+    const g = tmp.getSlides()[0];
+    g.getPageElements().forEach(function (e) { e.remove(); });
+    for (let y = 84; y <= 396; y += 24) line_(g, 0, y, 720, y, TPL_STYLE.ruled);
+    tmp.saveAndClose();
+    RULED_CACHE = Utilities.base64Encode(UrlFetchApp.fetch(thumb_(tmp.getId(), g.getObjectId(), 'LARGE')).getBlob().getBytes());
+    DriveApp.getFileById(tmp.getId()).setTrashed(true);
+  }
+  slide.getBackground().setPictureFill(Utilities.newBlob(Utilities.base64Decode(RULED_CACHE), 'image/png', 'ruled.png'));
+}
+function rect_(slide, x, y, w, h, color) {
+  const r = slide.insertShape(SlidesApp.ShapeType.RECTANGLE, x, y, w, h);
+  r.getFill().setSolidFill(color); r.getBorder().setTransparent();
+  return r;
+}
+function line_(slide, x1, y1, x2, y2, color) {
+  const l = slide.insertLine(SlidesApp.LineCategory.STRAIGHT, x1, y1, x2, y2);
+  l.getLineFill().setSolidFill(color); l.setWeight(0.75);
+  return l;
+}
+/** 1つの文字の箱に、書式の違う文字を続けて書く（置き換えた後も自然に詰まる） */
+function runs_(slide, parts, x, y, w, h) {
+  const b = slide.insertTextBox(parts.map(function (p) { return p[0]; }).join(''), x, y, w, h);
+  b.setContentAlignment(SlidesApp.ContentAlignment.MIDDLE);
+  let at = 0;
+  parts.forEach(function (p) {
+    const o = p[1];
+    b.getText().getRange(at, at + p[0].length).getTextStyle().setFontFamily(TPL_STYLE.font).setFontSize(o.size).setForegroundColor(o.color).setBold(!!o.bold);
+    at += p[0].length;
+  });
+  return b;
+}
+function text_(slide, s, x, y, w, h, o) {
+  const b = slide.insertTextBox(s, x, y, w, h);
+  const st = b.getText().getTextStyle().setFontFamily(TPL_STYLE.font).setFontSize(o.size).setForegroundColor(o.color).setBold(!!o.bold);
+  if (o.middle) b.setContentAlignment(SlidesApp.ContentAlignment.MIDDLE);
+  return b;
+}
+
+/* ----- 単元 ----- */
+
+function api_listUnits() {
+  requireTeacher_();
+  const notes = readTable_('ノート');
+  const roster = loadRoster_();
+  const clsOf = {};
+  roster.forEach(function (s) { clsOf[s.email] = classLabel_(s); });
+  return readTable_('単元').map(function (u) {
+    const count = {};
+    notes.filter(function (n) { return n['単元ID'] === u['単元ID']; }).forEach(function (n) {
+      const k = clsOf[String(n['メールアドレス']).toLowerCase()] || '？';
+      count[k] = (count[k] || 0) + 1;
+    });
+    return { id: u['単元ID'], name: u['名称'], grade: u['学年'], subject: String(u['教科'] || ''), order: u['並び順'], coverId: u['表紙テンプレートID'], notes: count };
+  }).sort(function (a, b) { return (a.order || 0) - (b.order || 0); });
+}
+
+/*
+ * 単元名の候補（教科ごと・出典ごと）。最初の出典が初期値。[学年, 単元, [章・項目…]]
+ * 理科の初期値は東京書籍「新編 新しい科学」（令和7年度版）の年間指導計画の単元・章。
+ * 教科書によって呼び方が違うので、選んだあと書き換えられる。配布版で教科を足すときは、同じ形で足す。
+ */
+const UNIT_CATALOG = {
+  '理科': {
+    '東京書籍': [
+      [1, 'いろいろな生物とその共通点', ['生物の観察と分類のしかた', '植物の分類', '動物の分類']],
+      [1, '身のまわりの物質', ['身のまわりの物質とその性質', '気体の性質', '水溶液の性質', '物質の姿と状態変化']],
+      [1, '身のまわりの現象', ['光の世界', '音の世界', '力の世界']],
+      [1, '大地の変化', ['火をふく大地', '動き続ける大地', '地層から読みとる大地の変化']],
+      [2, '化学変化と原子・分子', ['物質のなり立ち', '物質どうしの化学変化', '酸素がかかわる化学変化', '化学変化と物質の質量', '化学変化とその利用']],
+      [2, '生物のからだのつくりとはたらき', ['生物と細胞', '植物のからだのつくりとはたらき', '動物のからだのつくりとはたらき', '刺激と反応']],
+      [2, '天気とその変化', ['気象の観測', '雲のでき方と前線', '大気の動きと日本の天気']],
+      [2, '電気の世界', ['静電気と電流', '電流の性質', '電流と磁界']],
+      [3, '化学変化とイオン', ['水溶液とイオン', '酸、アルカリとイオン', '化学変化と電池']],
+      [3, '生命の連続性', ['生物の成長と生殖', '遺伝の規則性と遺伝子', '生物の多様性と進化']],
+      [3, '運動とエネルギー', ['物体の運動', '力のはたらき方', 'エネルギーと仕事']],
+      [3, '地球と宇宙', ['地球の運動と天体の動き', '月と金星の見え方', '宇宙の広がり']],
+      [3, '地球と私たちの未来のために', ['自然のなかの生物', '自然環境の調査と保全', '科学技術と人間']]
+    ],
+    '学習指導要領': [
+      [1, '身近な物理現象', ['光と音', '力の働き']],
+      [1, '身の回りの物質', ['物質のすがた', '水溶液', '状態変化']],
+      [1, 'いろいろな生物とその共通点', ['生物の観察と分類の仕方', '生物の体の共通点と相違点']],
+      [1, '大地の成り立ちと変化', ['身近な地形や地層、岩石の観察', '地層の重なりと過去の様子', '火山と地震', '自然の恵みと火山災害・地震災害']],
+      [2, '電流とその利用', ['電流', '電流と磁界']],
+      [2, '化学変化と原子・分子', ['物質の成り立ち', '化学変化', '化学変化と物質の質量']],
+      [2, '生物の体のつくりと働き', ['生物と細胞', '植物の体のつくりと働き', '動物の体のつくりと働き']],
+      [2, '気象とその変化', ['身近な気象の観察', '天気の変化', '日本の気象', '自然の恵みと気象災害']],
+      [3, '運動とエネルギー', ['力のつり合いと合成・分解', '運動の規則性', '力学的エネルギー']],
+      [3, '化学変化とイオン', ['水溶液とイオン', '化学変化と電池']],
+      [3, '生命の連続性', ['生物の成長と殖え方', '遺伝の規則性と遺伝子', '生物の種類の多様性と進化']],
+      [3, '地球と宇宙', ['天体の動きと地球の自転・公転', '太陽系と恒星']],
+      [3, '科学技術と人間', ['エネルギーと物質', '自然環境の保全と科学技術の利用']],
+      [3, '自然と人間', ['生物と環境', '自然環境の保全と科学技術の利用']]
+    ]
+  }
+};
+/** 選べる教科（候補の一覧がない教科も選べる）。「その他」は教科名を自由に入れる */
+const SUBJECTS = ['国語', '社会', '数学', '理科', '英語', 'その他'];
+/** 候補：{ subject, subjects, sources: [出典…], source: 今の出典, list: [...] } */
+function unitCatalog_() {
+  const subject = String(getSetting_('教科') || '理科');
+  const all = UNIT_CATALOG[subject] || {};
+  const sources = Object.keys(all);
+  let src = String(getSetting_('単元名の出典') || '');
+  if (sources.indexOf(src) < 0) src = sources[0] || '';
+  let list = (all[src] || []).map(function (r) { return { grade: r[0], name: r[1], subs: r[2] }; });
+  if (!sources.length) {
+    // 候補の一覧がない教科：これまでに追加した単元名を学年ごとに候補にする
+    const by = {};
+    readTable_('単元').forEach(function (u) { if (String(u['教科'] || '') !== subject) return; const g = Number(u['学年']) || 0; (by[g] = by[g] || []).push(String(u['名称'])); });
+    list = Object.keys(by).map(function (g) { return { grade: Number(g), name: '', subs: by[g] }; });
+  }
+  return { subject: subject, subjects: SUBJECTS, sources: sources, source: src, list: list };
+}
+/** 教科を変える（「その他」のときは name に教科名） */
+function api_setSubject(subject) {
+  requireTeacher_();
+  subject = String(subject || '').trim().slice(0, 20);
+  if (!subject) throw new Error('教科の名前を入れてください。');
+  withLock_(function () { setSetting_('教科', subject); setSetting_('単元名の出典', ''); });
+  return unitCatalog_();
+}
+function api_setUnitSource(src) {
+  requireTeacher_();
+  withLock_(function () { setSetting_('単元名の出典', src); });
+  return unitCatalog_();
+}
+
+function api_saveUnit(u) {
+  requireTeacher_();
+  if (!u.name) throw new Error('単元の名前を入れてください。');
+  return withLock_(function () {
+    const id = u.id || newId_('U');
+    const order = u.order || readTable_('単元').length + 1;
+    upsert_('単元', ['単元ID'], { '単元ID': id, '名称': u.name, '学年': u.grade || '', '並び順': order, '表紙テンプレートID': u.coverId || '', '教科': u.subject || String(getSetting_('教科') || '') });
+    return id;
+  });
+}
+
+/* ----- 時間のかかる処理（ノートの配布・ページの追加）を区切って進める仕組み ----- */
+
+function jobSave_(id, job) { PropertiesService.getScriptProperties().setProperty('job_' + id, JSON.stringify(job)); }
+function jobLoad_(id) {
+  const s = PropertiesService.getScriptProperties().getProperty('job_' + id);
+  if (!s) throw new Error('作業が見つかりません（もう終わっているかもしれません）。');
+  return JSON.parse(s);
+}
+/** 画面から done になるまで繰り返し呼ぶ */
+function api_runJob(id) {
+  requireTeacher_();
+  const job = jobLoad_(id);
+  const t0 = Date.now(), t0i = job.i;
+  const ctx = {};
+  while (job.i < job.items.length && Date.now() - t0 < (job.limitMs || JOB_STEP_MS)) {
+    const it = job.items[job.i];
+    try {
+      if (job.type === 'distribute') distributeOne_(job.params, it, ctx);
+      else if (job.type === 'addPage') addPageOne_(job.params, it, ctx);
+      else if (job.type === 'tplset') tplSetOne_(job.params, it, ctx);
+      else if (job.type === 'deliver') deliverOne_(job.params, it, ctx);
+      else if (job.type === 'buttons') buttonsOne_(job.params, it);
+      else if (job.type === 'hwpages') hwPageOne_(job.params, it, ctx);
+      else if (job.type === 'lesson') {
+        if (it.kind === 'dist') { ctx.deferFill = true; ctx.newNotes = ctx.newNotes || {}; ctx.newNotes[it.email] = distributeOne_(job.params, it, ctx); }
+        else {
+          if (!it.fileId) {
+            if (ctx.newNotes && ctx.newNotes[it.email]) it.fileId = ctx.newNotes[it.email];
+            else { const r = readTable_('ノート').filter(function (x) { return x['単元ID'] === job.params.unitId && String(x['メールアドレス']).toLowerCase() === it.email; })[0]; it.fileId = r ? r['ファイルID'] : ''; }
+          }
+          if (!it.fileId) throw new Error('ノートがありません');
+          addPageOne_(job.params, it, ctx);
+        }
+      }
+    } catch (e) {
+      if (job.errors.length < 10) job.errors.push((it.label || it.email) + '：' + e.message);
+      job.errorCount = (job.errorCount || 0) + 1;
+    }
+    job.i++;
+  }
+  if (job.type === 'deliver' && ctx.delivered) deliverNotice_(job.params, ctx.delivered);
+  if (ctx.fill) Object.keys(ctx.fill).forEach(function (fid) { try { const pr = SlidesApp.openById(fid); noteFill_(pr, ctx.fill[fid]); pr.saveAndClose(); } catch (e) {} }); // ページを足せなかったノートにも名前を入れる
+  if (job.i > t0i) bumpData_(); // 表に書いたので、データの版を1回だけ上げる
+  const done = job.i >= job.items.length;
+  if (done) PropertiesService.getScriptProperties().deleteProperty('job_' + id);
+  else jobSave_(id, job);
+  return { done: done, count: job.i, total: job.items.length, errors: job.errors, errorCount: job.errorCount || 0 };
+}
+
+/* ----- ノートの配布 ----- */
+
+/** 単元のノートを、クラスの生徒（まだ持っていない人）に配る作業を作る */
+function api_startDistribute(unitId, cls) {
+  requireTeacher_();
+  const unit = readTable_('単元').filter(function (u) { return u['単元ID'] === unitId; })[0];
+  if (!unit) throw new Error('単元が見つかりません。');
+  const covers = readTable_('テンプレート').filter(function (t) { return t['種類'] === '表紙'; });
+  // 表紙が決まっていないときは、表紙が1つしかなければそれを使う
+  const tpl = covers.filter(function (t) { return t['テンプレートID'] === unit['表紙テンプレートID']; })[0] || (covers.length === 1 ? covers[0] : null);
+  if (!tpl) throw new Error('この単元の表紙が決まっていません。「単元とノート」の一覧で表紙を選んでください。');
+  const have = {};
+  readTable_('ノート').forEach(function (n) { if (n['単元ID'] === unitId) have[String(n['メールアドレス']).toLowerCase()] = 1; });
+  const items = classStudents_(cls).filter(function (s) { return !have[s.email]; })
+    .map(function (s) { return { email: s.email, no: s.no, name: s.name, label: s.no + '番' }; });
+  const folder = folderPath_([getSetting_('年度') + '年度', cls, unit['名称'], 'ノート']);
+  const id = newId_('J');
+  jobSave_(id, { type: 'distribute', params: { unitId: unitId, unitName: unit['名称'], coverFileId: tpl['ファイルID'], folderId: folder.getId() }, items: items, i: 0, errors: [] });
+  return { jobId: id, total: items.length, already: Object.keys(have).length };
+}
+
+function distributeOne_(p, it, ctx) {
+  ctx.cover = ctx.cover || DriveApp.getFileById(p.coverFileId);
+  ctx.folder = ctx.folder || DriveApp.getFolderById(p.folderId);
+  const name = it.name + '_' + p.unitName + '_' + String(it.no).padStart(2, '0') + '（授業用）'; // 名前を先に（Chromebook の狭い画面でファイル名が切れても、だれのノートかわかるように）
+  const file = ctx.cover.makeCopy(name, ctx.folder);
+  const fill = { unit: p.unitName, no: String(it.no), name: it.name };
+  if (ctx.deferFill) { ctx.fill = ctx.fill || {}; ctx.fill[file.getId()] = fill; } // 授業の開始のとき：名前はページを足すときに一緒に入れる（スライドを開くのを1回にする）
+  else { const pres = SlidesApp.openById(file.getId()); noteFill_(pres, fill); pres.saveAndClose(); }
+  if (canShare_(it.email)) {
+    Drive.Permissions.create({ role: 'writer', type: 'user', emailAddress: it.email }, file.getId(), { sendNotificationEmail: false });
+  }
+  quickAppend_('ノート', { '単元ID': p.unitId, 'メールアドレス': it.email, 'ファイルID': file.getId(), '作成日': nowText_() });
+  return file.getId();
+}
+
+/* =====================================================================
+ * 4. 授業と提出
+ * ===================================================================== */
+
+function lessons_() {
+  const goals = {};
+  readTable_('課題').forEach(function (g) { goals[g['課題ID']] = g['文面']; });
+  const units = {};
+  readTable_('単元').forEach(function (u) { units[u['単元ID']] = u['名称']; });
+  return readTable_('授業記録').map(function (r) {
+    const d = r['日付'] instanceof Date ? r['日付'] : new Date(r['日付']);
+    return {
+      id: r['授業ID'], cls: String(r['クラス']), n: Number(r['時数']) || 0, date: d,
+      dateText: Utilities.formatDate(d, 'Asia/Tokyo', 'M/d'), unitId: r['単元ID'], unitName: units[r['単元ID']] || '',
+      goalId: r['課題ID'], goal: goals[r['課題ID']] || '', templateId: r['ページのテンプレートID'],
+      deadline: r['締切'] instanceof Date ? Utilities.formatDate(r['締切'], 'Asia/Tokyo', 'yyyy-MM-dd') : String(r['締切'] || '当日中'), reflect: String(r['振り返り']).toUpperCase() !== 'FALSE',
+      share: String(r['公開状態'] || '見せない'), shareAt: r['公開時刻'] ? new Date(r['公開時刻']) : null,
+      shareNames: String(r['名前表示']).toUpperCase() === 'TRUE',
+      year: String(r['年度'] || ''), term: Number(r['学期']) || 0, weight: r['重み'] === '' || r['重み'] == null ? 1 : Number(r['重み']),
+      home: String(r['種類'] || '') === '家庭学習',
+      hw: String(r['種類'] || '') === '宿題', hwId: String(r['宿題ID'] || ''), content: String(r['内容'] || ''),
+      ret: String(r['返し方'] || ''), levels: Number(r['段階']) || 0, toGrade: String(r['成績']).toUpperCase() === 'TRUE', hwKanten: String(r['観点'] || ''),
+      lateDays: r['遅れ受付'] === '' || r['遅れ受付'] == null ? null : Number(r['遅れ受付']), latePenalty: Number(r['遅れ減点']) || 0,
+      plan: (function () { try { return JSON.parse(r['配る予定'] || '[]'); } catch (e) { return []; } })(),
+      scales: (function () { try { return JSON.parse(r['ものさし'] || '[]'); } catch (e) { return []; } })(),
+      hwForm: HW_FORMS.indexOf(String(r['宿題の形'] || '')) >= 0 ? String(r['宿題の形']) : '写真', // 宿題：写真（ワークなど）／ページ（配ったスライドに書く）／レポート（自由）
+      hwPages: (function () { try { return JSON.parse(r['宿題のページ'] || '[]'); } catch (e) { return []; } })(),
+      gradeOff: String(r['成績']).toUpperCase() === 'FALSE', // 授業ノート：成績に入れない（空欄は入れる）
+      noCheck: String(r['点検'] || '') === 'しない', // 点検しない（評価の「まだ付けていない」に出さず、成績にも入れない。戻せる）
+      kmSub: String(r['小課題ID'] || '') // 課題の地図の小課題
+    };
+  });
+}
+function sameDay_(a, b) {
+  return Utilities.formatDate(a, 'Asia/Tokyo', 'yyyyMMdd') === Utilities.formatDate(b, 'Asia/Tokyo', 'yyyyMMdd');
+}
+
+/** 締切を過ぎているか（next は同じクラスの次の授業。無ければ null） */
+function isLate_(lesson, at, next) {
+  if (lesson.home) return false;
+  if (lesson.hw) { const d = new Date(lesson.deadline + 'T23:59:59+09:00'); return !isNaN(d) && at > d; }
+  if (lesson.deadline === '授業終了まで') return at.getTime() - lesson.date.getTime() > 60 * 60 * 1000;
+  if (lesson.deadline === '次の授業まで') return !!next && at.getTime() > next.date.getTime();
+  return !sameDay_(lesson.date, at); // 当日中
+}
+
+/* ----- 先生：授業の開始 ----- */
+
+/** 「授業」の画面を開いたときにまとめて読む */
+/** 開くときの呼び出し：シートをまとめて読み、結果をデータが変わるまでとっておく */
+function api_teachInit() {
+  const me = requireTeacher_();
+  return cachedBoot_('ti_' + me.email, function () { return withTables_(['課題', '単元', '授業記録', 'ノートページ', 'ノート', 'テンプレート'], teachInit_); });
+}
+function teachInit_() {
+  return { classes: api_getClasses(), units: api_listUnits(), templates: api_listTemplates(), catalog: unitCatalog_(), subject: String(getSetting_('教科') || '理科'), kanten: kantenList_(),
+    defaults: { deadline: String(getSetting_('初期の締切') || '当日中') }, term: String(getSetting_('課題の呼び方') || '課題'), boardUrl: appUrl_('board') };
+}
+
+
+function api_getClasses() {
+  requireTeacher_();
+  const L = lessons_().filter(function (l) { return !l.home && !l.hw; });
+  const by = {};
+  loadRoster_().forEach(function (s) { const k = classLabel_(s); by[k] = by[k] || { cls: k, count: 0, last: null }; if (s.active) by[k].count++; });
+  L.forEach(function (l) {
+    if (!by[l.cls]) return;
+    if (!by[l.cls].last || l.date > by[l.cls].last.date) by[l.cls].last = l;
+  });
+  const mine = myClasses_();
+  const lastIds = {}; Object.keys(by).forEach(function (k) { if (by[k].last) lastIds[by[k].last.id] = k; });
+  const havePage = {};
+  if (Object.keys(lastIds).length) readTable_('ノートページ').forEach(function (r) { if (lastIds[r['授業ID']]) (havePage[r['授業ID']] = havePage[r['授業ID']] || {})[String(r['メールアドレス']).toLowerCase()] = 1; });
+  return Object.keys(by).sort().filter(function (k) { return !mine.length || mine.indexOf(k) >= 0; }).map(function (k) {
+    const c = by[k], l = c.last;
+    const lack = l ? classStudents_(k).filter(function (s) { return !(havePage[l.id] || {})[s.email]; }).length : 0;
+    return { cls: k, count: c.count, draft: draftPlanGet_(k), last: l ? { id: l.id, n: l.n, dateText: l.dateText, goal: l.goal, unitId: l.unitId, lack: lack, plan: l.plan, today: sameDay_(l.date, new Date()) } : null };
+  });
+}
+/** 担当クラス（空なら全部） */
+function myClasses_() { return String(getSetting_('担当クラス') || '').split(/[,、\s]+/).map(function (x) { return x.trim(); }).filter(String); }
+/** 担当クラスを選ぶ画面用：名簿のすべてのクラスと、選んでいるもの */
+function api_classChoices() {
+  requireTeacher_();
+  const all = {};
+  loadRoster_().forEach(function (s) { if (s.active) { const k = classLabel_(s); all[k] = (all[k] || 0) + 1; } });
+  const roster = loadRoster_().filter(function (x) { return x.active; });
+  const regular = {}; roster.forEach(function (x) { if (!x.mixed) regular[x.grade + '年' + x.cls] = x.grade; });
+  const special = roster.filter(function (x) { return x.mixed; }).map(function (x) {
+    return { email: x.email, no: x.no, name: x.name, grade: x.grade, home: x.home, attend: x.attend || '',
+      options: Object.keys(regular).filter(function (k) { return regular[k] === x.grade; }).sort() };
+  });
+  return { all: Object.keys(all).sort().map(function (k) { return { cls: k, count: all[k] }; }), mine: myClasses_(), mixed: String(getSetting_('学年をまたぐ学級') || ''), special: special };
+}
+/** 交流：この教科を受けるクラスを決める（空なら在籍の学級） */
+function api_setExchange(email, cls) {
+  requireTeacher_();
+  email = String(email).toLowerCase();
+  withLock_(function () {
+    if (!updateOnly_('交流', ['メールアドレス'], { 'メールアドレス': email, '受けるクラス': cls || '' })) appendRows_('交流', [{ 'メールアドレス': email, '受けるクラス': cls || '', 'メモ': '' }]);
+  });
+  CacheService.getScriptCache().remove('roster');
+  return api_classChoices();
+}
+function api_setMixedClasses(text) {
+  requireTeacher_();
+  withLock_(function () { setSetting_('学年をまたぐ学級', String(text || '').trim()); });
+  CacheService.getScriptCache().remove('roster');
+  return api_classChoices();
+}
+function api_setMyClasses(list) {
+  requireTeacher_();
+  withLock_(function () { setSetting_('担当クラス', (list || []).join(',')); });
+  return api_getClasses();
+}
+
+/** 課題の候補：他のクラスが最近使った課題。このクラスで未使用のものを先に */
+function api_goalCandidates(cls, unitId) {
+  requireTeacher_();
+  const L = lessons_().filter(function (l) { return l.goal && (!unitId || l.unitId === unitId); })
+    .sort(function (a, b) { return b.date - a.date; });
+  const usedHere = {};
+  L.forEach(function (l) { if (l.cls === cls) usedHere[l.goalId] = 1; });
+  const seen = {}, out = [];
+  L.forEach(function (l) {
+    if (seen[l.goalId]) { seen[l.goalId].by.push(l.cls + ' ' + l.dateText); return; }
+    seen[l.goalId] = { goal: l.goal, usedHere: !!usedHere[l.goalId], by: [l.cls + ' ' + l.dateText] };
+    out.push(seen[l.goalId]);
+  });
+  out.sort(function (a, b) { return (a.usedHere ? 1 : 0) - (b.usedHere ? 1 : 0); });
+  const km = unitId ? kmapRead_(String(cls), unitId).subs.filter(function (x) { return x.st !== 'done' && !out.some(function (g) { return g.goal === x.t && g.usedHere; }); }) : []; // 課題の地図の小課題（わかったものは出さない）
+  return km.map(function (x) { return { goal: x.t, usedHere: false, by: '課題の地図の小課題', km: 1 }; }).concat(out.filter(function (g) { return !km.some(function (x) { return x.t === g.goal; }); }).slice(0, 8).map(function (g) { return { goal: g.goal, usedHere: g.usedHere, by: g.by.slice(0, 3).join('、') }; }));
+}
+
+/** 授業を開始する：授業記録を作り、全員のノートにその日のページを足す作業を作る */
+function api_startLesson(o) {
+  requireTeacher_();
+  if (!o.cls || !o.unitId || !o.templateId) throw new Error('クラス・単元・ページの種類を選んでください。');
+  const tpl = readTable_('テンプレート').filter(function (t) { return t['テンプレートID'] === o.templateId; })[0];
+  if (!tpl || (tpl['種類'] !== 'ページ' && tpl['種類'] !== '授業用')) throw new Error('ページのテンプレートが見つかりません。');
+  const now = new Date();
+  const res = withLock_(function () {
+    const prev = lessons_().filter(function (l) { return l.cls === o.cls && !l.home && !l.hw; });
+    const n = prev.reduce(function (m, l) { return Math.max(m, l.n); }, 0) + 1;
+    let goalId = '';
+    const text = String(o.goal || '').trim();
+    if (text) {
+      const g = readTable_('課題').filter(function (r) { return r['文面'] === text && r['単元ID'] === o.unitId; })[0];
+      goalId = g ? g['課題ID'] : newId_('G');
+      if (!g) appendRows_('課題', [{ '課題ID': goalId, '単元ID': o.unitId, '文面': text }]);
+    }
+    const id = newId_('L');
+    const term = now.getMonth() >= 3 && now.getMonth() <= 7 ? 1 : (now.getMonth() >= 8 && now.getMonth() <= 11 ? 2 : 3);
+    appendRows_('授業記録', [{
+      '授業ID': id, '年度': getSetting_('年度'), '学期': term, 'クラス': o.cls, '時数': n, '日付': now,
+      '単元ID': o.unitId, '課題ID': goalId, 'ページのテンプレートID': o.templateId,
+      '締切': o.deadline || getSetting_('初期の締切'), '重み': 1, '振り返り': o.reflect !== false, '公開状態': '見せない', '公開時刻': '', '名前表示': false,
+      '配る予定': JSON.stringify(cleanPlan_(o.plan)),
+      '小課題ID': o.subId || (o.draftId ? (draftsOf_(o.cls).filter(function (x) { return x.id === o.draftId; })[0] || {}).subId || '' : '') || kmapMatch_(o.cls, o.unitId, text)
+    }]);
+    draftPlanSet_(o.cls, []); // 下書きは授業に移したので消す
+    if (o.draftId) deleteWhere_('授業の予定', function (x) { return x['予定ID'] === o.draftId && x['クラス'] === o.cls; }); // 予定は授業になったので消す
+    return { id: id, n: n, goal: text };
+  });
+  bumpBoard_(res.id);
+  // 教室の画面が新しい授業に切り替わるように、クラスの最新の授業を覚える
+  CacheService.getScriptCache().put('blatest_' + o.cls, res.id, 21600);
+  const j = lessonFillJob_(res.id);
+  return { lessonId: res.id, n: res.n, jobId: j.jobId, jobIds: j.jobIds, total: j.total, dist: j.dist, missing: j.missing };
+}
+
+/**
+ * 授業のページがまだない生徒に、ページを足す作業を作る。単元のノートがない生徒には、先にノートを配る。
+ * 返す：{ jobId, total, dist: 配る人数, pages: ページを足す人数, missing: 表紙がなくて配れない生徒 }
+ */
+function lessonFillJob_(lessonId) {
+  const l = lessons_().filter(function (x) { return x.id === lessonId; })[0];
+  if (!l) throw new Error('授業が見つかりません。');
+  const tpl = readTable_('テンプレート').filter(function (t) { return t['テンプレートID'] === l.templateId; })[0];
+  if (!tpl) throw new Error('この授業のページの形が見つかりません（消されたかもしれません）。');
+  const unit = readTable_('単元').filter(function (u) { return u['単元ID'] === l.unitId; })[0];
+  const covers = readTable_('テンプレート').filter(function (t) { return t['種類'] === '表紙'; });
+  const cover = unit ? covers.filter(function (t) { return t['テンプレートID'] === unit['表紙テンプレートID']; })[0] || (covers.length === 1 ? covers[0] : covers[0]) : null;
+  const notes = {}, pages = {};
+  readTable_('ノート').forEach(function (r) { if (r['単元ID'] === l.unitId) notes[String(r['メールアドレス']).toLowerCase()] = r['ファイルID']; });
+  readTable_('ノートページ').forEach(function (r) { if (r['授業ID'] === lessonId) pages[String(r['メールアドレス']).toLowerCase()] = 1; });
+  const students = classStudents_(l.cls).filter(function (s) { return !pages[s.email]; });
+  const items = [], missing = [];
+  let dist = 0;
+  students.forEach(function (s) {
+    if (!notes[s.email]) {
+      if (!cover) { missing.push(s.no + '番'); return; }
+      items.push({ kind: 'dist', email: s.email, no: s.no, name: s.name, label: s.no + '番（ノート）' }); dist++;
+    }
+  });
+  students.forEach(function (s) { if (notes[s.email] || cover) items.push({ kind: 'page', email: s.email, fileId: notes[s.email] || '', label: s.no + '番' }); });
+  const folder = unit && cover ? folderPath_([getSetting_('年度') + '年度', l.cls, unit['名称'], 'ノート']).getId() : '';
+  const params = {
+    unitId: l.unitId, unitName: unit ? unit['名称'] : '', coverFileId: cover ? cover['ファイルID'] : '', folderId: folder,
+    lessonId: lessonId, tplFileId: tpl['ファイルID'], tplPageId: tpl['ページID'], n: l.n, date: Utilities.formatDate(l.date, 'Asia/Tokyo', 'M/d'), goal: l.goal
+  };
+  // 生徒ごとに組に分けて同時に進める（1人の「ノートを配る→ページを足す」は同じ組の中で順番に）。20秒ごとに進み具合を返す
+  const who = []; items.forEach(function (it) { if (who.indexOf(it.email) < 0) who.push(it.email); });
+  const K = Math.max(1, Math.min(15, Math.ceil(who.length / 3))); // 同時に進める組の数（3人ずつ・15組まで）
+  const jobIds = [], props = {};
+  for (let k = 0; k < K; k++) {
+    const mine = who.filter(function (e, i) { return i % K === k; });
+    const part = items.filter(function (it) { return mine.indexOf(it.email) >= 0; })
+      .sort(function (a, b) { return mine.indexOf(a.email) - mine.indexOf(b.email) || (a.kind === 'dist' ? -1 : 1) - (b.kind === 'dist' ? -1 : 1); });
+    if (!part.length) continue;
+    const jobId = newId_('J');
+    props['job_' + jobId] = JSON.stringify({ type: 'lesson', limitMs: 15000, params: params, items: part, i: 0, errors: [] }); // 1人の「ノートを配る→ページを足す」が同じ呼び出しに入るよう、15秒ずつ
+    jobIds.push(jobId);
+  }
+  if (jobIds.length) PropertiesService.getScriptProperties().setProperties(props);
+  return { jobId: jobIds[0] || '', jobIds: jobIds, total: items.length, dist: dist, pages: items.length - dist, missing: missing };
+}
+/* =====================================================================
+ * 配る予定：先生が用意したページを、授業のタイミングで全員のノートに足す。
+ *   予定の1つ＝{ name, src: 'tpl'|'slide', tplId?, fileId, pageId, done?, at? }。授業記録の「配る予定」にJSONで持つ。
+ *   授業を始める前は、クラスごとの下書き（設定「配る予定の下書き」）に入れておく。
+ *   足す場所は、その日のページのいちばん後ろ（提出の対象になる）。
+ * ===================================================================== */
+function cleanPlan_(list) {
+  return (Array.isArray(list) ? list : []).slice(0, 20).map(function (x) {
+    // pages：一緒に配るページ（この順で足す）。前の形（fileId・pageId だけ）も読めるように
+    const pages = (Array.isArray(x.pages) && x.pages.length ? x.pages : [{ fileId: x.fileId, pageId: x.pageId }])
+      .map(function (g) { return { fileId: String(g.fileId || ''), pageId: String(g.pageId || '') }; }).filter(function (g) { return g.fileId && g.pageId; }).slice(0, MAX_PAGES);
+    return { name: String(x.name || 'ページ').slice(0, 60), src: x.src === 'slide' ? 'slide' : 'tpl', tplId: String(x.tplId || ''), pages: pages,
+      fileId: pages[0] ? pages[0].fileId : '', pageId: pages[0] ? pages[0].pageId : '', done: !!x.done, at: Number(x.at) || 0 };
+  }).filter(function (x) { return x.pages.length; });
+}
+function draftPlans_() { try { return JSON.parse(getSetting_('配る予定の下書き') || '{}'); } catch (e) { return {}; } }
+function draftPlanGet_(cls) { return draftPlans_()[cls] || []; }
+function draftPlanSet_(cls, list) { const all = draftPlans_(); if (list.length) all[cls] = list; else delete all[cls]; setSetting_('配る予定の下書き', JSON.stringify(all)); }
+/** 先生：授業を始める前の、配る予定の下書きを保存 */
+function api_saveDraftPlan(cls, list) {
+  requireTeacher_();
+  const l = cleanPlan_(list);
+  withLock_(function () { draftPlanSet_(String(cls), l); });
+  return l;
+}
+/** 先生：授業の配る予定を保存（並べ替え・足す・消す） */
+function api_savePlan(lessonId, list) {
+  requireTeacher_();
+  const l = cleanPlan_(list);
+  withLock_(function () { if (!updateOnly_('授業記録', ['授業ID'], { '授業ID': lessonId, '配る予定': JSON.stringify(l) })) throw new Error('授業が見つかりません。'); });
+  return l;
+}
+/** 配る相手の一覧：生徒ごとに、その日のページ（ファイル・ページID）と、同じファイルのほかの授業のページID */
+function deliverTargets_(lessonId, cls) {
+  const rows = readTable_('ノートページ'), mine = {}, others = {};
+  rows.forEach(function (r) { const e = String(r['メールアドレス']).toLowerCase(); if (r['授業ID'] === lessonId) mine[e] = { fileId: r['ファイルID'], pageId: r['ページID'] }; });
+  rows.forEach(function (r) {
+    const e = String(r['メールアドレス']).toLowerCase();
+    if (mine[e] && r['授業ID'] !== lessonId && r['ファイルID'] === mine[e].fileId) (others[e] = others[e] || []).push(r['ページID']);
+  });
+  return classStudents_(cls).filter(function (s) { return mine[s.email]; })
+    .map(function (s) { return { email: s.email, label: s.no + '番', fileId: mine[s.email].fileId, pageId: mine[s.email].pageId, others: others[s.email] || [] }; });
+}
+/** 先生：配る前の準備（配る相手の一覧と授業の情報）を先に作っておく。配るボタンが見えたときに呼ぶ */
+function api_prepDeliver(lessonId) {
+  requireTeacher_();
+  const l = lessons_().filter(function (x) { return x.id === lessonId; })[0];
+  if (!l) throw new Error('授業が見つかりません。');
+  const prep = { lesson: { id: l.id, n: l.n, date: l.dateText, goal: l.goal }, items: deliverTargets_(lessonId, l.cls), at: Date.now() };
+  CacheService.getScriptCache().put('dprep_' + lessonId, JSON.stringify(prep), 1800);
+  return prep.items.length;
+}
+/**
+ * 先生：予定の1つを全員に配る。作業（job）を何本かに分けて作り、すぐ返す。
+ * 準備が先にできていれば、表を読まないので速い。配った印（予定の done）は画面から api_savePlan で保存する。
+ */
+function api_deliverPage(lessonId, it) {
+  requireTeacher_();
+  it = cleanPlan_([it])[0];
+  if (!it) throw new Error('配るページが見つかりません。');
+  const c = CacheService.getScriptCache();
+  let prep = JSON.parse(c.get('dprep_' + lessonId) || 'null');
+  if (!prep || Date.now() - prep.at > 20 * 60000) { api_prepDeliver(lessonId); prep = JSON.parse(c.get('dprep_' + lessonId)); }
+  const items = prep.items, L = prep.lesson, at = Date.now();
+  // 生徒のノートは1人1ファイルなので、何本かに分けて同時に進める（ぶつからない）
+  const K = Math.max(1, Math.min(DELIVER_PARALLEL, Math.ceil(items.length / 2)));
+  const params = { lessonId: lessonId, pages: it.pages, name: it.name, n: L.n, date: L.date, goal: L.goal, at: at };
+  const jobIds = [], props = {};
+  for (let k = 0; k < K; k++) {
+    const part = items.filter(function (x, i) { return i % K === k; });
+    if (!part.length) continue;
+    const jobId = newId_('J');
+    props['job_' + jobId] = JSON.stringify({ type: 'deliver', limitMs: 5000, params: params, items: part, i: 0, errors: [] });
+    jobIds.push(jobId);
+  }
+  PropertiesService.getScriptProperties().setProperties(props); // まとめて1回で保存
+  return { jobIds: jobIds, total: items.length, at: at };
+}
+const DELIVER_PARALLEL = 20; // 同時に進める本数（1本あたり2人ほど）
+/** 1人分：その日のページのいちばん後ろに足す（提出と同じ数え方で、次の授業のページの手前） */
+function deliverOne_(p, it, ctx) {
+  if (!ctx.srcs) {
+    const files = {};
+    ctx.srcs = (p.pages || [{ fileId: p.fileId, pageId: p.pageId }]).map(function (g) {
+      let sl = null;
+      try { files[g.fileId] = files[g.fileId] || SlidesApp.openById(g.fileId); sl = files[g.fileId].getSlideById(g.pageId); } catch (e) { sl = null; }
+      if (!sl) throw new Error('「' + p.name + '」のスライドのページが見つかりません（消されたかもしれません）');
+      return sl;
+    });
+  }
+  const pres = SlidesApp.openById(it.fileId);
+  const slides = pres.getSlides(), ids = slides.map(function (x) { return x.getObjectId(); });
+  const start = ids.indexOf(it.pageId);
+  if (start < 0) throw new Error('その日のページが見つかりません');
+  let end = start + 1;
+  while (end < ids.length && it.others.indexOf(ids[end]) < 0 && end - start < MAX_PAGES) end++;
+  if (end - start + ctx.srcs.length > MAX_PAGES) throw new Error('ページが' + MAX_PAGES + '枚をこえるので足せません');
+  let first = null;
+  ctx.srcs.forEach(function (src, k) {
+    const sl = pres.insertSlide(end + k, src);
+    sl.replaceAllText(PH.n, String(p.n)); sl.replaceAllText(PH.date, p.date); sl.replaceAllText(PH.goal, p.goal || '');
+    try { addPageLink_(sl, 'l=' + p.lessonId); } catch (e) { /* なくてもよい */ }
+    if (!first) first = sl;
+  });
+  pres.saveAndClose();
+  (ctx.delivered = ctx.delivered || {})[it.email] = { url: slideUrl_(it.fileId, first.getObjectId()), name: p.name, at: p.at };
+}
+/** 生徒のホームに「新しいページが届きました」を出すための一時保存 */
+function deliverNotice_(p, got) {
+  withLock_(function () {
+    const c = CacheService.getScriptCache(), k = 'newpg_' + p.lessonId;
+    const m = JSON.parse(c.get(k) || '{}');
+    Object.keys(got).forEach(function (e) { m[e] = got[e]; });
+    c.put(k, JSON.stringify(m), 21600);
+  });
+}
+
+/** 先生：予定のページの小さな画像（ファイルID|ページID → URL）。画像は約30分使い回す */
+function api_pageThumbs(pages, fresh) {
+  requireTeacher_();
+  const c = CacheService.getScriptCache(), out = {}, cnt = thumbCount_();
+  (Array.isArray(pages) ? pages : []).slice(0, 20).forEach(function (g) {
+    const k = String(g.fileId) + '|' + String(g.pageId), ck = 'pth_' + k;
+    const hit = fresh ? null : c.get(ck); if (hit) { out[k] = hit; return; }
+    if (cnt.get() >= THUMB_PER_MIN - 15) return; // 混んでいるときは次の回に
+    try { const u = thumb_(g.fileId, g.pageId, 'SMALL'); c.put(ck, u, 1500); out[k] = u; } catch (e) { out[k] = ''; }
+  });
+  return out;
+}
+
+/* ----- 先生のスライド（その日だけの問題・ワークシートなど）から選ぶ ----- */
+function slideSources_() { try { return JSON.parse(getSetting_('授業の資料スライド') || '[]'); } catch (e) { return []; } }
+function api_slideSources() { requireTeacher_(); return slideSources_(); }
+/** URLかIDを受け取り、スライドを登録する */
+function api_addSlideSource(url) {
+  requireTeacher_();
+  const m = String(url || '').match(/\/presentation\/d\/([\w-]{20,})/) || String(url || '').match(/^([\w-]{25,})$/);
+  if (!m) throw new Error('GoogleスライドのURLを貼ってください。');
+  let name;
+  try { name = SlidesApp.openById(m[1]).getName(); } catch (e) { throw new Error('このスライドを開けません。自分のスライドか、編集できるスライドか確かめてください。'); }
+  const list = slideSources_().filter(function (x) { return x.fileId !== m[1]; });
+  list.unshift({ fileId: m[1], name: name });
+  withLock_(function () { setSetting_('授業の資料スライド', JSON.stringify(list.slice(0, 20))); });
+  return list;
+}
+function api_removeSlideSource(fileId) {
+  requireTeacher_();
+  const list = slideSources_().filter(function (x) { return x.fileId !== fileId; });
+  withLock_(function () { setSetting_('授業の資料スライド', JSON.stringify(list)); });
+  return list;
+}
+/**
+ * スライドのページの一覧と小さな画像。画像は「重い読み取り」なので、版が同じなら使い回す（6時間）。
+ * 1回で作るのは12枚まで。残りは more が true のとき、もう一度呼ぶ。
+ */
+function api_slidePages(fileId) {
+  requireTeacher_();
+  const pres = Slides.Presentations.get(fileId, { fields: 'revisionId,slides.objectId' });
+  const ids = (pres.slides || []).map(function (s) { return s.objectId; }).slice(0, 60);
+  const c = CacheService.getScriptCache(), k = 'srcth_' + fileId;
+  let cache = JSON.parse(c.get(k) || '{}');
+  if (cache.rev !== pres.revisionId) cache = { rev: pres.revisionId, t: {} };
+  let made = 0;
+  const cnt = thumbCount_();
+  ids.forEach(function (id) {
+    if (cache.t[id] || made >= 12 || cnt.get() >= THUMB_PER_MIN - 15) return;
+    try { cache.t[id] = thumb_(fileId, id, 'SMALL'); made++; } catch (e) { /* 次の回に */ }
+  });
+  c.put(k, JSON.stringify(cache), 1500); // 画像のURLは約30分で切れる
+  return { pages: ids.map(function (id, i) { return { pageId: id, n: i + 1, img: cache.t[id] || '' }; }), more: ids.some(function (id) { return !cache.t[id]; }) };
+}
+
+/* =====================================================================
+ * クラスのこれまで：授業を作るときに見る、そのクラスの授業の流れ（単元ごと）と、
+ * 同じ単元のほかのクラスの授業（お手本）。点数は返さない（教師用の画面は映すことがあるため）。
+ * 見本のノートの順：評価の高い人を1人目に、残りは出席番号順（順番から評価がわからないように）。
+ * ===================================================================== */
+function api_classHistory(cls) {
+  requireTeacher_();
+  const LL = lessons_(), all = LL.filter(function (l) { return l.cls === cls; });
+  const tplName = {}; readTable_('テンプレート').forEach(function (t) { tplName[t['テンプレートID']] = String(t['名前'] || ''); });
+  const students = classStudents_(cls), noOf = {}; students.forEach(function (s) { noOf[s.email] = s.no; });
+  // 同じ単元のほかのクラスの授業（お手本）も一緒に返す
+  const units = {}; all.forEach(function (l) { if (l.unitId) units[l.unitId] = 1; });
+  const others = LL.filter(function (l) { return l.cls !== cls && !l.hw && !l.home && units[l.unitId]; });
+  const ids = {}; all.concat(others).forEach(function (l) { ids[l.id] = 1; });
+  const subs = {}, pages = {};
+  readTable_('提出').forEach(function (r) {
+    if (!ids[r['授業ID']]) return;
+    const e = String(r['メールアドレス']).toLowerCase(), v = Number(r['版']) || 1, k = r['授業ID'];
+    const cur = (subs[k] = subs[k] || {})[e];
+    if (!cur || v > cur.v) subs[k][e] = { v: v, p: String(r['画像ID'] || '').split(',').filter(String).length };
+  });
+  const best = {}, rated = {};
+  readTable_('評価').forEach(function (r) {
+    const k = r['授業ID']; if (!ids[k]) return;
+    const e = String(r['メールアドレス']).toLowerCase();
+    const has = (r['得点'] !== '' && r['得点'] != null) || String(r['二分法'] || '') !== '';
+    if (!has) return;
+    (rated[k] = rated[k] || {})[e] = 1;
+    const m = Number(r['満点']) || 0, sc = Number(r['得点']);
+    if (m && !isNaN(sc)) { const b = (best[k] = best[k] || {}); b[e] = Math.max(b[e] || 0, sc / m); }
+  });
+  const abs = {}; readTable_('出欠').forEach(function (r) { if (ids[r['授業ID']] && String(r['欠席']).toUpperCase() === 'TRUE') abs[r['授業ID']] = (abs[r['授業ID']] || 0) + 1; });
+  const sampleOrder = function (l) {
+    const S = subs[l.id] || {}, em = Object.keys(S);
+    const no = function (e) { return noOf[e] != null ? noOf[e] : 9999; };
+    em.sort(function (a, b) { return no(a) - no(b); });
+    const B = best[l.id] || {};
+    let top = null; em.forEach(function (e) { if (B[e] != null && (top === null || B[e] > B[top])) top = e; });
+    if (top) { em.splice(em.indexOf(top), 1); em.unshift(top); }
+    return em.map(function (e) { return { e: e, p: S[e].p || 1 }; });
+  };
+  const view = function (l, withSamples) {
+    const sub = Object.keys(subs[l.id] || {}).length;
+    return { id: l.id, cls: l.cls, n: l.n, date: l.date.getTime(), dateText: l.dateText, unitId: l.unitId, unitName: l.unitName,
+      kind: l.hw ? 'hw' : l.home ? 'home' : 'lesson', goal: l.hw ? l.content : l.goal, templateId: l.templateId, tpl: tplName[l.templateId] || '',
+      plan: (l.plan || []).map(function (x) { return { name: x.name, done: !!x.done, src: x.src, tplId: x.tplId, pages: x.pages, fileId: x.fileId, pageId: x.pageId }; }),
+      deadline: l.deadline, reflect: l.reflect, submitted: sub, rated: Object.keys(rated[l.id] || {}).filter(function (e) { return (subs[l.id] || {})[e]; }).length, absent: abs[l.id] || 0,
+      samples: withSamples ? sampleOrder(l) : [] };
+  };
+  return { cls: cls, drafts: draftsOf_(cls), count: students.filter(function (s) { return s.active !== false; }).length,
+    lessons: all.sort(function (a, b) { return a.date - b.date; }).map(function (l) { return view(l, true); }),
+    others: others.sort(function (a, b) { return a.date - b.date; }).map(function (l) { return view(l, true); }) };
+}
+
+/* =====================================================================
+ * 授業の予定：先の授業を前もって作っておき、授業の日に選んで開始する。クラスごとに並び順を持つ。
+ *   開始すると、その予定は消える（授業記録になる）。
+ * ===================================================================== */
+/** 条件に合う行を消す（見出し名で読む。呼ぶ側でロックする） */
+function deleteWhere_(name, test) {
+  const sh = sheet_(name), v = sh.getDataRange().getValues(), head = v[0].map(String);
+  for (let r = v.length - 1; r >= 1; r--) {
+    const row = {}; head.forEach(function (h, i) { row[h] = v[r][i]; });
+    if (test(row)) sh.deleteRow(r + 1);
+  }
+}
+function draftsOf_(cls) {
+  return readTable_('授業の予定').filter(function (r) { return r['クラス'] === cls; }).map(function (r) {
+    let plan = []; try { plan = JSON.parse(r['配る予定'] || '[]'); } catch (e) {}
+    return { id: r['予定ID'], cls: r['クラス'], order: Number(r['並び順']) || 0, unitId: r['単元ID'], goal: String(r['課題'] || ''), templateId: r['テンプレートID'],
+      deadline: String(r['締切'] || ''), reflect: String(r['振り返り']).toUpperCase() !== 'FALSE', plan: plan, subId: String(r['小課題ID'] || '') };
+  }).sort(function (a, b) { return a.order - b.order; });
+}
+function draftRow_(d, cls, id, order) {
+  return { '予定ID': id, 'クラス': cls, '並び順': order, '単元ID': String(d.unitId || ''), '課題': String(d.goal || '').slice(0, 200), 'テンプレートID': String(d.templateId || ''),
+    '締切': String(d.deadline || ''), '振り返り': d.reflect !== false, '配る予定': JSON.stringify(cleanPlan_(d.plan)), '更新日時': new Date(),
+    '小課題ID': d.subId !== undefined ? String(d.subId || '') : kmapMatch_(cls, String(d.unitId || ''), d.goal) }; // 課題が小課題と同じ文なら、つなぐ
+}
+/** 先生：予定を保存（id がなければ新しく作る）。also に入れたクラスにも、同じ予定を最後に足す。返す：{ id, drafts } */
+function api_saveLessonDraft(d, also) {
+  requireTeacher_();
+  if (!d || !d.cls) throw new Error('クラスがわかりません。');
+  let id = String(d.id || '');
+  withLock_(function () {
+    const mine = draftsOf_(d.cls);
+    if (id && mine.some(function (x) { return x.id === id; })) {
+      updateOnly_('授業の予定', ['予定ID'], draftRow_(d, d.cls, id, mine.filter(function (x) { return x.id === id; })[0].order));
+    } else {
+      id = newId_('P');
+      appendRows_('授業の予定', [draftRow_(d, d.cls, id, (mine.length ? mine[mine.length - 1].order : 0) + 1)]);
+    }
+    (Array.isArray(also) ? also : []).filter(function (c) { return c && c !== d.cls; }).forEach(function (c) {
+      const L = draftsOf_(c);
+      appendRows_('授業の予定', [draftRow_(d, c, newId_('P'), (L.length ? L[L.length - 1].order : 0) + 1)]);
+    });
+  });
+  return { id: id, drafts: draftsOf_(d.cls) };
+}
+function api_deleteLessonDraft(id) {
+  requireTeacher_();
+  const r = readTable_('授業の予定').filter(function (x) { return x['予定ID'] === id; })[0];
+  if (!r) return [];
+  withLock_(function () { deleteWhere_('授業の予定', function (x) { return x['予定ID'] === id; }); });
+  return draftsOf_(r['クラス']);
+}
+/** 先生：予定の並びを、ids の順にする */
+function api_orderLessonDrafts(cls, ids) {
+  requireTeacher_();
+  withLock_(function () { (ids || []).forEach(function (id, i) { updateOnly_('授業の予定', ['予定ID'], { '予定ID': id, '並び順': i + 1 }); }); });
+  return draftsOf_(cls);
+}
+
+/** あとから：授業のページがない生徒に、ノートを配ってページを足す */
+function api_fillLesson(lessonId) {
+  requireTeacher_();
+  return lessonFillJob_(lessonId);
+}
+
+/** ノートのページの右上に「＋ページを足す」のリンクを入れる（押すとアプリでページの形を選べる） */
+/**
+ * ページの右上のボタン：「✍ 手で書く」（このページの手書きの画面）と「＋ページを足す」。
+ * 題名 manabiba-btn で見分ける（付け直すときに消す）。編集中は、押すと下に出るURLをもう一度押すと開く（スライドの決まり）
+ */
+const BTN_TITLE = 'manabiba-btn';
+function inkUrl_(lessonId, pageId) { return appUrl_('ink') + '&l=' + encodeURIComponent(lessonId) + '&pg=' + encodeURIComponent(pageId); }
+function pageButton_(sl, x, w, color, label, url) {
+  const b = sl.insertShape(SlidesApp.ShapeType.ROUND_RECTANGLE, x, 4, w, 14);  // 右上：下にURLの枠が出ても切れないように（小さめ）
+  b.getFill().setSolidFill(color);
+  b.getBorder().setTransparent();
+  b.getText().setText(label);
+  // リンクを付けると文字が青になるので、付けたあとで白にする
+  b.getText().getTextStyle().setLinkUrl(url);
+  b.getText().getTextStyle().setFontSize(7).setBold(true).setForegroundColor('#ffffff').setUnderline(false);
+  b.getText().getParagraphStyle().setParagraphAlignment(SlidesApp.ParagraphAlignment.CENTER);
+  b.setContentAlignment(SlidesApp.ContentAlignment.MIDDLE);
+  b.setTitle(BTN_TITLE);
+  return b;
+}
+function addPageLink_(sl, q) {
+  const lessonId = (String(q).match(/l=([^&]+)/) || [])[1] || '';
+  pageButton_(sl, 629, 85, '#1d6a86', '＋ページを足す', appUrl_('add') + '&' + q);
+  if (lessonId) pageButton_(sl, 538, 85, '#c2671b', '✍ 手で書く', inkUrl_(decodeURIComponent(lessonId), sl.getObjectId()));
+}
+/** 前に付けたボタン（題名のない古い形も）を外す */
+function removePageButtons_(sl) {
+  sl.getPageElements().forEach(function (el) {
+    try {
+      if (el.getTitle() === BTN_TITLE) { el.remove(); return; }
+      if (el.getPageElementType() !== SlidesApp.PageElementType.SHAPE) return;
+      const t = el.asShape().getText().asString().trim();
+      if ((t === '＋ページを足す' || t === '✍ 手で書く') && el.getTop() < 30 && el.getHeight() < 30) el.remove();
+    } catch (e) {}
+  });
+}
+/** 先生：その授業の全員のページ（その日のページから次の授業の手前まで）に、ボタンを付け直す作業を作る */
+function api_refreshPageButtons(lessonId) {
+  requireTeacher_();
+  const l = lessons_().filter(function (x) { return x.id === lessonId; })[0];
+  if (!l) throw new Error('授業が見つかりません。');
+  const items = deliverTargets_(lessonId, l.cls);
+  const K = Math.max(1, Math.min(10, Math.ceil(items.length / 4))), props = {}, jobIds = [];
+  for (let k = 0; k < K; k++) {
+    const part = items.filter(function (x, i) { return i % K === k; }); if (!part.length) continue;
+    const id = newId_('J'); props['job_' + id] = JSON.stringify({ type: 'buttons', limitMs: 5000, params: { lessonId: lessonId }, items: part, i: 0, errors: [] }); jobIds.push(id);
+  }
+  PropertiesService.getScriptProperties().setProperties(props);
+  return { jobIds: jobIds, total: items.length };
+}
+function buttonsOne_(p, it) {
+  const pres = SlidesApp.openById(it.fileId), ids = pres.getSlides().map(function (x) { return x.getObjectId(); });
+  const start = ids.indexOf(it.pageId); if (start < 0) throw new Error('その日のページが見つかりません');
+  for (let i = start; i < ids.length && (i === start || it.others.indexOf(ids[i]) < 0); i++) {
+    const sl = pres.getSlideById(ids[i]); removePageButtons_(sl); addPageLink_(sl, 'l=' + p.lessonId);
+  }
+  pres.saveAndClose();
+}
+function noteFill_(pres, f) { pres.replaceAllText(PH.unit, f.unit); pres.replaceAllText(PH.no, f.no); pres.replaceAllText(PH.name, f.name); }
+/** 表に1行足す。順番待ちは1行足す間だけ（同時に進める作業どうしで待ち合わないように）。データの版は作業の終わりにまとめて上げる */
+function quickAppend_(name, row) {
+  const lock = LockService.getScriptLock();
+  if (!lock.tryLock(30000)) throw new Error('混み合っています。もう一度ためしてください。');
+  try { appendRows_(name, [row]); SpreadsheetApp.flush(); } finally { lock.releaseLock(); }
+}
+function addPageOne_(p, it, ctx) {
+  if (!ctx.tpl) ctx.tpl = SlidesApp.openById(p.tplFileId).getSlideById(p.tplPageId);
+  const pres = SlidesApp.openById(it.fileId);
+  if (ctx.fill && ctx.fill[it.fileId]) { noteFill_(pres, ctx.fill[it.fileId]); delete ctx.fill[it.fileId]; } // 配ったばかりのノート：表紙の名前もここで入れる
+  const sl = pres.appendSlide(ctx.tpl);
+  sl.replaceAllText(PH.n, String(p.n));
+  sl.replaceAllText(PH.date, p.date);
+  sl.replaceAllText(PH.goal, p.goal || '');
+  try { addPageLink_(sl, 'l=' + p.lessonId); } catch (e) { /* リンクが入らなくてもページは足す */ }
+  pres.saveAndClose();
+  quickAppend_('ノートページ', { '授業ID': p.lessonId, 'メールアドレス': it.email, 'ファイルID': it.fileId, 'ページID': sl.getObjectId(), '最後に確認した版': '' });
+}
+
+/* ----- 提出状況（教室用） ----- */
+
+function bumpBoard_(lessonId) {
+  const c = CacheService.getScriptCache(), k = 'bv_' + lessonId;
+  c.put(k, String(Number(c.get(k) || 0) + 1), 21600);
+}
+function api_boardVersion(lessonId, cls) {
+  requireTeacher_();
+  const c = CacheService.getScriptCache();
+  const latest = cls ? c.get('blatest_' + cls) : null;
+  if (latest && latest !== lessonId) return 'new:' + latest; // 新しい授業が始まった
+  return c.get('bv_' + lessonId) || '0';
+}
+
+/** クラスの最新の授業の提出状況 */
+function api_getBoard(cls) {
+  requireTeacher_();
+  const L = lessons_().filter(function (l) { return l.cls === cls && !l.home && !l.hw; }).sort(function (a, b) { return b.date - a.date; });
+  if (!L.length) return { lesson: null };
+  const lesson = L[0];
+  const subs = latestSubs_(lesson.id);
+  const abs = {};
+  readTable_('出欠').forEach(function (r) { if (r['授業ID'] === lesson.id && String(r['欠席']).toUpperCase() === 'TRUE') abs[String(r['メールアドレス']).toLowerCase()] = 1; });
+  const rows = classStudents_(cls).map(function (s) {
+    const sub = subs[s.email];
+    return { no: s.no, name: s.name, email: s.email, abs: !!abs[s.email],
+      time: sub ? Utilities.formatDate(sub.at, 'Asia/Tokyo', 'H:mm') : '', at: sub ? sub.at.getTime() : 0, late: sub ? sub.late : false, ver: sub ? sub.ver : 0 };
+  });
+  return { lesson: { id: lesson.id, n: lesson.n, dateText: lesson.dateText, goal: lesson.goal, deadline: lesson.deadline, share: shareInfo_(lesson) }, rows: rows, pres: presInfo_(lesson.id),
+    version: CacheService.getScriptCache().get('bv_' + lesson.id) || '0' };
+}
+
+/** 授業ごとの、各生徒の最新の提出 */
+function latestSubs_(lessonId) {
+  const out = {};
+  readTable_('提出').forEach(function (r) {
+    if (r['授業ID'] !== lessonId) return;
+    const e = String(r['メールアドレス']).toLowerCase(), v = Number(r['版']) || 1;
+    if (!out[e] || v > out[e].ver) {
+      out[e] = { ver: v, at: r['提出日時'] instanceof Date ? r['提出日時'] : new Date(r['提出日時']),
+        late: String(r['遅れ']).toUpperCase() === 'TRUE', kind: r['種類'], images: String(r['画像ID'] || ''), thumb: r['サムネイルID'], video: String(r['動画ID'] || '') };
+    }
+  });
+  return out;
+}
+
+function api_markAbsent(lessonId, email, absent) {
+  requireTeacher_();
+  withLock_(function () {
+    upsert_('出欠', ['授業ID', 'メールアドレス'], { '授業ID': lessonId, 'メールアドレス': String(email).toLowerCase(), '欠席': !!absent, '記録日時': nowText_() });
+  });
+  bumpBoard_(lessonId);
+  return true;
+}
+
+/* ----- 生徒：ホームと提出 ----- */
+
+/** 生徒：ホームを開くときの呼び出し（ホーム・宿題・書き込みを1回で）。シートをまとめて読み、データが変わるまでとっておく */
+function api_studentBoot() {
+  const me = requireStudent_();
+  return cachedBoot_('sb_' + me.email, function () {
+    return withTables_(['授業記録', '課題', '単元', 'ノート', 'ノートページ', '提出', 'ひとこと', '評価', '督促', '宿題の非表示', '書き込み', '手書き', '班', '班のスライド', '班メモ', '課題の地図'], function () {
+      let group = null; try { group = groupView_(me); } catch (e) { group = null; }
+      return { home: api_studentHome(), hw: api_myHomework(), marks: api_myMarks(), group: group };
+    });
+  });
+}
+function api_studentHome() {
+  const me = requireStudent_();
+  const cls = classLabel_(me.student);
+  const L = lessons_().filter(function (l) { return l.cls === cls; }).sort(function (a, b) { return b.date - a.date; });
+  const now = new Date();
+  const notes = {};
+  readTable_('ノート').forEach(function (r) { if (String(r['メールアドレス']).toLowerCase() === me.email) notes[r['単元ID']] = r['ファイルID']; });
+  const pages = {};
+  readTable_('ノートページ').forEach(function (r) { if (String(r['メールアドレス']).toLowerCase() === me.email) pages[r['授業ID']] = r['ページID']; });
+  const subs = {};
+  readTable_('提出').forEach(function (r) {
+    if (String(r['メールアドレス']).toLowerCase() !== me.email) return;
+    const v = Number(r['版']) || 1, id = r['授業ID'];
+    if (!subs[id] || v > subs[id].ver) subs[id] = { ver: v, time: Utilities.formatDate(r['提出日時'] instanceof Date ? r['提出日時'] : new Date(r['提出日時']), 'Asia/Tokyo', 'M/d H:mm'), late: String(r['遅れ']).toUpperCase() === 'TRUE' };
+  });
+  const words = myWords_(me.email);
+  const view = function (l) {
+    return { words: words[l.id] || [], id: l.id, n: l.n, home: l.home, dateText: l.dateText, goal: l.goal, unitId: l.unitId, unitName: l.unitName, deadline: l.deadline, reflect: l.reflect, at: l.date.getTime(),
+      noteUrl: notes[l.unitId] ? slideUrl_(notes[l.unitId], pages[l.id]) : '', unitUrl: notes[l.unitId] ? slideUrl_(notes[l.unitId]) : '', hasPage: !!pages[l.id], sub: subs[l.id] || null };
+  };
+  const firstClass = L.filter(function (l) { return !l.home && !l.hw; })[0];
+  const today = firstClass && sameDay_(firstClass.date, now) ? view(firstClass) : null;
+  if (today && today.hasPage) today.inkDirty = inkDirty_(me.email, today.id);
+  // 家庭学習は、その生徒がページを足したものだけ
+  const past = L.filter(function (l) { return (!today || l.id !== today.id) && !l.hw && (!l.home || pages[l.id]); }).map(view);
+  let kmap = null; try { kmap = kmapForStudent_(cls); } catch (e) { kmap = null; }
+  return { today: today, past: past, kmap: kmap, reflectUrl: getSetting_('振り返りのURL') || '', reflectView: getSetting_('振り返りを見るURL') || '', inkApp: getSetting_('マナビバ手書きのURL') || '' };
+}
+
+/**
+ * 生徒：1つの単元で自分が提出したページの小さい画像を、日付順に返す（自分の提出だけ）。
+ * 返す：[{ id, n, dateText, goal, img }]（img は data URL。提出がない回は空）
+ */
+function api_myUnitSubmissions(unitId) {
+  const me = requireStudent_();
+  const cls = classLabel_(me.student);
+  const mineP = {}; readTable_('ノートページ').forEach(function (r) { if (String(r['メールアドレス']).toLowerCase() === me.email) mineP[r['授業ID']] = 1; });
+  const L = lessons_().filter(function (l) { return l.cls === cls && l.unitId === unitId && (!l.home || mineP[l.id]); }).sort(function (a, b) { return a.date - b.date; });
+  const ids = {}; L.forEach(function (l) { ids[l.id] = 1; });
+  const sub = {};
+  readTable_('提出').forEach(function (r) {
+    if (!ids[r['授業ID']] || String(r['メールアドレス']).toLowerCase() !== me.email) return;
+    const v = Number(r['版']) || 1;
+    if (!sub[r['授業ID']] || v > sub[r['授業ID']].v) sub[r['授業ID']] = { v: v, thumb: r['サムネイルID'], first: String(r['画像ID'] || '').split(',')[0] };
+  });
+  const cache = CacheService.getScriptCache();
+  const H = { Authorization: 'Bearer ' + ScriptApp.getOAuthToken() };
+  return L.map(function (l) {
+    const o = { id: l.id, n: l.n, home: l.home, dateText: l.dateText, goal: l.goal, img: '' }, x = sub[l.id];
+    if (!x) return o;
+    const key = 'et_' + (x.thumb || x.first), hit = cache.get(key);
+    if (hit) { o.img = hit; return o; }
+    try {
+      if (x.thumb) o.img = blobDataUrl_(DriveApp.getFileById(x.thumb).getBlob());
+      else {
+        const link = Drive.Files.get(x.first, { fields: 'thumbnailLink' }).thumbnailLink;
+        const res = link ? UrlFetchApp.fetch(link.replace(/=s\d+$/, '') + '=s480', { headers: H, muteHttpExceptions: true }) : null;
+        o.img = res && res.getResponseCode() === 200 ? blobDataUrl_(res.getBlob()) : blobDataUrl_(DriveApp.getFileById(x.first).getBlob());
+      }
+      if (o.img.length < 95000) cache.put(key, o.img, 21600);
+    } catch (e) { /* 画像が消されているときは飛ばす */ }
+    return o;
+  });
+}
+
+/** 生徒：自分が提出した1回分の大きい画像（全部のページ）。6時間とっておく */
+function api_myLessonImages(lessonId) {
+  const me = requireStudent_();
+  const lesson = lessons_().filter(function (l) { return l.id === lessonId; })[0];
+  if (!lesson || lesson.cls !== classLabel_(me.student)) throw new Error('この授業は見られません。');
+  const sub = latestSubs_(lessonId)[me.email];
+  if (!sub) return [];
+  const c = CacheService.getScriptCache();
+  return sub.images.split(',').filter(String).map(function (id) {
+    const k = 'ei_' + id, n = Number(c.get(k) || 0);
+    if (n) { const keys = []; for (let i = 0; i < n; i++) keys.push(k + '_' + i); const got = c.getAll(keys); if (keys.every(function (x) { return got[x]; })) return keys.map(function (x) { return got[x]; }).join(''); }
+    try { return blobDataUrl_(DriveApp.getFileById(id).getBlob()); } catch (e) { return ''; }
+  }).filter(String);
+}
+
+/**
+ * 生徒：今のノートのページ（提出していないページも）の画像。その授業の範囲（その日のページから次の授業の手前まで）。
+ * 画像を作る回数には上限があるので、版が同じなら使い回し（約25分）、1回に作るのは3枚まで。残りは more で知らせる。
+ */
+function api_myLivePages(lessonId) {
+  const me = requireStudent_();
+  const lesson = lessons_().filter(function (l) { return l.id === lessonId; })[0];
+  if (!lesson || lesson.cls !== classLabel_(me.student)) throw new Error('この授業は見られません。');
+  let P; try { P = inkPage_(me, lessonId, ''); } catch (e) { return { pages: [], more: false }; }
+  const rev = Slides.Presentations.get(P.fileId, { fields: 'revisionId' }).revisionId;
+  const c = CacheService.getScriptCache(), keys = P.pages.map(function (id) { return 'lp_' + id + '_' + rev; }), hit = c.getAll(keys);
+  const cnt = thumbCount_();
+  let made = 0, more = false;
+  const pages = P.pages.map(function (id, i) {
+    if (hit[keys[i]]) return { pageId: id, url: hit[keys[i]] };
+    if (made >= 3 || cnt.get() >= THUMB_PER_MIN - 20) { more = true; return { pageId: id, url: '' }; } // 提出のための分は残しておく
+    try { const u = thumb_(P.fileId, id, 'MEDIUM'); made++; c.put(keys[i], u, 1500); return { pageId: id, url: u }; } catch (e) { more = true; return { pageId: id, url: '' }; }
+  });
+  return { pages: pages, more: more };
+}
+
+/** 1回の授業で使える（提出できる）ページの数 */
+const MAX_PAGES = 10;
+
+/** 生徒：足せるページの形（サムネイルつき。お気に入りを先に） */
+function api_myPageChoices() {
+  requireStudent_();
+  const cache = CacheService.getScriptCache();
+  return readTable_('テンプレート').filter(function (r) { return r['種類'] === 'ページ' && r['ページID']; }).map(function (r, i) {
+    const tid = r['サムネイルID'];
+    let img = tid ? cache.get('tt_' + tid) : '';
+    if (tid && !img) try { img = blobDataUrl_(DriveApp.getFileById(tid).getBlob()); if (img.length < 95000) cache.put('tt_' + tid, img, 21600); } catch (e) { img = ''; }
+    return { id: r['テンプレートID'], name: r['名前'], cat: r['分類'] || '基本', fav: String(r['お気に入り']).toUpperCase() === 'TRUE', order: r['並び順'] === '' ? 1e6 + i : Number(r['並び順']), img: img };
+  }).sort(function (a, b) { return (b.fav - a.fav) || a.order - b.order; });
+}
+
+/**
+ * 生徒：家庭学習のページを足す。その日・そのクラス・その単元の「家庭学習」の記録を使い（なければ作る）、
+ * 1枚目は単元のノートの最後に、2枚目からはその日の家庭学習のページの続きに足す（10枚まで）。
+ */
+function api_addHomePage(unitId, templateId) {
+  const me = requireStudent_();
+  const cls = classLabel_(me.student);
+  const t = readTable_('テンプレート').filter(function (r) { return r['テンプレートID'] === templateId && r['種類'] === 'ページ'; })[0];
+  if (!t) throw new Error('ページの形が見つかりません。');
+  const note = readTable_('ノート').filter(function (r) { return r['単元ID'] === unitId && String(r['メールアドレス']).toLowerCase() === me.email; })[0];
+  if (!note) throw new Error('この単元のノートがありません。');
+  const now = new Date();
+  // その日の家庭学習の記録（クラス・単元ごとに1つ）
+  const lid = withLock_(function () {
+    const hit = lessons_().filter(function (l) { return l.home && l.cls === cls && l.unitId === unitId && sameDay_(l.date, now); })[0];
+    if (hit) return hit.id;
+    const id = newId_('H');
+    appendRows_('授業記録', [{ '授業ID': id, '年度': getSetting_('年度'), '学期': currentTerm_(now), 'クラス': cls, '時数': 0, '日付': now, '単元ID': unitId, '課題ID': '',
+      'ページのテンプレートID': templateId, '締切': 'なし', '重み': 1, '振り返り': false, '公開状態': '見せない', '公開時刻': '', '名前表示': false, '種類': '家庭学習' }]);
+    return id;
+  });
+  const mine = readTable_('ノートページ').filter(function (r) { return r['授業ID'] === lid && String(r['メールアドレス']).toLowerCase() === me.email; })[0];
+  const pres = SlidesApp.openById(note['ファイルID']);
+  const src = SlidesApp.openById(t['ファイルID']).getSlideById(t['ページID']);
+  let sl;
+  if (!mine) {
+    sl = pres.appendSlide(src);
+  } else {
+    const sp = submitPages_(me.email, lid);
+    if (sp.pages.length >= MAX_PAGES) throw new Error('この日の家庭学習のページは' + MAX_PAGES + '枚までです。');
+    let at = 0;
+    pres.getSlides().forEach(function (x, i) { if (x.getObjectId() === sp.pages[sp.pages.length - 1]) at = i + 1; });
+    sl = pres.insertSlide(at, src);
+  }
+  const d = Utilities.formatDate(now, 'Asia/Tokyo', 'M/d');
+  sl.replaceAllText('第' + PH.n + '時', '家庭学習');
+  sl.replaceAllText(PH.n, '家庭学習');
+  sl.replaceAllText(PH.date, d);
+  sl.replaceAllText(PH.goal, '');
+  sl.getNotesPage().getSpeakerNotesShape().getText().setText('');
+  try { addPageLink_(sl, 'l=' + lid); } catch (e) { /* なくてもよい */ }
+  pres.saveAndClose();
+  if (!mine) withLock_(function () { appendRows_('ノートページ', [{ '授業ID': lid, 'メールアドレス': me.email, 'ファイルID': note['ファイルID'], 'ページID': sl.getObjectId(), '最後に確認した版': '' }]); });
+  return { lessonId: lid, url: slideUrl_(note['ファイルID'], sl.getObjectId()) };
+}
+
+/** 生徒：その日のページの続きに、選んだ形のページを1枚足す（その日の分は10枚まで） */
+function api_addMyPage(lessonId, templateId) {
+  const me = requireStudent_();
+  const lesson = lessons_().filter(function (l) { return l.id === lessonId; })[0];
+  if (!lesson || lesson.cls !== classLabel_(me.student)) throw new Error('この授業には足せません。');
+  if (lesson.home) { const r = api_addHomePage(lesson.unitId, templateId); return { url: r.url, count: 0 }; }
+  const t = readTable_('テンプレート').filter(function (r) { return r['テンプレートID'] === templateId && r['種類'] === 'ページ'; })[0];
+  if (!t) throw new Error('ページの形が見つかりません。');
+  // 宿題（レポートなど）の最初のページ：単元のノートのいちばん後ろに足す
+  if (lesson.hw && !readTable_('ノートページ').some(function (r) { return r['授業ID'] === lessonId && String(r['メールアドレス']).toLowerCase() === me.email; })) {
+    if (!hwOpen_(lesson, new Date())) throw new Error('この宿題の受け付けは終わりました。');
+    const note = readTable_('ノート').filter(function (r) { return r['単元ID'] === lesson.unitId && String(r['メールアドレス']).toLowerCase() === me.email; })[0];
+    if (!note) throw new Error('この宿題を書くノートがありません。写真で出してください。');
+    const pres0 = SlidesApp.openById(note['ファイルID']);
+    const sl0 = pres0.appendSlide(SlidesApp.openById(t['ファイルID']).getSlideById(t['ページID']));
+    hwFill_(sl0, Utilities.formatDate(new Date(), 'Asia/Tokyo', 'M/d'), lesson.content);
+    try { addPageLink_(sl0, 'l=' + lessonId); } catch (e) { /* なくてもよい */ }
+    pres0.saveAndClose();
+    withLock_(function () { appendRows_('ノートページ', [{ '授業ID': lessonId, 'メールアドレス': me.email, 'ファイルID': note['ファイルID'], 'ページID': sl0.getObjectId(), '最後に確認した版': '' }]); });
+    return { url: slideUrl_(note['ファイルID'], sl0.getObjectId()), count: 1 };
+  }
+  const sp = submitPages_(me.email, lessonId);
+  if (sp.pages.length >= MAX_PAGES) throw new Error('この授業のページは' + MAX_PAGES + '枚までです。');
+  const pres = SlidesApp.openById(sp.fileId);
+  const slides = pres.getSlides();
+  let at = 0;
+  slides.forEach(function (sl, i) { if (sl.getObjectId() === sp.pages[sp.pages.length - 1]) at = i + 1; });
+  const sl = pres.insertSlide(at, SlidesApp.openById(t['ファイルID']).getSlideById(t['ページID']));
+  if (lesson.hw) hwFill_(sl, Utilities.formatDate(new Date(), 'Asia/Tokyo', 'M/d'), lesson.content);
+  sl.replaceAllText(PH.n, String(lesson.n));
+  sl.replaceAllText(PH.date, lesson.dateText);
+  sl.replaceAllText(PH.goal, lesson.goal || '');
+  try { addPageLink_(sl, 'l=' + lessonId); } catch (e) { /* なくてもよい */ }
+  pres.saveAndClose();
+  return { url: slideUrl_(sp.fileId, sl.getObjectId()), count: sp.pages.length + 1 };
+}
+
+/** 提出するページ：その日のページから、次の授業のページの手前まで（最大10枚） */
+function submitPages_(email, lessonId) {
+  const mine = readTable_('ノートページ').filter(function (r) { return String(r['メールアドレス']).toLowerCase() === email; });
+  const row = mine.filter(function (r) { return r['授業ID'] === lessonId; })[0];
+  if (!row) throw new Error('この授業のページがノートにありません。先生に知らせてください。');
+  const others = {};
+  mine.forEach(function (r) { if (r['授業ID'] !== lessonId) others[r['ページID']] = 1; });
+  const slides = Slides.Presentations.get(row['ファイルID'], { fields: 'slides.objectId' }).slides || [];
+  const ids = slides.map(function (s) { return s.objectId; });
+  const start = ids.indexOf(row['ページID']);
+  if (start < 0) throw new Error('今日のページが見つかりません。ページを消していないか確かめてください。');
+  const out = [];
+  for (let i = start; i < ids.length && out.length < MAX_PAGES; i++) {
+    if (i > start && others[ids[i]]) break;
+    out.push(ids[i]);
+  }
+  return { fileId: row['ファイルID'], pages: out };
+}
+/*
+ * ページの画像化（Slides API の getThumbnail）は「重い読み取り」で、1人（＝アプリの持ち主）あたり1分に60回まで。
+ * 生徒の提出もみんなのノートも、すべて持ち主の分として数えられるので、
+ *  ・1ページにつき1回だけ画像化する（確認画面で作った画像を提出でも使い回す）
+ *  ・上限に当たったら少し待ってやり直す
+ *  ・みんなのノートは、その分の残りだけを使う
+ */
+const THUMB_PER_MIN = 60;
+function thumbCount_() {
+  const c = CacheService.getScriptCache(), k = 'tb_' + Math.floor(Date.now() / 60000);
+  return { get: function () { return Number(c.get(k) || 0); }, add: function () { c.put(k, String(Number(c.get(k) || 0) + 1), 120); } };
+}
+function thumb_(fileId, pageId, size) {
+  const cnt = thumbCount_();
+  let wait = 2000;
+  for (let i = 0; ; i++) {
+    try {
+      cnt.add();
+      return Slides.Presentations.Pages.getThumbnail(fileId, pageId, { 'thumbnailProperties.thumbnailSize': size, 'thumbnailProperties.mimeType': 'PNG' }).contentUrl;
+    } catch (e) {
+      if (!/quota|rate limit|429/i.test(e.message) || i >= 6) throw new Error('混み合っています。少し待ってから、もう一度押してください。（' + e.message.slice(0, 60) + '）');
+      Utilities.sleep(wait + Math.floor(Math.random() * 1000));
+      wait = Math.min(wait * 2, 15000);
+    }
+  }
+}
+/** ノートのファイルの版の番号（ふつうの読み取りなので軽い） */
+function revisionOf_(fileId) {
+  return Slides.Presentations.get(fileId, { fields: 'revisionId' }).revisionId;
+}
+/** 確認画面で作った画像を、同じ版のあいだ（25分まで）使い回すための一時保存 */
+function previewKey_(email, lessonId) { return 'pv_' + Utilities.base64EncodeWebSafe(email + '|' + lessonId); }
+
+/** 提出の確認画面用：提出するページの画像。提出のときにそのまま使い回す（画像化は1ページ1回） */
+function api_previewSubmit(lessonId) {
+  const me = requireStudent_();
+  const sp = submitPages_(me.email, lessonId);
+  const rev = revisionOf_(sp.fileId);
+  const key = previewKey_(me.email, lessonId);
+  const old = JSON.parse(CacheService.getScriptCache().get(key) || 'null');
+  const reuse = old && old.rev === rev && Date.now() - old.at < 25 * 60000 ? old.urls : {};
+  const urls = {};
+  sp.pages.forEach(function (pid) { urls[pid] = reuse[pid] || thumb_(sp.fileId, pid, 'LARGE'); });
+  CacheService.getScriptCache().put(key, JSON.stringify({ rev: rev, at: old && old.rev === rev ? old.at : Date.now(), urls: urls }), 1800);
+  return sp.pages.map(function (pid) { return { id: pid, url: urls[pid] }; });
+}
+
+/** ノートのページを画像にして提出する */
+function api_submitPages(lessonId, pageIds) {
+  const me = requireStudent_();
+  const sp = submitPages_(me.email, lessonId);
+  const pick = (pageIds && pageIds.length ? pageIds : sp.pages).filter(function (p) { return sp.pages.indexOf(p) >= 0; });
+  if (!pick.length) throw new Error('提出するページを1枚以上選んでください。');
+  // 確認画面のあとにノートが書き換わっていなければ、そのときの画像を使う
+  const pv = JSON.parse(CacheService.getScriptCache().get(previewKey_(me.email, lessonId)) || 'null');
+  const same = pv && Date.now() - pv.at < 25 * 60000 && pv.rev === revisionOf_(sp.fileId);
+  const blobs = pick.map(function (pid, i) {
+    const url = same && pv.urls[pid] ? pv.urls[pid] : thumb_(sp.fileId, pid, 'LARGE');
+    return UrlFetchApp.fetch(url).getBlob().setName('p' + (i + 1) + '.png');
+  });
+  CacheService.getScriptCache().remove(previewKey_(me.email, lessonId));
+  return saveSubmission_(me, lessonId, 'スライド', blobs, null);
+}
+
+/** 写真・画像で提出する（画面側で縮小した data URL を受け取る） */
+function api_submitPhotos(lessonId, images, thumbDataUrl) {
+  const me = requireStudent_();
+  if (!images || !images.length) throw new Error('写真を選んでください。');
+  if (images.length > MAX_PAGES) throw new Error('一度に出せるのは' + MAX_PAGES + '枚までです。');
+  const blobs = images.map(function (d, i) { return dataUrlBlob_(d, 'p' + (i + 1) + '.jpg'); });
+  return saveSubmission_(me, lessonId, '写真', blobs, dataUrlBlob_(thumbDataUrl || images[0], 'thumb.jpg'));
+}
+/* ---------- 動画で提出（先生のドライブの提出フォルダへ、少しずつ送る） ---------- */
+const MAX_VIDEO_MB = 100;
+const VIDEO_CHUNK = 4 * 1024 * 1024; // 256KB の倍数
+
+/** 動画の送り始め：大きさを確かめ、ドライブの「続きから送れる」受け口を作る */
+function api_videoStart(lessonId, name, mime, size) {
+  const me = requireStudent_();
+  size = Number(size) || 0;
+  if (!/^video\//.test(String(mime || ''))) throw new Error('動画のファイルを選んでください。');
+  if (size <= 0) throw new Error('動画を読み取れませんでした。');
+  if (size > MAX_VIDEO_MB * 1024 * 1024) throw new Error('動画が大きすぎます（' + Math.round(size / 1048576) + 'MB）。' + MAX_VIDEO_MB + 'MB までにしてください。短く撮るか、画質を下げて撮り直してください。');
+  const t = subTarget_(me, lessonId);
+  const ext = (String(name || '').match(/\.([A-Za-z0-9]{1,5})$/) || [, 'mp4'])[1];
+  return uploadStart_(me, t.base + '_動画.' + ext, t.folder.getId(), mime, size, { lessonId: lessonId });
+}
+/** ドライブの「続きから送れる」受け口を作る。extra は送り終わったときに使う情報 */
+function uploadStart_(me, fileName, folderId, mime, size, extra) {
+  const res = UrlFetchApp.fetch('https://www.googleapis.com/upload/drive/v3/files?uploadType=resumable&supportsAllDrives=true', {
+    method: 'post', contentType: 'application/json; charset=UTF-8', muteHttpExceptions: true,
+    headers: { Authorization: 'Bearer ' + ScriptApp.getOAuthToken(), 'X-Upload-Content-Type': mime, 'X-Upload-Content-Length': String(size) },
+    payload: JSON.stringify({ name: fileName, parents: [folderId] })
+  });
+  const url = res.getHeaders()['Location'] || res.getHeaders()['location'];
+  if (res.getResponseCode() !== 200 || !url) throw new Error('動画を送る準備ができませんでした。もう一度ためしてください。');
+  const token = Utilities.getUuid();
+  CacheService.getScriptCache().put('vid_' + token, JSON.stringify(Object.assign({ url: url, email: me.email, size: size, mime: mime }, extra || {})), 21600);
+  return { token: token, chunk: VIDEO_CHUNK };
+}
+/** 動画の一部を送る。送り終わったら { v, fileId } を返す（途中なら { next }、送り済みなら { result }） */
+function uploadChunk_(me, token, offset, b64) {
+  const v = JSON.parse(CacheService.getScriptCache().get('vid_' + token) || 'null');
+  if (!v || v.email !== me.email) throw new Error('送る途中で時間が切れました。もう一度最初から送ってください。');
+  // 通信が切れて同じ部分をもう一度送ってきたとき：送り済みなら送らずに答える
+  if (v.result) return { result: v.result };
+  if (v.next && Number(offset) < v.next) return { next: v.next };
+  const bytes = Utilities.base64Decode(b64);
+  offset = Number(offset) || 0;
+  const end = offset + bytes.length - 1;
+  if (end >= v.size || (end + 1 < v.size && bytes.length % (256 * 1024))) throw new Error('動画の送り方がおかしくなりました。もう一度最初から送ってください。');
+  const res = UrlFetchApp.fetch(v.url, {
+    method: 'put', payload: bytes, contentType: v.mime, muteHttpExceptions: true, followRedirects: false,
+    headers: { 'Content-Range': 'bytes ' + offset + '-' + end + '/' + v.size }
+  });
+  const code = res.getResponseCode();
+  if (code === 308) { v.next = end + 1; CacheService.getScriptCache().put('vid_' + token, JSON.stringify(v), 21600); return { next: end + 1 }; }
+  if (code !== 200 && code !== 201) throw new Error('動画を送れませんでした（' + code + '）。もう一度ためしてください。');
+  return { v: v, fileId: JSON.parse(res.getContentText()).id };
+}
+function uploadDone_(token, v, result) { v.result = result; CacheService.getScriptCache().put('vid_' + token, JSON.stringify(v), 3600); }
+
+/** 動画の一部を送る。最後の一部のあとに提出として記録する（frame：動画から取った1コマの画像） */
+function api_videoChunk(token, offset, b64, frame, thumb) {
+  const me = requireStudent_();
+  const u = uploadChunk_(me, token, offset, b64);
+  if (u.result) return u.result;
+  if (u.next) return { done: false, next: u.next };
+  const blobs = frame ? [dataUrlBlob_(frame, 'p1.jpg')] : [];
+  const r = saveSubmission_(me, u.v.lessonId, '動画', blobs, thumb || frame ? dataUrlBlob_(thumb || frame, 'thumb.jpg') : null, u.fileId);
+  r.done = true;
+  uploadDone_(token, u.v, r);
+  return r;
+}
+
+function dataUrlBlob_(d, name) {
+  const m = String(d).match(/^data:([^;]+);base64,(.*)$/);
+  if (!m) throw new Error('画像を読み取れませんでした。');
+  return Utilities.newBlob(Utilities.base64Decode(m[2]), m[1], name);
+}
+
+/** 提出先を確かめる（自分のクラスの授業か、宿題の受け付け中か）。提出のフォルダと名前の頭を返す */
+function subTarget_(me, lessonId) {
+  const all = lessons_();
+  const lesson = all.filter(function (l) { return l.id === lessonId; })[0];
+  if (!lesson) throw new Error('授業が見つかりません。');
+  const cls = classLabel_(me.student);
+  if (lesson.cls !== cls) throw new Error('この授業には提出できません。');
+  const next = all.filter(function (l) { return l.cls === cls && !l.home && !l.hw && l.date > lesson.date; }).sort(function (a, b) { return a.date - b.date; })[0] || null;
+  const now = new Date();
+  if (lesson.hw && !hwOpen_(lesson, now)) throw new Error('この宿題は受け付けが終わりました。先生に相談してください。');
+  return { lesson: lesson, now: now, late: isLate_(lesson, now, next),
+    folder: folderPath_([getSetting_('年度') + '年度', cls, lesson.unitName || '単元なし', '提出', '第' + lesson.n + '時']),
+    base: String(me.student.no).padStart(2, '0') + '_' + me.student.name + '_' + Utilities.formatDate(now, 'Asia/Tokyo', 'HHmmss') };
+}
+
+function saveSubmission_(me, lessonId, kind, blobs, small, videoId) {
+  const t = subTarget_(me, lessonId), now = t.now, late = t.late, folder = t.folder, base = t.base;
+  const ids = blobs.map(function (b, i) { return folder.createFile(b.setName(base + '_' + (i + 1) + '.' + b.getName().split('.').pop())).getId(); });
+  // 小さい画像：写真は画面側で作ったもの。スライドは作らず、評価の一覧で Drive の縮小画像を使う
+  const thumbId = small ? folder.createFile(small.setName(base + '_thumb.' + small.getName().split('.').pop())).getId() : '';
+  const ver = withLock_(function () {
+    const v = readTable_('提出').filter(function (r) { return r['授業ID'] === lessonId && String(r['メールアドレス']).toLowerCase() === me.email; })
+      .reduce(function (m, r) { return Math.max(m, Number(r['版']) || 1); }, 0) + 1;
+    appendRows_('提出', [{ '提出ID': newId_('S'), '授業ID': lessonId, 'メールアドレス': me.email, '版': v, '提出日時': now, '遅れ': late, '種類': kind, '画像ID': ids.join(','), 'サムネイルID': thumbId, '動画ID': videoId || '' }]);
+    return v;
+  });
+  bumpBoard_(lessonId);
+  return { ver: ver, late: late, time: Utilities.formatDate(now, 'Asia/Tokyo', 'H:mm'), pages: ids.length };
+}
+
+/* =====================================================================
+ * 5. 評価
+ * ===================================================================== */
+
+function kantenList_() {
+  return String(getSetting_('評価の観点') || '').split(/[,、]/).map(function (s) { return s.trim(); }).filter(String);
+}
+
+/** 先生：この授業（宿題はこのクラスの分）を「点検しない」にする・戻す。成績にも入れない */
+function api_setNoCheck(lessonId, on) {
+  requireTeacher_();
+  if (!lessons_().some(function (l) { return l.id === lessonId; })) throw new Error('授業が見つかりません。');
+  withLock_(function () { updateOnly_('授業記録', ['授業ID'], { '授業ID': lessonId, '点検': on ? 'しない' : '' }); });
+  return !!on;
+}
+/** 評価画面の最初：観点、クラスごとの授業の一覧（新しい順、提出数つき） */
+/** 開くときの呼び出し：シートをまとめて読み、結果をデータが変わるまでとっておく */
+function api_evalInit() {
+  const me = requireTeacher_();
+  return cachedBoot_('ei_' + me.email, function () { return withTables_(['提出', '評価', '課題', '単元', '授業記録'], evalInit_); });
+}
+function evalInit_() {
+  const subs = {};
+  readTable_('提出').forEach(function (r) { const k = r['授業ID']; subs[k] = subs[k] || {}; subs[k][String(r['メールアドレス']).toLowerCase()] = 1; });
+  const scored = {};
+  readTable_('評価').forEach(function (r) { if ((r['得点'] !== '' && r['得点'] !== null) || String(r['二分法'] || '') !== '') { const k = r['授業ID']; scored[k] = scored[k] || {}; scored[k][String(r['メールアドレス']).toLowerCase()] = 1; } });
+  const by = {};
+  // 宿題もここで確かめる（授業と同じ画面）。宿題は返し方・段階つき
+  lessons_().sort(function (a, b) { return b.date - a.date; }).forEach(function (l) {
+    (by[l.cls] = by[l.cls] || []).push({ id: l.id, n: l.n, home: l.home, hw: l.hw, noCheck: l.noCheck, deadline: l.hw ? l.deadline : '', lateDays: l.hw ? l.lateDays : null, ret: l.ret, levels: l.levels, content: l.content, dateText: l.dateText, goal: l.hw ? l.content : l.goal, unitName: l.unitName,
+      submitted: Object.keys(subs[l.id] || {}).length, scored: Object.keys(scored[l.id] || {}).length });
+  });
+  return { stamps: STAMPS, kanten: kantenList_(), nudgeT: nudgeTemplates_(), classes: Object.keys(by).sort().map(function (c) { return { cls: c, lessons: by[c] }; }) };
+}
+
+/** 1つの授業の、出席番号順の一覧（未提出・欠席も含む）と、その観点の評価 */
+function api_evalList(lessonId, kanten) {
+  requireTeacher_();
+  const lesson = lessons_().filter(function (l) { return l.id === lessonId; })[0];
+  if (!lesson) throw new Error('授業が見つかりません。');
+  const subs = latestSubs_(lessonId);
+  const abs = {};
+  readTable_('出欠').forEach(function (r) { if (r['授業ID'] === lessonId && String(r['欠席']).toUpperCase() === 'TRUE') abs[String(r['メールアドレス']).toLowerCase()] = 1; });
+  const ev = {};
+  readTable_('評価').forEach(function (r) {
+    if (r['授業ID'] === lessonId && r['観点'] === kanten) ev[String(r['メールアドレス']).toLowerCase()] = r;
+  });
+  // ものさし：まだ決めていない授業は、付けてある満点（いちばん多いもの）から決める
+  const mx = {}; Object.keys(ev).forEach(function (k) { const m = Number(ev[k]['満点']) || 0; if (m && String(ev[k]['方式']) !== 'ものさし') mx[m] = (mx[m] || 0) + 1; });
+  const guess = Number(Object.keys(mx).sort(function (a, b) { return mx[b] - mx[a]; })[0]) || 0;
+  const S = scalesByIds_(effScaleIds_(lesson, guess));
+  const nudge = lesson.hw ? nudgesOf_(lessonId) : {};
+  const rows = classStudents_(lesson.cls).map(function (s) {
+    const sub = subs[s.email], e = ev[s.email];
+    const evAt = e && e['更新日時'] ? new Date(e['更新日時']).getTime() : 0;
+    return {
+      email: s.email, no: s.no, name: s.name, abs: !!abs[s.email],
+      sub: sub ? { ver: sub.ver, time: Utilities.formatDate(sub.at, 'Asia/Tokyo', 'M/d H:mm'), at: sub.at.getTime(), late: sub.late, kind: sub.kind,
+        images: sub.images.split(',').filter(String), thumb: sub.thumb, video: sub.video } : null,
+      score: e && e['得点'] !== '' ? Number(e['得点']) : null, max: e ? Number(e['満点']) || null : null,
+      method: e ? String(e['方式'] || '') : '', binary: e ? String(e['二分法'] || '') : '', seq: e ? Number(e['更新番号']) || 0 : 0,
+      resubAfterEval: !!(sub && e && evAt && sub.at.getTime() > evAt),
+      nudge: nudge[s.email] || null,
+      sel: selOf_(e, S)
+    };
+  });
+  return { lesson: { id: lesson.id, cls: lesson.cls, n: lesson.n, home: lesson.home, dateText: lesson.dateText, goal: lesson.goal, hw: lesson.hw,
+      toGrade: !lesson.noCheck && (lesson.hw ? lesson.toGrade : !lesson.gradeOff), noCheck: lesson.noCheck, gradeKanten: lesson.hwKanten, latePenalty: lesson.latePenalty },
+    kanten: kanten, rows: rows, scales: S, allScales: scales_(), kantenList: kantenList_() };
+}
+
+/**
+ * 一覧用の小さい画像（メールアドレス → data URL）。emails を渡すとその人だけ（画面から数人ずつ並行して呼ぶ）。
+ * 一度作った画像は6時間とっておき、次からはすぐ返す。
+ */
+function api_evalThumbs(lessonId, emails) {
+  requireTeacher_();
+  const subs = latestSubs_(lessonId), out = {}, need = [];
+  const cache = CacheService.getScriptCache();
+  const list = (emails && emails.length ? emails : Object.keys(subs)).filter(function (e) { return subs[e] && subs[e].images; });
+  const keyOf = function (e) { return 'et_' + (subs[e].thumb || subs[e].images.split(',')[0]); };
+  const hit = cache.getAll(list.map(keyOf));
+  list.forEach(function (e) {
+    if (hit[keyOf(e)]) out[e] = hit[keyOf(e)];
+    else if (subs[e].thumb) { try { out[e] = blobDataUrl_(DriveApp.getFileById(subs[e].thumb).getBlob()); } catch (err) { /* 消されているときは飛ばす */ } }
+    else need.push(e);
+  });
+  // 小さい画像がない提出（スライド）は、Drive が作る縮小画像（幅480）を使う。まだできていなければ元の画像
+  if (need.length) {
+    let links = need.map(function (e) {
+      try { return Drive.Files.get(subs[e].images.split(',')[0], { fields: 'thumbnailLink' }).thumbnailLink || ''; } catch (err) { return ''; }
+    });
+    const H = { Authorization: 'Bearer ' + ScriptApp.getOAuthToken() };
+    let res = [];
+    try { res = UrlFetchApp.fetchAll(links.map(function (l) { return { url: l ? l.replace(/=s\d+$/, '') + '=s480' : 'https://www.google.com/generate_204', headers: H, muteHttpExceptions: true }; })); } catch (err) { links = []; }
+    need.forEach(function (e, i) {
+      try {
+        out[e] = links[i] && res[i].getResponseCode() === 200 ? blobDataUrl_(res[i].getBlob())
+          : blobDataUrl_(DriveApp.getFileById(subs[e].images.split(',')[0]).getBlob());
+      } catch (err) { /* 消されているときは飛ばす */ }
+    });
+  }
+  const put = {};
+  list.forEach(function (e) { if (out[e] && !hit[keyOf(e)] && out[e].length < 95000) put[keyOf(e)] = out[e]; });
+  if (Object.keys(put).length) try { cache.putAll(put, 21600); } catch (err) { /* とっておけなくても返す */ }
+  return out;
+}
+/** 大きい画像を1枚返す（提出物の画像だけ。教師のみ）。6時間とっておく（大きいときは分けて） */
+function api_evalImage(lessonId, email, index) {
+  requireTeacher_();
+  const sub = latestSubs_(lessonId)[String(email).toLowerCase()];
+  if (!sub) throw new Error('提出がありません。');
+  const id = sub.images.split(',')[index || 0];
+  if (!id) throw new Error('画像がありません。');
+  const c = CacheService.getScriptCache(), k = 'ei_' + id;
+  const n = Number(c.get(k) || 0);
+  if (n) {
+    const keys = []; for (let i = 0; i < n; i++) keys.push(k + '_' + i);
+    const got = c.getAll(keys);
+    if (keys.every(function (x) { return got[x]; })) return keys.map(function (x) { return got[x]; }).join('');
+  }
+  const d = blobDataUrl_(DriveApp.getFileById(id).getBlob());
+  const parts = {}, size = 90000, cnt = Math.ceil(d.length / size);
+  if (cnt <= 40) {
+    for (let i = 0; i < cnt; i++) parts[k + '_' + i] = d.slice(i * size, (i + 1) * size);
+    try { c.putAll(parts, 21600); c.put(k, String(cnt), 21600); } catch (err) { /* とっておけなくても返す */ }
+  }
+  return d;
+}
+function blobDataUrl_(b) {
+  return 'data:' + (b.getContentType() || 'image/png') + ';base64,' + Utilities.base64Encode(b.getBytes());
+}
+
+/**
+ * 1件の評価を保存する（押した瞬間に画面から呼ばれる）。
+ * seq は画面側で押すたびに増やす番号。古い番号が後から届いても上書きしない。
+ */
+function api_saveScore(o) {
+  requireTeacher_();
+  if (kantenList_().indexOf(o.kanten) < 0 && o.kanten !== HW_KANTEN) throw new Error('観点が正しくありません。');
+  return withLock_(function () {
+    const sh = sheet_('評価');
+    const values = sh.getDataRange().getValues(), head = values[0].map(String);
+    const c = function (h) { return head.indexOf(h); };
+    const email = String(o.email).toLowerCase();
+    for (let r = 1; r < values.length; r++) {
+      if (values[r][c('授業ID')] === o.lessonId && String(values[r][c('メールアドレス')]).toLowerCase() === email && values[r][c('観点')] === o.kanten) {
+        if (Number(values[r][c('更新番号')]) > Number(o.seq)) return { ok: true, stale: true };
+        break;
+      }
+    }
+    upsert_('評価', ['授業ID', 'メールアドレス', '観点'], {
+      '授業ID': o.lessonId, 'メールアドレス': email, '観点': o.kanten,
+      '得点': o.score === null || o.score === undefined ? '' : o.score, '満点': o.max || '', '方式': o.method || '',
+      '二分法': o.binary || '', '更新日時': new Date(), '更新番号': o.seq, '選択': o.sel ? JSON.stringify(o.sel) : ''
+    });
+    return { ok: true };
+  });
+}
+
+/* =====================================================================
+ * 6. みんなのノート（他者参照・白紙共有）
+ *   画像化（Slides API）は教師の教室用画面だけが行い、結果を一時保存に置く。
+ *   生徒の画面はその一時保存を読むだけ（生徒の数だけ API を呼ばない）。
+ * ===================================================================== */
+
+const SLIDES_API = 'https://slides.googleapis.com/v1/presentations/';
+
+/** 公開の状態：'hidden' | 'timer' | 'open'（時間が来たら open） */
+function shareState_(l, now) {
+  if (l.share === '公開') return 'open';
+  if (l.share === '時間' && l.shareAt) return now >= l.shareAt ? 'open' : 'timer';
+  return 'hidden';
+}
+function shareInfo_(l) {
+  const st = shareState_(l, new Date());
+  return { state: st, until: l.shareAt ? l.shareAt.getTime() : null, names: l.shareNames, now: Date.now() };
+}
+
+/** 公開の切り替え（教師）。mode：'見せない' | '時間' | '公開' */
+function api_setShare(lessonId, mode, minutes, names) {
+  requireTeacher_();
+  if (['見せない', '時間', '公開'].indexOf(mode) < 0) throw new Error('公開の切り替えが正しくありません。');
+  const m = Math.max(1, Math.min(120, Number(minutes) || 5));
+  withLock_(function () {
+    upsert_('授業記録', ['授業ID'], { '授業ID': lessonId, '公開状態': mode, '公開時刻': mode === '時間' ? new Date(Date.now() + m * 60000) : (mode === '公開' ? new Date() : ''), '名前表示': !!names });
+  });
+  bumpBoard_(lessonId);
+  const l = lessons_().filter(function (x) { return x.id === lessonId; })[0];
+  return shareInfo_(l);
+}
+
+/** 授業のページ一覧：メールアドレス → { fileId, pageId } */
+function lessonPages_(lessonId) {
+  const out = {};
+  readTable_('ノートページ').forEach(function (r) { if (r['授業ID'] === lessonId) out[String(r['メールアドレス']).toLowerCase()] = { fileId: r['ファイルID'], pageId: r['ページID'] }; });
+  return out;
+}
+function galleryCache_(lessonId) {
+  const s = CacheService.getScriptCache().get('gal_' + lessonId);
+  return s ? JSON.parse(s) : {};
+}
+
+/**
+ * 教室用画面から20秒ごとに呼ぶ（教師）。
+ * 変わったノートだけ画像にして一時保存を更新する。force に入れた人は必ず取り直す。
+ * 返り値：{ items: { email: { url, at } }, share }
+ */
+function api_galleryRefresh(lessonId, force, only) {
+  requireTeacher_();
+  const lesson = lessons_().filter(function (l) { return l.id === lessonId; })[0];
+  if (!lesson) throw new Error('授業が見つかりません。');
+  const pages = lessonPages_(lessonId);
+  // only：発表したい人だけ先に画像にするとき
+  const emails = Object.keys(pages).filter(function (e) { return !only || only.indexOf(e) >= 0; });
+  const cache = galleryCache_(lessonId);
+  const revKey = 'galrev_' + lessonId;
+  const revs = JSON.parse(CacheService.getScriptCache().get(revKey) || '{}');
+  const H = { Authorization: 'Bearer ' + ScriptApp.getOAuthToken() };
+  // ① 変わったかどうか（版の番号）をまとめて確かめる
+  const meta = UrlFetchApp.fetchAll(emails.map(function (e) {
+    return { url: SLIDES_API + pages[e].fileId + '?fields=revisionId', headers: H, muteHttpExceptions: true };
+  }));
+  const targets = [];
+  meta.forEach(function (res, i) {
+    const e = emails[i];
+    if (res.getResponseCode() !== 200) return;
+    const rev = JSON.parse(res.getContentText()).revisionId;
+    if (rev !== revs[e] || !cache[e] || (force || []).indexOf(e) >= 0) targets.push(e);
+    revs[e] = rev;
+  });
+  // ② 変わったページだけ画像にする（URL は約30分有効。保存はしない）
+  //    提出のための分を空けておくため、この1分で使える残りのうち半分まで。まだ画像がない人を先に。
+  targets.sort(function (a, b) { return (cache[a] ? cache[a].at : 0) - (cache[b] ? cache[b].at : 0); });
+  const cnt = thumbCount_();
+  const room = Math.max(0, Math.floor((THUMB_PER_MIN - 10 - cnt.get()) / 2));
+  const skipped = targets.splice(Math.min(room, 15));
+  skipped.forEach(function (e) { delete revs[e]; }); // 次の回にまわす
+  targets.forEach(function () { cnt.add(); });
+  if (targets.length) {
+    const th = UrlFetchApp.fetchAll(targets.map(function (e) {
+      return { url: SLIDES_API + pages[e].fileId + '/pages/' + pages[e].pageId + '/thumbnail?thumbnailProperties.thumbnailSize=MEDIUM&thumbnailProperties.mimeType=PNG', headers: H, muteHttpExceptions: true };
+    }));
+    th.forEach(function (res, i) {
+      if (res.getResponseCode() === 200) cache[targets[i]] = { url: JSON.parse(res.getContentText()).contentUrl, at: Date.now() };
+      else delete revs[targets[i]];
+    });
+  }
+  // 画像の URL は30分で切れるので、25分を過ぎたものは次回取り直す
+  Object.keys(cache).forEach(function (e) { if (Date.now() - cache[e].at > 25 * 60000) delete revs[e]; });
+  CacheService.getScriptCache().putAll({ ['gal_' + lessonId]: JSON.stringify(cache), [revKey]: JSON.stringify(revs) }, 3600);
+  return { items: cache, share: shareInfo_(lesson), updated: targets.length, waiting: skipped.length };
+}
+
+/** 生徒：みんなのノート（公開中のときだけ。名前は設定に従う） */
+function api_getGallery(lessonId) {
+  const me = requireStudent_();
+  const lesson = lessons_().filter(function (l) { return l.id === lessonId; })[0];
+  if (!lesson || lesson.cls !== classLabel_(me.student)) throw new Error('この授業は見られません。');
+  const info = shareInfo_(lesson);
+  if (info.state !== 'open') return { share: info, items: [] };
+  const cache = galleryCache_(lessonId);
+  const items = classStudents_(lesson.cls).filter(function (s) { return cache[s.email]; }).map(function (s) {
+    return { me: s.email === me.email, label: s.email === me.email ? '自分' : (info.names ? s.no + ' ' + s.name : ''), url: cache[s.email].url };
+  });
+  return { share: info, items: items };
+}
+
+/* =====================================================================
+ * 発表：先生が選んだ生徒のページを、クラス全員の手元に大きく映す。
+ *   生徒は「発表したい」で手を挙げ、先生が教室用の画面で選ぶ。
+ *   状態は一時保存（6時間）。生徒の確かめはシートを読まない軽い処理にする。
+ * ===================================================================== */
+const PRES_TTL = 21600;
+function presGet_(lessonId) { const s = CacheService.getScriptCache().get('pres_' + lessonId); const p = s ? JSON.parse(s) : null; return p && Array.isArray(p.pg) ? p : null; } // 前の形のものは無視
+function presPut_(lessonId, p) { CacheService.getScriptCache().put('pres_' + lessonId, JSON.stringify(p), PRES_TTL); }
+function handsGet_(lessonId) { const s = CacheService.getScriptCache().get('hands_' + lessonId); return s ? JSON.parse(s) : {}; }
+/** 発表のページ画像：{ email, imgs: [{ rev, url, at } …] }（ページの順） */
+function presImg_(lessonId) { const s = CacheService.getScriptCache().get('presimg_' + lessonId); return s ? JSON.parse(s) : null; }
+/** 発表する生徒の、その授業のページ（提出と同じ数え方：その日のページから、次の授業のページの手前まで） */
+function presPages_(lessonId, email) {
+  try { const sp = submitPages_(email, lessonId); return sp.pages.map(function (id) { return { fileId: sp.fileId, pageId: id }; }); }
+  catch (e) { return []; }
+}
+/** ページごとの画像のURL（まだないページは空） */
+function presUrls_(lessonId, p) {
+  const img = presImg_(lessonId);
+  const ok = img && Array.isArray(img.imgs) && p && img.email === p.email;
+  return (p ? p.pg : []).map(function (x, i) { return ok && img.imgs[i] ? img.imgs[i].url : ''; });
+}
+/** 教室用画面に渡す発表の状態 */
+function presInfo_(lessonId) {
+  const p = presGet_(lessonId), urls = presUrls_(lessonId, p);
+  return { email: p ? p.email : '', label: p ? p.label : '', page: p ? p.page : 0, pages: p ? p.pg.length : 0, urls: urls,
+    hands: handsGet_(lessonId), img: p && urls[p.page] ? { url: urls[p.page] } : null };
+}
+function presSetPage_(lessonId, idx, mustBe) {
+  withLock_(function () {
+    const p = presGet_(lessonId); if (!p) throw new Error('今は発表していません。');
+    if (mustBe && p.email !== mustBe) throw new Error('発表している人だけがページを送れます。');
+    p.page = Math.max(0, Math.min(p.pg.length - 1, Number(idx) || 0));
+    presPut_(lessonId, p);
+  });
+}
+/** 先生：映すページを変える（0から数える） */
+function api_setPresPage(lessonId, idx) {
+  requireTeacher_();
+  presSetPage_(lessonId, idx);
+  return presInfo_(lessonId);
+}
+/** 生徒（発表している本人）：ページを送る */
+function api_presFlip(idx) {
+  const me = requireStudent_();
+  const pl = CacheService.getScriptCache().get('presc_' + classLabel_(me.student));
+  if (!pl) throw new Error('今は発表していません。');
+  presSetPage_(pl, idx, me.email);
+  return true;
+}
+
+/** 先生：発表する人を決める（email が空なら発表を終える） */
+function api_setPresenter(lessonId, email) {
+  requireTeacher_();
+  const lesson = lessons_().filter(function (l) { return l.id === lessonId; })[0];
+  if (!lesson) throw new Error('授業が見つかりません。');
+  const c = CacheService.getScriptCache();
+  email = String(email || '').toLowerCase();
+  withLock_(function () {
+    if (!email) { c.remove('pres_' + lessonId); if (c.get('presc_' + lesson.cls) === lessonId) c.remove('presc_' + lesson.cls); return; }
+    const s = classStudents_(lesson.cls).filter(function (x) { return x.email === email; })[0];
+    if (!s) throw new Error('この授業の生徒ではありません。');
+    const pg = presPages_(lessonId, email);
+    if (!pg.length) throw new Error('この生徒には今日のページがありません。');
+    presPut_(lessonId, { email: email, label: s.no + ' ' + s.name, cls: lesson.cls, at: Date.now(), page: 0, pg: pg });
+    c.put('presc_' + lesson.cls, lessonId, PRES_TTL); // 生徒がどの授業を開いていても見られるように、クラスで覚える
+    const h = handsGet_(lessonId); delete h[email]; c.put('hands_' + lessonId, JSON.stringify(h), PRES_TTL);
+  });
+  bumpBoard_(lessonId);
+  if (email) api_presRefresh(lessonId, 1); // まず今のページだけ作ってすぐ映す。残りは教室の画面が続けて作る
+  return presInfo_(lessonId);
+}
+
+/**
+ * 先生：発表のページを画像にする。教室用画面から数秒ごとに呼ぶ。
+ * 全ページを先に画像にしておくので、ページを送るとすぐに切り替わる。書き足されたページは、今のページから先に作り直す。
+ */
+function api_presRefresh(lessonId, max) {
+  requireTeacher_();
+  const p = presGet_(lessonId);
+  if (!p) return presInfo_(lessonId);
+  const c = CacheService.getScriptCache();
+  const pg = presPages_(lessonId, p.email);
+  if (pg.length && JSON.stringify(pg) !== JSON.stringify(p.pg)) {
+    withLock_(function () { const q = presGet_(lessonId); if (!q) return; q.pg = pg; q.page = Math.min(q.page, pg.length - 1); presPut_(lessonId, q); });
+    p.pg = pg; p.page = Math.min(p.page, pg.length - 1);
+  }
+  let img = presImg_(lessonId);
+  if (!img || !Array.isArray(img.imgs) || img.email !== p.email) img = { email: p.email, imgs: [] };
+  const H = { Authorization: 'Bearer ' + ScriptApp.getOAuthToken() };
+  // ファイルごとの版の番号（ページを書き足すと変わる）
+  const files = p.pg.map(function (x) { return x.fileId; }).filter(function (f, i, a) { return a.indexOf(f) === i; });
+  const revs = {};
+  UrlFetchApp.fetchAll(files.map(function (f) { return { url: SLIDES_API + f + '?fields=revisionId', headers: H, muteHttpExceptions: true }; }))
+    .forEach(function (r, i) { if (r.getResponseCode() === 200) revs[files[i]] = JSON.parse(r.getContentText()).revisionId; });
+  // 作り直すページ：画像がない・版が変わった・25分たった。今のページを先に
+  const order = p.pg.map(function (x, i) { return i; }).sort(function (a, b) { return (a === p.page ? -1 : 0) - (b === p.page ? -1 : 0) || a - b; });
+  const need = order.filter(function (i) { const m = img.imgs[i]; return !m || m.rev !== revs[p.pg[i].fileId] || Date.now() - m.at > 25 * 60000; });
+  const cnt = thumbCount_();
+  const room = Math.max(0, Math.min(need.length, Number(max) || 10, THUMB_PER_MIN - 10 - cnt.get()));
+  const todo = need.slice(0, room);
+  todo.forEach(function () { cnt.add(); });
+  if (todo.length) {
+    UrlFetchApp.fetchAll(todo.map(function (i) {
+      return { url: SLIDES_API + p.pg[i].fileId + '/pages/' + p.pg[i].pageId + '/thumbnail?thumbnailProperties.thumbnailSize=LARGE&thumbnailProperties.mimeType=PNG', headers: H, muteHttpExceptions: true };
+    })).forEach(function (r, k) {
+      const i = todo[k];
+      if (r.getResponseCode() === 200) img.imgs[i] = { rev: revs[p.pg[i].fileId], url: JSON.parse(r.getContentText()).contentUrl, at: Date.now() };
+    });
+    img.imgs.length = p.pg.length;
+    c.put('presimg_' + lessonId, JSON.stringify(img), 1800);
+  }
+  return presInfo_(lessonId);
+}
+
+/** 生徒：発表を見る・自分が手を挙げているか。シートは読まない */
+function api_presPoll(lessonId) {
+  const me = requireStudent_();
+  const hands = handsGet_(lessonId);
+  const mine = classLabel_(me.student);
+  const np = JSON.parse(CacheService.getScriptCache().get('newpg_' + lessonId) || '{}')[me.email] || null; // 届いたページ
+  const pl = CacheService.getScriptCache().get('presc_' + mine) || lessonId; // 発表中の授業（クラスで1つ）
+  const p = presGet_(pl);
+  if (!p || p.cls !== mine) return { on: false, hand: !!hands[me.email], newpg: np };
+  const urls = presUrls_(pl, p);
+  return { newpg: np, on: true, me: p.email === me.email, label: p.label, page: p.page, pages: p.pg.length, urls: urls, url: urls[p.page] || '', hand: !!hands[me.email] };
+}
+
+/** 生徒：「発表したい」を押す・取り消す */
+function api_raiseHand(lessonId, on) {
+  const me = requireStudent_();
+  const lesson = lessons_().filter(function (l) { return l.id === lessonId; })[0];
+  if (!lesson || lesson.cls !== classLabel_(me.student)) throw new Error('この授業ではできません。');
+  withLock_(function () {
+    const h = handsGet_(lessonId);
+    if (on) h[me.email] = Date.now(); else delete h[me.email];
+    CacheService.getScriptCache().put('hands_' + lessonId, JSON.stringify(h), PRES_TTL);
+  });
+  bumpBoard_(lessonId);
+  return !!on;
+}
+
+/** 先生：振り返りのリンク（フォームと、読むページ） */
+function api_setReflectLinks(form, view, inkApp) {
+  requireTeacher_();
+  [form, view, inkApp].forEach(function (u) { if (u && !/^https:\/\//.test(String(u))) throw new Error('URL は https:// で始まるものを入れてください。'); });
+  setSetting_('振り返りのURL', String(form || '').trim());
+  setSetting_('振り返りを見るURL', String(view || '').trim());
+  if (inkApp !== undefined) setSetting_('マナビバ手書きのURL', String(inkApp || '').trim());
+  return true;
+}
+function api_reflectLinks() {
+  requireTeacher_();
+  return { form: String(getSetting_('振り返りのURL') || ''), view: String(getSetting_('振り返りを見るURL') || ''), ink: String(getSetting_('マナビバ手書きのURL') || '') };
+}
+
+/* =====================================================================
+ * 手書き：生徒がノートのページの上に手で書く。線はアプリ（ドライブのJSON）に残し、
+ * 同じものを透明な画像にしてスライドのページのいちばん上に貼る（題名 manabiba-ink で入れ替える）。
+ * 開くときは、貼った画像を一度外してからページの画像を作る（線が二重に見えないように）。
+ * ===================================================================== */
+const INK_TITLE = 'manabiba-ink';
+/** 本人の、その授業のページか確かめる。返す：{ fileId, pageId, pages: [ページID…] } */
+function inkPage_(me, lessonId, pageId) {
+  // 班のノート（lessonId 'G'）：班のスライドの全ページに書ける。書いたものは人ごとに分けて持つ（owner）
+  if (lessonId === 'G') {
+    const g = requireGroup_(me), fileId = ensureGroupSlide_(g, me);
+    const ids = (Slides.Presentations.get(fileId, { fields: 'slides.objectId' }).slides || []).map(function (x) { return x.objectId; });
+    if (pageId && ids.indexOf(pageId) < 0) throw new Error('このページには書けません（消されたかもしれません）。');
+    return { fileId: fileId, pageId: pageId || ids[0], pages: ids, owner: me.email };
+  }
+  const sp = submitPages_(me.email, lessonId);
+  if (pageId && sp.pages.indexOf(pageId) < 0) throw new Error('このページには書けません。');
+  return { fileId: sp.fileId, pageId: pageId || sp.pages[0], pages: sp.pages };
+}
+/** 手書きの記録の「ページID」：班のノートは人ごとに分ける（ページID|メールアドレス） */
+function inkKey_(P, pageId) { return P.owner ? pageId + '|' + P.owner : pageId; }
+function inkMine_(el, owner) { try { return el.getTitle() === INK_TITLE && (!owner || String(el.getDescription() || '').indexOf(' by:' + owner) >= 0); } catch (e) { return false; } }
+function inkRow_(fileId, pageId) { return readTable_('手書き').filter(function (r) { return r['ファイルID'] === fileId && r['ページID'] === pageId; })[0] || null; }
+function removeInkImages_(slide, owner) {
+  let n = 0;
+  slide.getPageElements().forEach(function (el) { if (inkMine_(el, owner)) { try { el.remove(); n++; } catch (e) {} } });
+  return n;
+}
+/** 生徒：手書きの画面を開く。idx 番目のページ（0から）。返す：{ idx, count, pageId, img, aspect, data } */
+function api_inkOpen(lessonId, idx, wantPage) {
+  const me = requireStudent_();
+  const P = inkPage_(me, lessonId, '');
+  if (wantPage) { idx = P.pages.indexOf(wantPage); if (idx < 0) throw new Error('このページには書けません（その授業のページではないか、消されたかもしれません）。'); }
+  idx = Math.max(0, Math.min(P.pages.length - 1, Number(idx) || 0));
+  const pageId = P.pages[idx];
+  const pres = SlidesApp.openById(P.fileId), slide = pres.getSlideById(pageId);
+  if (!slide) throw new Error('ページが見つかりません。');
+  const aspect = pres.getPageHeight() / pres.getPageWidth();
+  const shared = !!P.owner; // 班のノート：班の全員で1枚（共有の記録）
+  const row = shared ? null : inkRow_(P.fileId, inkKey_(P, pageId));
+  // スライドで直したところを取り込むため、外す前に今の様子を読む（前に貼ってあったときだけ。班のノートでは取り込まない）
+  const wasPasted = !!row && String(row['貼った']).toUpperCase() === 'TRUE';
+  let data = null;
+  if (shared) data = gpLoad_(P.fileId, pageId);
+  else if (row && row['データファイルID']) try { data = JSON.parse(DriveApp.getFileById(row['データファイルID']).getBlob().getDataAsString()); } catch (e) { data = null; }
+  const saved = {}; ((data && data.s) || []).forEach(function (st) { if (st && st.oid) saved[st.oid] = st; });
+  const els = wasPasted ? inkElements_(slide, pres.getPageWidth() / 1000, P.owner, saved) : null;
+  const removed = removeInkImages_(slide, shared ? null : P.owner); // 班のノートは全員の分を外す（書いている間は、画面の中だけに出す）
+  const kk = pres.getPageWidth() / 1000, simgs = []; // スライドに直接貼られた画像（押すと、マナビバで動かせるように取り込める）
+  slide.getPageElements().forEach(function (el) { try { if (el.getPageElementType() === SlidesApp.PageElementType.IMAGE && el.getTitle() !== INK_TITLE) simgs.push({ id: el.getObjectId(), x: el.getLeft() / kk, y: el.getTop() / kk, w: el.getWidth() / kk, h: el.getHeight() / kk }); } catch (e) {} });
+  pres.saveAndClose();
+  if (removed && row) withLock_(function () { updateOnly_('手書き', ['ファイルID', 'ページID'], { 'ファイルID': P.fileId, 'ページID': inkKey_(P, pageId), '貼った': false }); });
+  return { idx: idx, count: P.pages.length, pageId: pageId, img: thumb_(P.fileId, pageId, 'LARGE'), aspect: aspect, data: data, els: els, simgs: simgs, shared: shared, names: shared ? gpNames_(requireGroup_(me)) : null, me: me.email };
+}
+/** 生徒：スライドに直接貼られた画像を、マナビバで動かせる写真にする（画像をドライブに写して、スライドからは外す）。返す：{ ref, x, y, w, h, img（新しいページの画像） } */
+function api_inkAdopt(lessonId, pageId, objectId) {
+  const me = requireStudent_();
+  if (lessonId === 'G' && !groupActive_(classLabel_(me.student)).open) throw new Error('今は班の活動の時間ではありません。');
+  const P = inkPage_(me, lessonId, pageId);
+  const pres = SlidesApp.openById(P.fileId), slide = pres.getSlideById(pageId); if (!slide) throw new Error('ページが見つかりません。');
+  const el = slide.getPageElementById(String(objectId || ''));
+  if (!el || el.getPageElementType() !== SlidesApp.PageElementType.IMAGE || el.getTitle() === INK_TITLE) throw new Error('この画像は取り込めません（ほかの人が動かしたかもしれません）。');
+  const k = pres.getPageWidth() / 1000, out = { x: el.getLeft() / k, y: el.getTop() / k, w: el.getWidth() / k, h: el.getHeight() / k };
+  const blob = el.asImage().getBlob();
+  const f = folderPath_(['手書き', '写真']).createFile(blob.setName('slideimg_' + Utilities.formatDate(new Date(), 'Asia/Tokyo', 'yyyyMMdd_HHmmss')));
+  f.setDescription('mnb-photo:' + me.email);
+  el.remove(); pres.saveAndClose();
+  out.ref = 'F:' + f.getId();
+  try { out.img = thumb_(P.fileId, pageId, 'LARGE'); } catch (e) {}
+  return out;
+}
+/** 生徒：ホームに大きく出す今日のノートのページ。スライドはさわらない（手書きの画像も外さない）。画像は同じ版のあいだ使い回す。
+ *  返す：{ idx, count, pageId, aspect, img } */
+function api_noteView(lessonId, idx) {
+  const me = requireStudent_();
+  const P = inkPage_(me, lessonId, '');
+  idx = Math.max(0, Math.min(P.pages.length - 1, Number(idx) || 0));
+  const pageId = P.pages[idx];
+  const f = Slides.Presentations.get(P.fileId, { fields: 'revisionId,pageSize' });
+  const aspect = f.pageSize.height.magnitude / f.pageSize.width.magnitude;
+  const key = 'nv_' + pageId + '_' + f.revisionId, c = CacheService.getScriptCache();
+  let u = c.get(key);
+  if (!u) { u = thumb_(P.fileId, pageId, 'LARGE'); c.put(key, u, 1500); }
+  return { idx: idx, count: P.pages.length, pageId: pageId, aspect: aspect, img: u };
+}
+/** ノートの中に置く写真の参照（S:共有ID ＝ 班で共有したもの、F:ファイルID ＝ 自分で入れたもの）から画像を出す。本人が使えるものだけ */
+function inkImgBlob_(me, ref) {
+  ref = String(ref || '');
+  if (ref.indexOf('S:') === 0) { const g = requireGroup_(me); return DriveApp.getFileById(sharedRow_(g, ref.slice(2))['ファイルID']).getBlob(); }
+  if (ref.indexOf('F:') === 0) {
+    const ids = ref.slice(2).split('|'), f = DriveApp.getFileById(ids[1] || ids[0]); // 動画は「動画ID|1コマの画像ID」：見せるのは1コマ
+    const owner = String(f.getDescription() || '').replace(/^mnb-photo:/, '');
+    if (owner !== me.email) { const g = myGroup_(me); if (!g || g.emails.indexOf(owner) < 0 || String(f.getDescription()).indexOf('mnb-photo:') !== 0) throw new Error('この写真は使えません。'); } // 班のノートでは、同じ班の人が置いた写真も見える
+    return f.getBlob();
+  }
+  if (ref.indexOf('M:') === 0) return matBlob_(me, ref.slice(2)); // 資料置き場の画像・スライドのページ
+  throw new Error('写真が見つかりません。');
+}
+/** 生徒：ノートの中に置いた写真を大きく見る（data URL） */
+function api_inkImg(ref) {
+  const me = requireStudent_();
+  const b = inkImgBlob_(me, ref);
+  return 'data:' + b.getContentType() + ';base64,' + Utilities.base64Encode(b.getBytes());
+}
+/** 生徒：書く画面の「📷」で入れた写真をドライブに置く。返す：参照（F:ファイルID） */
+function api_inkPhoto(dataUrl) {
+  const me = requireStudent_();
+  const blob = dataUrlBlob_(dataUrl, 'photo.jpg');
+  const f = folderPath_(['手書き', '写真']).createFile(blob.setName('photo_' + Utilities.formatDate(new Date(), 'Asia/Tokyo', 'yyyyMMdd_HHmmss') + '.jpg'));
+  f.setDescription('mnb-photo:' + me.email);
+  return 'F:' + f.getId();
+}
+/** 生徒：書く画面の「🎬 動画」：自分のノートに置く動画を送り始める（切り出し・圧縮は端末で済ませてある） */
+function api_inkVideoStart(name, mime, size) {
+  const me = requireStudent_();
+  size = Number(size) || 0;
+  if (!/^video\//.test(String(mime || ''))) throw new Error('動画のファイルを選んでください。');
+  if (size <= 0) throw new Error('動画を読み取れませんでした。');
+  if (size > MAX_VIDEO_MB * 1024 * 1024) throw new Error('動画が大きすぎます（' + Math.round(size / 1048576) + 'MB）。' + MAX_VIDEO_MB + 'MB までにしてください。');
+  const ext = (String(name || '').match(/\.([A-Za-z0-9]{1,5})$/) || [, 'mp4'])[1];
+  return uploadStart_(me, 'video_' + Utilities.formatDate(new Date(), 'Asia/Tokyo', 'yyyyMMdd_HHmmss') + '.' + ext, folderPath_(['手書き', '動画']).getId(), mime, size, { ink: true });
+}
+/** 生徒：動画の続き。送り終わったら、本人だけが使える印を付け、1コマの画像も置く。返す：{ done, ref:'F:動画ID|画像ID' } */
+function api_inkVideoChunk(token, offset, b64, thumb) {
+  const me = requireStudent_();
+  const u = uploadChunk_(me, token, offset, b64);
+  if (u.result) return u.result;
+  if (u.next) return { done: false, next: u.next };
+  const tag = 'mnb-photo:' + me.email;
+  DriveApp.getFileById(u.fileId).setDescription(tag);
+  if (canShare_(me.email)) try { Drive.Permissions.create({ role: 'reader', type: 'user', emailAddress: me.email }, u.fileId, { sendNotificationEmail: false }); } catch (e) {}
+  let tid = '';
+  if (thumb) try { const t = folderPath_(['手書き', '動画']).createFile(dataUrlBlob_(thumb, 'frame.jpg').setName('frame_' + u.fileId + '.jpg')); t.setDescription(tag); tid = t.getId(); } catch (e) {}
+  const r = { done: true, ref: 'F:' + u.fileId + (tid ? '|' + tid : '') };
+  uploadDone_(token, u.v, r);
+  return r;
+}
+/** 生徒：手書きの線だけを読む（スライドはさわらない）。ホームでノートを出したときに先に読んでおき、書き始めたらすぐ前の線を出す */
+function api_inkData(lessonId, pageId) {
+  const me = requireStudent_();
+  const P = inkPage_(me, lessonId, pageId);
+  const row = inkRow_(P.fileId, inkKey_(P, P.pageId));
+  if (!row || !row['データファイルID']) return null;
+  try { return JSON.parse(DriveApp.getFileById(row['データファイルID']).getBlob().getDataAsString()); } catch (e) { return null; }
+}
+/** 生徒：今日のページの一覧（手で書くページを選ぶ）。名前はスライドのメモ「テンプレート：○○」から */
+function api_inkPages(lessonId) {
+  const me = requireStudent_();
+  const P = inkPage_(me, lessonId, '');
+  const pres = SlidesApp.openById(P.fileId), has = {};
+  readTable_('手書き').forEach(function (r) { if (r['ファイルID'] === P.fileId) has[r['ページID']] = 1; });
+  return P.pages.map(function (id, i) {
+    let name = '';
+    try {
+      const t = pres.getSlideById(id).getNotesPage().getSpeakerNotesShape().getText().asString().trim();
+      NOTE_PREFIXES.forEach(function (pf) { if (!name && t.indexOf(pf) === 0) name = t.slice(pf.length).split('\n')[0].replace('（授業用）', ''); });
+    } catch (e) {}
+    return { idx: i, pageId: id, name: name || 'ページ', hasInk: !!has[id] };
+  });
+}
+/** 生徒：ページを選ぶ画面の小さな画像（同じ版のあいだは使い回す） */
+function api_inkThumb(lessonId, pageId) {
+  const me = requireStudent_();
+  const P = inkPage_(me, lessonId, pageId);
+  const key = 'it_' + P.pageId + '_' + revisionOf_(P.fileId), c = CacheService.getScriptCache();
+  let u = c.get(key);
+  if (!u) { u = thumb_(P.fileId, P.pageId, 'MEDIUM'); c.put(key, u, 1500); }
+  return u;
+}
+/** 生徒：線を保存する（スライドにはまだ貼らない） */
+function api_inkSave(lessonId, pageId, data, afterPaste) { // afterPaste：貼った直後に「どれを貼ったか」を残すだけの保存（スライドの手書きはそのまま）
+  const me = requireStudent_();
+  if (lessonId === 'G' && !afterPaste && !groupActive_(classLabel_(me.student)).open) throw new Error('今は班の活動の時間ではありません。先生が班の活動を始めると書けます（見ることはできます）。');
+  const P = inkPage_(me, lessonId, pageId);
+  const json = JSON.stringify(data || { s: [] });
+  if (json.length > 4000000) throw new Error('書いた量が多すぎます。');
+  withLock_(function () {
+    const row = inkRow_(P.fileId, inkKey_(P, pageId));
+    if (row && row['データファイルID'] && data && data.base !== undefined) { // 古い画面からの保存で、新しい記録を消さない
+      let cur = null; try { cur = JSON.parse(DriveApp.getFileById(row['データファイルID']).getBlob().getDataAsString()); } catch (e) {}
+      if (cur && Number(cur.at) > Number(data.base) + 1) throw new Error('このページは、ほかの画面で書きかえられました。読み直してください。');
+    }
+    const pasted = !!row && String(row['貼った']).toUpperCase() === 'TRUE';
+    if (P.owner && pasted && !afterPaste) try { // 班のノート：貼ったあとに書き直し始めたら、スライドの古い分を外す（ほかの人の画面に古いものが重ならないように）
+      const pres = SlidesApp.openById(P.fileId), sl = pres.getSlideById(pageId); if (sl && removeInkImages_(sl, P.owner)) pres.saveAndClose();
+    } catch (e) {}
+    let fid = row ? row['データファイルID'] : '';
+    if (fid) { try { DriveApp.getFileById(fid).setContent(json); } catch (e) { fid = ''; } }
+    if (!fid) fid = folderPath_(['手書き']).createFile('ink_' + pageId + '.json', json, 'application/json').getId();
+    const r2 = { 'ファイルID': P.fileId, 'ページID': inkKey_(P, pageId), 'メールアドレス': me.email, 'データファイルID': fid, '貼った': !!(afterPaste && pasted), '更新日時': new Date() };
+    if (!updateOnly_('手書き', ['ファイルID', 'ページID'], r2)) appendRows_('手書き', [r2]);
+  });
+  return Number(data && data.at) || Date.now();
+}
+/** 重なりの順（z：ノートの中の並び。大きいほど上）にそろえる。貼った順（写真→表→文字→手書き→動画）とちがうときだけ動かす。返す：そろえたか */
+function inkZOrder_(slide, parts, oids, withVid) {
+  const L = parts.map(function (pt, pi) { return pt && pt.z !== undefined && oids[pi] && (withVid || !pt.vid) ? { pi: pi, z: Number(pt.z), t: pt.img ? 0 : pt.tbl ? 1 : pt.shp ? 1.5 : pt.txt ? 2 : pt.vid ? 4 : 3 } : null; }).filter(Boolean);
+  if (L.length < 2) return false;
+  const byIns = L.slice().sort(function (a, b) { return a.t - b.t || a.pi - b.pi; }), byZ = L.slice().sort(function (a, b) { return a.z - b.z || a.pi - b.pi; });
+  if (byIns.every(function (x, i) { return x === byZ[i]; })) return true;
+  byZ.forEach(function (x) { try { slide.getPageElementById(oids[x.pi]).bringToFront(); } catch (e) {} });
+  return true;
+}
+/** 文字の飾り（選んだ文字だけの大きさ・色）をスライドの文字に付ける。rs：[{ n, fs, c }]、k：ページの単位→ポイント */
+function applyRuns_(text, rs, k) {
+  if (!Array.isArray(rs) || !rs.length) return;
+  const len = text.asString().replace(/\n$/, '').length; let i = 0;
+  rs.slice(0, 200).forEach(function (r) {
+    const n = Math.max(0, Number(r && r.n) || 0), e = Math.min(len, i + n);
+    if (e > i) try {
+      const ts = text.getRange(i, e).getTextStyle();
+      if (Number(r.fs) > 0) ts.setFontSize(Math.max(6, Math.round(Number(r.fs) * k * 10) / 10));
+      if (/^#[0-9a-f]{6}$/i.test(String(r.c || ''))) ts.setForegroundColor(r.c);
+    } catch (x) {}
+    i += n;
+  });
+}
+/** 生徒：手書きを透明な画像にしてスライドに貼る（前の手書きの画像と入れ替え）。png は data URL。空なら外すだけ */
+function api_inkPaste(lessonId, pageId, png) {
+  const me = requireStudent_();
+  const P = inkPage_(me, lessonId, pageId);
+  const pres = SlidesApp.openById(P.fileId), slide = pres.getSlideById(pageId);
+  if (!slide) throw new Error('ページが見つかりません。');
+  const cc = CacheService.getScriptCache(), pkey = 'gpPaste_' + pageId;
+  if (P.owner) { if (cc.get(pkey)) return { oids: [], skipped: true }; cc.put(pkey, me.email, 25); } // 班のノート：ほかの人が貼っている途中なら貼らない（二重にならないように）
+  removeInkImages_(slide, P.owner ? null : P.owner);
+  const by = ''; // 班のノートも全員で1枚なので、だれのものかは付けない（共有の記録にある）
+  // 書いたところだけの画像（いくつか）を、その場所に貼る。前の形（ページ全体の画像1つ）も受け付ける
+  const parts = Array.isArray(png) ? png : (png ? [{ png: png, x: 0, y: 0, w: 1000, h: 1000 * pres.getPageHeight() / pres.getPageWidth() }] : []);
+  const k = pres.getPageWidth() / 1000;
+  const oids = parts.map(function () { return ''; }); // 貼った物の番号（次に開くとき、スライドで直したところを取り込むため）
+  // ノートの中に置いた写真（手書きと同じように動かせるもの）を先に、その上に手書きを貼る
+  parts.forEach(function (pt, pi) {
+    if (!pt || !pt.img) return;
+    let blob; try { blob = inkImgBlob_(me, pt.img); } catch (e) { return; }
+    const img = slide.insertImage(blob, Number(pt.x) * k, Number(pt.y) * k, Math.max(1, Number(pt.w) * k), Math.max(1, Number(pt.h) * k));
+    img.setTitle(INK_TITLE).setDescription('マナビバのノートの写真（押すと書く画面が開きます）' + by);
+    try { img.setLinkUrl(inkUrl_(lessonId, pageId)); } catch (e) {}
+    oids[pi] = img.getObjectId();
+  });
+  // ノートの中で作った表：スライドの表にする
+  parts.forEach(function (pt, pi) {
+    if (!pt || !pt.tbl) return;
+    const T = pt.tbl, R = Math.max(1, Math.min(20, T.length)), C = Math.max(1, Math.min(10, (T[0] || []).length));
+    const tb = slide.insertTable(R, C, Number(pt.x) * k, Number(pt.y) * k, Math.max(20, Number(pt.w) * k), Math.max(10, Number(pt.h) * k));
+    tb.setTitle(INK_TITLE).setDescription('マナビバのノートの表' + by);
+    const fs = Math.max(6, Math.round(Number(pt.fs || 24) * k * 10) / 10);
+    for (let r = 0; r < R; r++) for (let c = 0; c < C; c++) {
+      const v = String((T[r] || [])[c] || '').slice(0, 500); if (!v) continue; // 空の升目は文字の形を決められない（決めるとエラーになる）
+      const t = tb.getCell(r, c).getText(); t.setText(v);
+      const ts = t.getTextStyle().setFontSize(fs).setFontFamily('BIZ UDPGothic'); if (/^#[0-9a-f]{6}$/i.test(String(pt.c || ''))) ts.setForegroundColor(pt.c);
+      if (pt.cs && pt.cs[r] && pt.cs[r][c]) applyRuns_(t, pt.cs[r][c], k); // 升目の中の飾り
+    }
+    oids[pi] = tb.getObjectId();
+  });
+  // ノートの中の図形（四角・丸・箱型の矢印）：スライドの図形にする（あとで動かしたり直したりできる）
+  parts.forEach(function (pt, pi) {
+    if (!pt || !pt.shp) return;
+    const T = SlidesApp.ShapeType, type = pt.shp === 'ellipse' ? T.ELLIPSE : pt.shp === 'tri' ? T.TRIANGLE : pt.shp === 'barrow' ? ({ l: T.LEFT_ARROW, u: T.UP_ARROW, d: T.DOWN_ARROW })[pt.dir] || T.RIGHT_ARROW : T.RECTANGLE;
+    const sh = slide.insertShape(type, Number(pt.x) * k, Number(pt.y) * k, Math.max(4, Number(pt.w) * k), Math.max(4, Number(pt.h) * k));
+    sh.setTitle(INK_TITLE).setDescription('マナビバのノートの図形' + by);
+    const col = /^#[0-9a-f]{6}$/i.test(String(pt.c || '')) ? pt.c : '#1b2a32';
+    try { sh.getBorder().setWeight(Math.max(0.5, Math.round(Number(pt.lw || 3) * k * 10) / 10)); sh.getBorder().getLineFill().setSolidFill(col); } catch (e) {}
+    try { if (Number(pt.fill) === 2) sh.getFill().setSolidFill(col); else if (Number(pt.fill) === 1) sh.getFill().setSolidFill(col, 0.22); else sh.getFill().setTransparent(); } catch (e) {}
+    if (pt.stx) try { // 図形の中の文字
+      const tx = sh.getText(); tx.setText(String(pt.stx).slice(0, 1000));
+      const ts = tx.getTextStyle().setFontSize(Math.max(6, Math.round(Number(pt.fs || 28) * k * 10) / 10)).setFontFamily('BIZ UDPGothic');
+      if (/^#[0-9a-f]{6}$/i.test(String(pt.tc || ''))) ts.setForegroundColor(pt.tc);
+      if (pt.rs) applyRuns_(tx, pt.rs, k);
+    } catch (e) {}
+    oids[pi] = sh.getObjectId();
+  });
+  // ノートの中で書いた文字：スライドのテキストボックスにする（写真の上、手書きの下）
+  parts.forEach(function (pt, pi) {
+    if (!pt || !pt.txt) return;
+    const tb = slide.insertTextBox(String(pt.txt).slice(0, 3000), Number(pt.x) * k, Number(pt.y) * k, Math.max(10, Number(pt.w) * k), Math.max(10, Number(pt.h) * k));
+    tb.setTitle(INK_TITLE).setDescription('マナビバのノートの文字' + by);
+    const st = tb.getText().getTextStyle();
+    st.setFontSize(Math.max(6, Math.round(Number(pt.fs || 28) * k * 10) / 10)).setFontFamily('BIZ UDPGothic');
+    if (/^#[0-9a-f]{6}$/i.test(String(pt.c || ''))) st.setForegroundColor(pt.c);
+    if (pt.rs) applyRuns_(tb.getText(), pt.rs, k); // 選んだ文字だけの大きさ・色
+    if (pt.bl) try { tb.getText().getListStyle().applyListPreset(SlidesApp.ListPreset.DISC_CIRCLE_SQUARE); } catch (e) {} // 箇条書き
+    oids[pi] = tb.getObjectId();
+  });
+  parts.forEach(function (pt, pi) {
+    if (!pt || pt.img || pt.vid || pt.txt || pt.tbl || pi > 60) return;
+    const m = String(pt.png || '').match(/^data:image\/png;base64,(.+)$/); if (!m) return;
+    const img = slide.insertImage(Utilities.newBlob(Utilities.base64Decode(m[1]), 'image/png', 'ink.png'), Number(pt.x) * k, Number(pt.y) * k, Math.max(1, Number(pt.w) * k), Math.max(1, Number(pt.h) * k));
+    img.setTitle(INK_TITLE).setDescription('マナビバの手書き（押すと手書きの画面が開きます）' + by);
+    try { img.setLinkUrl(inkUrl_(lessonId, pageId)); } catch (e) {}
+    img.bringToFront();
+    oids[pi] = img.getObjectId();
+  });
+  inkZOrder_(slide, parts, oids, false); // 重なりの順を、ノートの中と同じに
+  pres.saveAndClose();
+  // 表の列の幅・行の高さ（マナビバで変えたとおりにする）
+  const treq = [];
+  parts.forEach(function (pt, pi) {
+    if (!pt || !pt.tbl || !oids[pi]) return;
+    const nc = Math.min(10, (pt.tbl[0] || []).length), nr = Math.min(20, pt.tbl.length);
+    if (Array.isArray(pt.cw) && pt.cw.length === nc) pt.cw.forEach(function (f, c) { treq.push({ updateTableColumnProperties: { objectId: oids[pi], columnIndices: [c], tableColumnProperties: { columnWidth: { magnitude: Math.max(32, Number(f) * Number(pt.w) * k), unit: 'PT' } }, fields: 'columnWidth' } }); });
+    if (Array.isArray(pt.rh) && pt.rh.length === nr) pt.rh.forEach(function (h, r) { treq.push({ updateTableRowProperties: { objectId: oids[pi], rowIndices: [r], tableRowProperties: { minRowHeight: { magnitude: Math.max(6, Number(h) * k), unit: 'PT' } }, fields: 'minRowHeight' } }); });
+  });
+  if (treq.length) try { Slides.Presentations.batchUpdate({ requests: treq }, P.fileId); } catch (e) {}
+  // ノートの中に置いた動画：スライドの動画として貼り、手書きをその上に戻す
+  const vids = parts.map(function (pt, pi) { return pt && pt.vid ? Object.assign({ pi: pi }, pt) : null; }).filter(Boolean).slice(0, 4);
+  if (vids.length) {
+    const g = myGroup_(me) || {}, pt2 = function (x) { return { magnitude: x, unit: 'PT' }; }, reqs = [];
+    vids.forEach(function (v, i) {
+      let r;
+      if (/^F:/.test(String(v.vid))) { // 自分で入れた動画
+        const vid0 = String(v.vid).slice(2).split('|')[0];
+        try { if (String(DriveApp.getFileById(vid0).getDescription() || '') !== 'mnb-photo:' + me.email) return; } catch (e) { return; }
+        r = { '種類': '動画', 'ファイルID': vid0 };
+      } else if (/^M:/.test(String(v.vid))) { try { r = matRowFor_(me, String(v.vid).slice(2).split('|')[0]); } catch (e) { return; } } // 資料置き場の動画
+      else { try { r = sharedRow_(g, String(v.vid).replace(/^S:/, '')); } catch (e) { return; } }
+      if (r['種類'] !== '動画') return;
+      if (canShare_(me.email)) try { Drive.Permissions.create({ role: 'reader', type: 'user', emailAddress: me.email }, r['ファイルID'], { sendNotificationEmail: false }); } catch (e) {}
+      const oid = 'mnbv' + Utilities.getUuid().replace(/-/g, '').slice(0, 20);
+      reqs.push({ createVideo: { objectId: oid, source: 'DRIVE', id: r['ファイルID'], elementProperties: { pageObjectId: pageId, size: { width: pt2(Math.max(1, Number(v.w) * k)), height: pt2(Math.max(1, Number(v.h) * k)) }, transform: { scaleX: 1, scaleY: 1, translateX: Number(v.x) * k, translateY: Number(v.y) * k, unit: 'PT' } } } });
+      reqs.push({ updatePageElementAltText: { objectId: oid, title: INK_TITLE, description: 'マナビバのノートの動画' + by } });
+      oids[v.pi] = oid;
+    });
+    if (reqs.length) {
+      try { Slides.Presentations.batchUpdate({ requests: reqs }, P.fileId); } catch (e) {}
+      const p3 = SlidesApp.openById(P.fileId), s3 = p3.getSlideById(pageId);
+      if (!inkZOrder_(s3, parts, oids, true)) s3.getPageElements().forEach(function (el) { try { if (el.getTitle() === INK_TITLE && /手書き/.test(el.getDescription())) el.bringToFront(); } catch (e) {} });
+      p3.saveAndClose();
+    }
+  }
+  if (P.owner) try { gpLock_(function () { let pend = []; try { pend = JSON.parse(cc.get('gpl_' + pageId) || '[]'); } catch (e) {} gpFlushLog_(P.fileId, pageId, pend); cc.remove('gpl_' + pageId);
+    const hot = cacheGetBig_(cc, 'gpd_' + pageId); if (hot && hot.s) { hot.saved = Date.now(); gpWriteFile_(P.fileId, pageId + '|*', gpFid_(P.fileId, pageId + '|*'), hot, false); cachePutBig_(cc, 'gpd_' + pageId, hot, 21600); } }); } catch (e) {} // 操作の記録と共有の記録をファイルに書いておく
+  if (P.owner) { cc.remove(pkey); withLock_(function () { updateOnly_('手書き', ['ファイルID', 'ページID'], { 'ファイルID': P.fileId, 'ページID': pageId + '|*', '貼った': true, '更新日時': new Date() }); }); return { oids: oids }; }
+  withLock_(function () { updateOnly_('手書き', ['ファイルID', 'ページID'], { 'ファイルID': P.fileId, 'ページID': inkKey_(P, pageId), '貼った': true, '更新日時': new Date() }); });
+  return { oids: oids };
+}
+/** スライドに貼ってあるマナビバの物（題名が INK_TITLE）の今の様子：{ 番号: { x, y, w, h, t（文字）, fs, c, tbl（表の文字） } }（ページの単位） */
+/** スライドの文字を「同じ大きさ・色が続くまとまり」ごとに読む。返す：[{ n, fs, c }]（ページの単位） */
+function runsOf_(tx, k, len) {
+  const out = []; let left = len;
+  tx.getRuns().forEach(function (r) {
+    if (left <= 0) return;
+    const n = Math.min(left, r.getEndIndex() - r.getStartIndex()); if (n <= 0) return; left -= n;
+    const o = { n: n }, ts = r.getTextStyle();
+    try { const f = ts.getFontSize(); if (f) o.fs = Math.round(f / k * 10) / 10; } catch (e) {}
+    try { o.c = ts.getForegroundColor().asRgbColor().asHexString(); } catch (e) {}
+    out.push(o);
+  });
+  return out;
+}
+/** saved：前に保存した物（番号→{ tx | cells, cs }）。文字が変わっていたり、飾りが混ざっていたりするときだけ、まとまりごとに読む（ふだんは速く） */
+function inkElements_(slide, k, owner, saved) {
+  const out = {}; saved = saved || {};
+  slide.getPageElements().forEach(function (el) {
+    try {
+      if (!inkMine_(el, owner)) return;
+      const o = { x: el.getLeft() / k, y: el.getTop() / k, w: el.getWidth() / k, h: el.getHeight() / k }, ty = el.getPageElementType();
+      if (ty === SlidesApp.PageElementType.SHAPE && /図形/.test(String(el.getDescription() || ''))) {
+        o.shp = 1; // 図形：位置と大きさと、中の文字
+        try { const tx = el.asShape().getText(); o.t = tx.asString().replace(/\n$/, ''); if (o.t) { let f = null, c = null; try { f = tx.getTextStyle().getFontSize(); } catch (e) {} try { c = tx.getTextStyle().getForegroundColor().asRgbColor().asHexString(); } catch (e) {} if (!f || !c) o.rs = runsOf_(tx, k, o.t.length); } } catch (e) {}
+      } else if (ty === SlidesApp.PageElementType.SHAPE) {
+        const tx = el.asShape().getText(); o.t = tx.asString().replace(/\n$/, '');
+        try { const f = tx.getTextStyle().getFontSize(); if (f) o.fs = f / k; } catch (e) {}
+        try { o.c = tx.getTextStyle().getForegroundColor().asRgbColor().asHexString(); } catch (e) {}
+        const sv = saved[el.getObjectId()];
+        if (o.t && (!o.fs || !o.c || (sv && sv.tx !== o.t))) try { o.rs = runsOf_(tx, k, o.t.length); } catch (e) {} // 部分ごとの大きさ・色
+        try { o.bl = tx.getListParagraphs().length > 0; } catch (e) {}
+      } else if (ty === SlidesApp.PageElementType.TABLE) {
+        const tb = el.asTable(), R = tb.getNumRows(), C = tb.getNumColumns(); o.tbl = [];
+        let W = 0, Hh = 0; const cws = []; for (let c = 0; c < C; c++) { const cwd = tb.getColumn(c).getWidth(); cws.push(cwd); W += cwd; } o.cw = cws.map(function (x) { return W ? Math.round(x / W * 1000) / 1000 : 1 / C; }); for (let r = 0; r < R; r++) Hh += tb.getRow(r).getMinimumHeight();
+        if (W) o.w = W / k; if (Hh) o.h = Hh / k;
+        const sv = saved[el.getObjectId()] || {}, scells = sv.cells || [], scs = sv.cs || [];
+        o.cs = [];
+        for (let r = 0; r < R; r++) {
+          const row = [], crow = [];
+          for (let c = 0; c < C; c++) {
+            let v = '', rs = null;
+            try {
+              const t = tb.getCell(r, c).getText(); v = t.asString().replace(/\n$/, '');
+              if (v) { // 升目の文字の大きさ・色。混ざっている・文字が変わった・前に飾りがあったときは、まとまりごとに
+                const ts = t.getTextStyle(); let f = null, col = null;
+                try { f = ts.getFontSize(); } catch (e) {} try { col = ts.getForegroundColor().asRgbColor().asHexString(); } catch (e) {}
+                if (!f || !col || (scells[r] && scells[r][c] !== v) || (scs[r] && scs[r][c])) rs = runsOf_(t, k, v.length);
+                else rs = [{ n: v.length, fs: Math.round(f / k * 10) / 10, c: col }];
+              }
+            } catch (e) {}
+            row.push(v); crow.push(rs);
+          }
+          o.tbl.push(row); o.cs.push(crow);
+        }
+      }
+      out[el.getObjectId()] = o;
+    } catch (e) {}
+  });
+  return out;
+}
+/** 生徒：貼っていない手書きがある、今日のページ（ホームで知らせる） */
+function inkDirty_(email, lessonId) {
+  try {
+    const P = inkPage_({ email: email }, lessonId, '');
+    return readTable_('手書き').filter(function (r) { return r['ファイルID'] === P.fileId && P.pages.indexOf(r['ページID']) >= 0 && String(r['貼った']).toUpperCase() !== 'TRUE'; }).length;
+  } catch (e) { return 0; }
+}
+
+/* =====================================================================
+ * 11. 書き込み：提出の画像に、先生が文字・矢印・◯・ペンで書き込む。まとめてスタンプ（図形）にもできる
+ *   データは { a: 画像の縦横比（高さ÷幅）, s: [図形…] }。座標は画像の幅を1000とした値。
+ * ===================================================================== */
+
+function api_lessonMarks(lessonId) {
+  requireTeacher_();
+  const out = {};
+  readTable_('書き込み').forEach(function (r) { if (r['授業ID'] === lessonId) out[String(r['メールアドレス']).toLowerCase() + '|' + r['画像']] = JSON.parse(r['データ'] || '{}'); });
+  return out;
+}
+function api_saveMarks(lessonId, email, idx, data) {
+  requireTeacher_();
+  const json = JSON.stringify(data || {});
+  if (json.length > 45000) throw new Error('書き込みが多すぎます。少し減らしてください。');
+  const row = { '授業ID': lessonId, 'メールアドレス': String(email).toLowerCase(), '画像': Number(idx) || 0, 'データ': json, '更新日時': new Date() };
+  withLock_(function () { if (!updateOnly_('書き込み', ['授業ID', 'メールアドレス', '画像'], row)) appendRows_('書き込み', [row]); });
+  return true;
+}
+function api_markStamps() {
+  requireTeacher_();
+  return readTable_('スタンプ図形').map(function (r, i) { return { id: r['スタンプID'], name: r['名前'], s: JSON.parse(r['データ'] || '[]'), order: Number(r['並び順']) || i }; })
+    .sort(function (a, b) { return a.order - b.order; });
+}
+function api_saveMarkStamp(name, shapes) {
+  requireTeacher_();
+  name = String(name || '').trim().slice(0, 30) || 'スタンプ';
+  const json = JSON.stringify(shapes || []);
+  if (json.length > 45000) throw new Error('スタンプが大きすぎます。');
+  withLock_(function () { appendRows_('スタンプ図形', [{ 'スタンプID': newId_('M'), '名前': name, 'データ': json, '並び順': readTable_('スタンプ図形').length + 1 }]); });
+  return api_markStamps();
+}
+function api_deleteMarkStamp(id) {
+  requireTeacher_();
+  withLock_(function () {
+    const sh = sheet_('スタンプ図形'), v = sh.getDataRange().getValues(), c = v[0].map(String).indexOf('スタンプID');
+    for (let r = v.length - 1; r >= 1; r--) if (v[r][c] === id) sh.deleteRow(r + 1);
+  });
+  return api_markStamps();
+}
+/** 生徒：自分の提出への書き込み（授業ID|画像 → データ） */
+function api_myMarks() {
+  const me = requireStudent_();
+  const out = {};
+  readTable_('書き込み').forEach(function (r) { if (String(r['メールアドレス']).toLowerCase() === me.email) out[r['授業ID'] + '|' + r['画像']] = JSON.parse(r['データ'] || '{}'); });
+  return out;
+}
+
+/* =====================================================================
+ * 10. 言葉のスタンプ（ひとこと）：先生が登録した言葉を、提出物ごとにいくつでも付けて返す
+ *   言葉の一覧は設定「スタンプの言葉」（｜区切り）。付けた言葉は「ひとこと」シートに1人1行（｜区切り）。
+ * ===================================================================== */
+
+/* 督促の文案：設定「督促の文案」（JSON [{name, text}]）。{宿題}{締切}{受付} は送るときに画面で入れる */
+const DEFAULT_NUDGE_T = [
+  { name: 'ふつう', text: '「{宿題}」がまだ出ていません。できたところまででよいので、出してください。' },
+  { name: '締切が過ぎた', text: '「{宿題}」の締切（{締切}）が過ぎました。{受付}忘れずに出してください。' },
+  { name: '2回目', text: '「{宿題}」がまだ出ていません。困っていることがあれば、先生に相談してください。' },
+  { name: 'やさしく', text: '「{宿題}」を待っています。わからないところがあっても大丈夫です。書けたところまで出してみよう。' }
+];
+function nudgeTemplates_() {
+  try { const l = JSON.parse(getSetting_('督促の文案') || 'null'); if (Array.isArray(l) && l.length) return l; } catch (e) {}
+  return DEFAULT_NUDGE_T;
+}
+function api_getNudgeTemplates() { requireTeacher_(); return { list: nudgeTemplates_(), defaults: DEFAULT_NUDGE_T }; }
+function api_saveNudgeTemplates(list) {
+  requireTeacher_();
+  const clean = (list || []).map(function (x) { return { name: String(x && x.name || '').trim().slice(0, 12), text: String(x && x.text || '').trim().slice(0, 300) }; })
+    .filter(function (x) { return x.name && x.text; }).slice(0, 8);
+  if (!clean.length) throw new Error('文案を1つ以上入れてください（名前と文の両方）。');
+  withLock_(function () { setSetting_('督促の文案', JSON.stringify(clean)); });
+  return clean;
+}
+function stampWords_() { return String(getSetting_('スタンプの言葉') || '').split('｜').map(function (x) { return x.trim(); }).filter(String); }
+function api_getStampWords() { requireTeacher_(); return stampWords_(); }
+function api_saveStampWords(list) {
+  requireTeacher_();
+  const clean = (list || []).map(function (x) { return String(x).replace(/｜/g, '|').trim().slice(0, 60); }).filter(String);
+  withLock_(function () { setSetting_('スタンプの言葉', clean.join('｜')); });
+  return stampWords_();
+}
+/** 授業（宿題も）ごとの、付けた言葉：{ words: 一覧, map: { email: [言葉…] } } */
+function wordsMap_(lessonId) {
+  const map = {};
+  readTable_('ひとこと').forEach(function (r) { if (r['授業ID'] === lessonId) map[String(r['メールアドレス']).toLowerCase()] = String(r['言葉'] || '').split('｜').filter(String); });
+  return map;
+}
+function api_lessonWords(lessonId) {
+  requireTeacher_();
+  return { words: stampWords_(), map: wordsMap_(lessonId) };
+}
+function api_setWords(lessonId, email, words) {
+  requireTeacher_();
+  email = String(email).toLowerCase();
+  const v = (words || []).map(function (x) { return String(x).replace(/｜/g, '|').trim(); }).filter(String).join('｜');
+  withLock_(function () {
+    if (!updateOnly_('ひとこと', ['授業ID', 'メールアドレス'], { '授業ID': lessonId, 'メールアドレス': email, '言葉': v, '更新日時': new Date() }))
+      appendRows_('ひとこと', [{ '授業ID': lessonId, 'メールアドレス': email, '言葉': v, '更新日時': new Date() }]);
+  });
+  return true;
+}
+/** 生徒：自分に付いた言葉（授業ID → [言葉…]） */
+function myWords_(email) {
+  const out = {};
+  readTable_('ひとこと').forEach(function (r) { if (String(r['メールアドレス']).toLowerCase() === email && r['言葉']) out[r['授業ID']] = String(r['言葉']).split('｜').filter(String); });
+  return out;
+}
+
+/* =====================================================================
+ * 9. 宿題：先生が出し、生徒が写真などで提出し、先生がハンコ・合格不合格・点数を返す
+ *   授業記録に「種類＝宿題」の行をクラスごとに作り、同じ宿題は宿題IDでまとめる。
+ *   返した結果は評価シートに観点「宿題」で入れる（得点・満点）。ハンコは得点なし・二分法の欄に「見ました」。
+ * ===================================================================== */
+
+const HW_KANTEN = '宿題';
+const STAMPS = ['見ました', 'よくできました', 'すばらしい！！', 'excellent!!', 'がんばろう！', 'おしい！'];
+const EXEMPT = '免除';
+/** 宿題の結果を [得点, 満点] にする（成績に入れるとき）。ハンコだけは成績に入れない */
+function hwValue_(l, e, late) {
+  const m = String(e['二分法'] || '');
+  if (m === EXEMPT) return 'exempt';
+  if (String(e['方式']) === 'ものさし') {
+    if (e['得点'] === '' || e['得点'] == null || !Number(e['満点'])) return null;
+    return [Math.max(0, Number(e['得点']) - (late ? l.latePenalty : 0)), Number(e['満点'])];
+  }
+  if (l.ret === '合否') return m === '合格' || m === '不合格' ? [m === '合格' ? 1 : 0, 1] : null;
+  if (l.ret === '点数' && e['得点'] !== '' && e['得点'] != null) {
+    const max = Number(e['満点']) || l.levels || 5;
+    return [Math.max(0, Number(e['得点']) - (late ? l.latePenalty : 0)), max];
+  }
+  return null;
+}
+/** 締切後に受け付けるか（締切日の終わり＋受け付ける日数まで） */
+function hwOpen_(l, at) {
+  if (l.lateDays == null) return true;
+  const end = new Date(l.deadline + 'T23:59:59+09:00');
+  return at.getTime() <= end.getTime() + l.lateDays * 86400000;
+}
+
+/** 宿題を出す。o = { classes:[...], content, deadline:'yyyy-MM-dd', ret:'ハンコ'|'合否'|'点数', levels:3|4|5, toGrade, kanten } */
+function api_assignHomework(o) {
+  requireTeacher_();
+  if (!o.classes || !o.classes.length) throw new Error('クラスを選んでください。');
+  if (!String(o.content || '').trim()) throw new Error('宿題の内容を入れてください（例：ワーク p.12〜13）。');
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(String(o.deadline || ''))) throw new Error('締切の日を選んでください。');
+  // ものさしで返す（新しい形）。前の形（返し方・段階）も受け付ける
+  const sIds = Array.isArray(o.scales) ? o.scales.filter(function (id) { return scales_().some(function (x) { return x.id === id; }); }).slice(0, MAX_SCALES_PER) : [];
+  if (sIds.length) { o.ret = 'ものさし'; }
+  else if (['ハンコ', '合否', '点数'].indexOf(o.ret) < 0) throw new Error('ものさしを選んでください。');
+  const levels = o.ret === '点数' ? Math.max(2, Math.min(5, Number(o.levels) || 5)) : 0;
+  const lateDays = o.lateDays === '' || o.lateDays == null ? '' : Math.max(0, Math.floor(Number(o.lateDays)));
+  const latePenalty = o.ret === '点数' || o.ret === 'ものさし' ? Math.max(0, Number(o.latePenalty) || 0) : 0;
+  if (o.toGrade && kantenList_().indexOf(o.kanten) < 0) throw new Error('成績に入れる観点を選んでください。');
+  const form = HW_FORMS.indexOf(o.form) >= 0 ? o.form : '写真';
+  const pages = form === 'ページ' ? (cleanPlan_([{ name: '宿題', pages: o.pages }])[0] || { pages: [] }).pages : [];
+  if (form === 'ページ' && !pages.length) throw new Error('配るページを選んでください。');
+  // ページ・レポートは、そのクラスの今の単元のノート（いちばん新しい授業の単元）の最後に足す
+  const all = lessons_(), unitOf = {};
+  o.classes.forEach(function (c) {
+    const last = all.filter(function (l) { return l.cls === c && !l.hw && l.unitId; }).sort(function (a, b) { return b.date - a.date; })[0];
+    unitOf[c] = last ? last.unitId : '';
+    if (form === 'ページ' && !unitOf[c]) throw new Error(c + 'は、まだ単元のノートがないので、ページを配れません（先に授業を始めてください）。');
+  });
+  const now = new Date(), hwId = newId_('W'), rowIds = {};
+  o.classes.forEach(function (c) { rowIds[c] = newId_('K'); });
+  withLock_(function () {
+    appendRows_('授業記録', o.classes.map(function (c) {
+      return { '授業ID': rowIds[c], '年度': getSetting_('年度'), '学期': currentTerm_(now), 'クラス': c, '時数': 0, '日付': now, '単元ID': o.unitId || unitOf[c] || '', '課題ID': '',
+        'ページのテンプレートID': '', '締切': "'" + o.deadline, '重み': 1, '振り返り': false, '公開状態': '見せない', '公開時刻': '', '名前表示': false,
+        '種類': '宿題', '宿題ID': hwId, '内容': String(o.content).trim(), '返し方': o.ret, '段階': levels, '成績': !!o.toGrade, '観点': o.toGrade ? o.kanten : '',
+        '遅れ受付': lateDays, '遅れ減点': latePenalty, 'ものさし': sIds.length ? JSON.stringify(sIds) : '',
+        '宿題の形': form, '宿題のページ': pages.length ? JSON.stringify(pages) : '' };
+    }));
+  });
+  if (form !== 'ページ') return { hwId: hwId, jobIds: [], total: 0, missing: [] };
+  // ページを全員のノートに足す作業（生徒ごとに組に分けて同時に進める）
+  const notes = {};
+  readTable_('ノート').forEach(function (r) { notes[r['単元ID'] + '|' + String(r['メールアドレス']).toLowerCase()] = r['ファイルID']; });
+  const date = Utilities.formatDate(now, 'Asia/Tokyo', 'M/d'), jobIds = [], props = {}, missing = [];
+  let total = 0;
+  o.classes.forEach(function (c) {
+    const items = [];
+    classStudents_(c).forEach(function (st) {
+      const f = notes[unitOf[c] + '|' + st.email];
+      if (f) items.push({ email: st.email, fileId: f, label: c + ' ' + st.no + '番' }); else missing.push(c + ' ' + st.no + '番');
+    });
+    total += items.length;
+    const params = { lessonId: rowIds[c], pages: pages, date: date, content: String(o.content).trim() };
+    const K = Math.max(1, Math.min(DELIVER_PARALLEL, Math.ceil(items.length / 2)));
+    for (let k = 0; k < K; k++) {
+      const part = items.filter(function (x, i) { return i % K === k; });
+      if (!part.length) continue;
+      const jobId = newId_('J');
+      props['job_' + jobId] = JSON.stringify({ type: 'hwpages', limitMs: 5000, params: params, items: part, i: 0, errors: [] });
+      jobIds.push(jobId);
+    }
+  });
+  if (jobIds.length) PropertiesService.getScriptProperties().setProperties(props);
+  return { hwId: hwId, jobIds: jobIds, total: total, missing: missing };
+}
+const HW_FORMS = ['写真', 'ページ', 'レポート'];
+/** 宿題のページの「第○時」の所を「宿題」に（ページの形の決まり文字を入れかえる） */
+function hwFill_(sl, date, content) {
+  sl.replaceAllText('第' + PH.n + '時', '宿題'); sl.replaceAllText(PH.n, '宿題');
+  sl.replaceAllText(PH.date, date); sl.replaceAllText(PH.goal, content || '');
+}
+/** 1人分：宿題のページを、単元のノートのいちばん後ろに足す（最初のページを「ノートページ」に記録。提出はそこから次の授業の手前まで） */
+function hwPageOne_(p, it, ctx) {
+  if (!ctx.srcs) {
+    const files = {};
+    ctx.srcs = p.pages.map(function (g) {
+      let sl = null;
+      try { files[g.fileId] = files[g.fileId] || SlidesApp.openById(g.fileId); sl = files[g.fileId].getSlideById(g.pageId); } catch (e) { sl = null; }
+      if (!sl) throw new Error('宿題のスライドのページが見つかりません（消されたかもしれません）');
+      return sl;
+    });
+  }
+  if (!ctx.have) { ctx.have = {}; readTable_('ノートページ').forEach(function (r) { if (r['授業ID'] === p.lessonId) ctx.have[String(r['メールアドレス']).toLowerCase()] = 1; }); }
+  if (ctx.have[it.email]) return; // もう配ってある（やり直しのとき）
+  const pres = SlidesApp.openById(it.fileId);
+  let first = null;
+  ctx.srcs.forEach(function (src) {
+    const sl = pres.appendSlide(src);
+    hwFill_(sl, p.date, p.content);
+    try { addPageLink_(sl, 'l=' + p.lessonId); } catch (e) { /* なくてもよい */ }
+    if (!first) first = sl;
+  });
+  pres.saveAndClose();
+  withLock_(function () { appendRows_('ノートページ', [{ '授業ID': p.lessonId, 'メールアドレス': it.email, 'ファイルID': it.fileId, 'ページID': first.getObjectId(), '最後に確認した版': '' }]); });
+}
+
+/** 先生：宿題の一覧（新しい順。クラスごとの提出数・返した数） */
+function api_homeworkList() {
+  requireTeacher_();
+  const mine = myClasses_();
+  const H = lessons_().filter(function (l) { return l.hw && (!mine.length || mine.indexOf(l.cls) >= 0); });
+  const ids = {}; H.forEach(function (l) { ids[l.id] = 1; });
+  const sub = {}, done = {};
+  readTable_('提出').forEach(function (r) { if (ids[r['授業ID']]) (sub[r['授業ID']] = sub[r['授業ID']] || {})[String(r['メールアドレス']).toLowerCase()] = 1; });
+  readTable_('評価').forEach(function (r) { if (ids[r['授業ID']] && r['観点'] === HW_KANTEN && (String(r['得点']) !== '' || String(r['二分法']) !== '')) (done[r['授業ID']] = done[r['授業ID']] || {})[String(r['メールアドレス']).toLowerCase()] = 1; });
+  const ng = {};
+  readTable_('督促').forEach(function (r) { if (ids[r['授業ID']]) (ng[r['授業ID']] = ng[r['授業ID']] || {})[String(r['メールアドレス']).toLowerCase()] = 1; });
+  const by = {};
+  H.forEach(function (l) {
+    const g = by[l.hwId] = by[l.hwId] || { id: l.hwId, form: l.hwForm, pages: l.hwPages.length, content: l.content, deadline: l.deadline, ret: l.ret, levels: l.levels, scaleNames: scalesByIds_(effScaleIds_(l, 0)).map(function (x) { return x.name; }), toGrade: l.toGrade, kanten: l.hwKanten, lateDays: l.lateDays, latePenalty: l.latePenalty, date: l.date.getTime(), dateText: l.dateText, classes: [] };
+    g.classes.push({ lessonId: l.id, cls: l.cls, count: classStudents_(l.cls).length, submitted: Object.keys(sub[l.id] || {}).length, returned: Object.keys(done[l.id] || {}).length,
+      nudged: Object.keys(ng[l.id] || {}).filter(function (e) { return !(sub[l.id] || {})[e]; }).length });
+  });
+  return Object.keys(by).map(function (k) { by[k].classes.sort(function (a, b) { return a.cls.localeCompare(b.cls); }); return by[k]; }).sort(function (a, b) { return b.date - a.date; });
+}
+
+
+/**
+ * 先生：宿題の返し方をあとから変える（同じ宿題の全クラス）。ret：'ハンコ'|'合否'|'点数'、levels：3〜5。
+ * 新しい返し方に合わない印は消す。dry が true なら、消える数だけ返す（確かめ用）。免除はそのまま。
+ */
+
+/* =====================================================================
+ * ものさし：点検の選択肢と点数の一覧。授業ノートも宿題も同じものさしで点検する。
+ *   1つの授業・宿題に3つまで付けられ、合計が点になる。評価の「選択」に、ものさしごとの選んだ番号（0から）を持つ。
+ *   選択肢は左（低い）から右（高い）の順。
+ * ===================================================================== */
+const DEFAULT_SCALES = [
+  ['S13', '1〜3', [['1', 1], ['2', 2], ['3', 3]]],
+  ['S14', '1〜4', [['1', 1], ['2', 2], ['3', 3], ['4', 4]]],
+  ['S15', '1〜5', [['1', 1], ['2', 2], ['3', 3], ['4', 4], ['5', 5]]],
+  ['SPF', '合否', [['不合格', 0], ['合格', 1]]],
+  ['SABC', 'A・B・C', [['C', 1], ['B', 2], ['A', 3]]],
+  ['SAD', 'A⁺・A・B・C・D', [['D', 1], ['C', 2], ['B', 3], ['A', 4], ['A⁺', 5]]],
+  ['SSTAMP', 'ハンコ', [['がんばろう！', 0], ['おしい！', 1], ['見ました', 1], ['よくできました', 2], ['すばらしい！！', 3], ['excellent!!', 3]]],
+  ['SSORT', '仕分け記号', [['問題文に仕分け記号が書いてありません', 0], ['問題文に仕分け記号が書いてあります', 1]]],
+  ['SREV', '復習', [['取り組んでいない問題があります', 0], ['1回取り組んだ', 1], ['2回以上復習している', 2]]]
+];
+const MAX_SCALES_PER = 3;
+function scales_() {
+  return readTable_('ものさし').map(function (r) {
+    let o = []; try { o = JSON.parse(r['選択肢'] || '[]'); } catch (e) {}
+    return { id: String(r['ものさしID']), name: String(r['名前']), opts: o, order: Number(r['並び順']) || 0 };
+  }).sort(function (a, b) { return a.order - b.order; });
+}
+function api_scales() { requireTeacher_(); return scales_(); }
+/** 先生：ものさしの一覧をまとめて保存（作る・直す・消す・並べ替え）。選択肢は点の低い順に並べ直す */
+function api_saveScales(list) {
+  requireTeacher_();
+  const clean = (Array.isArray(list) ? list : []).slice(0, 40).map(function (x, i) {
+    const opts = (Array.isArray(x.opts) ? x.opts : []).map(function (o) { return { label: String(o.label || '').trim().slice(0, 40), pts: Number(o.pts) || 0 }; })
+      .filter(function (o) { return o.label; }).slice(0, 9);
+    opts.forEach(function (o, k) { o.k = k; }); opts.sort(function (a, b) { return a.pts - b.pts || a.k - b.k; }); opts.forEach(function (o) { delete o.k; });
+    return { id: /^[A-Za-z0-9_]{2,20}$/.test(String(x.id || '')) ? String(x.id) : newId_('M'), name: String(x.name || '').trim().slice(0, 30) || 'ものさし', opts: opts, order: i + 1 };
+  }).filter(function (x) { return x.opts.length >= 2; });
+  if (!clean.length) throw new Error('ものさしが1つもありません。');
+  withLock_(function () {
+    const sh = sheet_('ものさし');
+    if (sh.getLastRow() > 1) sh.getRange(2, 1, sh.getLastRow() - 1, sh.getLastColumn()).clearContent();
+    appendRows_('ものさし', clean.map(function (x) { return { 'ものさしID': x.id, '名前': x.name, '選択肢': JSON.stringify(x.opts), '並び順': x.order }; }));
+  });
+  return scales_();
+}
+/** 授業・宿題で使うものさし（ID）。まだ決めていない授業は、前の返し方・段階から決める */
+function effScaleIds_(l, maxGuess) {
+  if (l.scales && l.scales.length) return l.scales.slice(0, MAX_SCALES_PER);
+  if (l.hw) return [l.ret === '合否' ? 'SPF' : l.ret === 'ハンコ' ? 'SSTAMP' : 'S1' + Math.max(3, Math.min(5, l.levels || 5))];
+  return ['S1' + (maxGuess >= 3 && maxGuess <= 5 ? maxGuess : 3)];
+}
+function scalesByIds_(ids) {
+  const all = scales_();
+  return ids.map(function (id) { return all.filter(function (x) { return x.id === id; })[0]; }).filter(Boolean);
+}
+/** 評価の行から、ものさしごとの選んだ番号を読む（前の形の点数・合否・ハンコも読める） */
+function selOf_(e, S) {
+  if (!e) return null;
+  let sel = null; try { sel = e['選択'] ? JSON.parse(e['選択']) : null; } catch (x) {}
+  if (Array.isArray(sel) && sel.length === S.length) return sel;
+  if (S.length !== 1 || String(e['方式']) === '二分法') return null;
+  const b = String(e['二分法'] || ''), sc = e['得点'];
+  let i = -1;
+  if (b && b !== EXEMPT) i = S[0].opts.map(function (o) { return o.label; }).indexOf(b);
+  else if (sc !== '' && sc != null) i = S[0].opts.map(function (o) { return o.pts; }).indexOf(Number(sc));
+  return i >= 0 ? [i] : null;
+}
+/** 選んだ番号から [合計点, 満点]。どれかがまだなら null */
+function selScore_(sel, S) {
+  if (!sel || sel.length !== S.length) return null;
+  let sum = 0, max = 0;
+  for (let k = 0; k < S.length; k++) {
+    const o = sel[k] == null ? null : S[k].opts[sel[k]]; if (!o) return null;
+    sum += o.pts; max += Math.max.apply(null, S[k].opts.map(function (x) { return x.pts; }));
+  }
+  return [sum, max];
+}
+/** 生徒に見せる結果の文字（数字だけのものさしは「点/満点」、それ以外は選んだ言葉） */
+function markText_(l, e) {
+  const S = scalesByIds_(effScaleIds_(l, Number(e['満点']) || 0)), sel = selOf_(e, S);
+  if (!sel) return '';
+  const words = sel.map(function (v, k) { return v != null && S[k] && S[k].opts[v] ? S[k].opts[v].label : ''; }).filter(String);
+  const numeric = S.every(function (x) { return x.opts.every(function (o) { return /^\d+$/.test(o.label); }); });
+  return numeric ? (e['得点'] !== '' ? e['得点'] + ' / ' + e['満点'] : '') : words.join('・');
+}
+/**
+ * 先生：授業・宿題のものさしを変える（宿題は同じ宿題の全クラス）。
+ * 同じものさしは選んだ印を残し、外したものさしの印は消える。dry が true なら、印が減る人数だけ返す。
+ */
+function api_setScales(lessonId, ids, dry) {
+  requireTeacher_();
+  const all = scales_().map(function (x) { return x.id; });
+  ids = (Array.isArray(ids) ? ids : []).filter(function (id, i, a) { return all.indexOf(id) >= 0 && a.indexOf(id) === i; }).slice(0, MAX_SCALES_PER);
+  if (!ids.length) throw new Error('ものさしを1つ以上選んでください。');
+  const LL = lessons_(), l = LL.filter(function (x) { return x.id === lessonId; })[0];
+  if (!l) throw new Error('授業が見つかりません。');
+  const targets = l.hw ? LL.filter(function (x) { return x.hw && x.hwId === l.hwId; }) : [l];
+  const tid = {}; targets.forEach(function (x) { tid[x.id] = x; });
+  const NS = scalesByIds_(ids);
+  const changes = [];
+  readTable_('評価').forEach(function (r) {
+    const t = tid[r['授業ID']]; if (!t || String(r['方式']) === '二分法' || String(r['二分法']) === EXEMPT) return;
+    const oldIds = effScaleIds_(t, Number(r['満点']) || 0), OS = scalesByIds_(oldIds), sel = selOf_(r, OS);
+    if (!sel) return;
+    const nsel = ids.map(function (id) { const k = oldIds.indexOf(id); return k >= 0 && sel[k] != null ? sel[k] : null; });
+    changes.push({ r: r, nsel: nsel, lost: nsel.filter(function (v) { return v != null; }).length < sel.filter(function (v) { return v != null; }).length });
+  });
+  if (dry) return { lost: changes.filter(function (c) { return c.lost; }).length };
+  withLock_(function () {
+    targets.forEach(function (x) { updateOnly_('授業記録', ['授業ID'], { '授業ID': x.id, 'ものさし': JSON.stringify(ids) }); });
+    changes.forEach(function (c) {
+      const sc = selScore_(c.nsel, NS), any = c.nsel.some(function (v) { return v != null; });
+      updateOnly_('評価', ['授業ID', 'メールアドレス', '観点'], { '授業ID': c.r['授業ID'], 'メールアドレス': c.r['メールアドレス'], '観点': c.r['観点'],
+        '得点': sc ? sc[0] : '', '満点': sc ? sc[1] : '', '方式': 'ものさし', '二分法': '', '選択': any ? JSON.stringify(c.nsel) : '', '更新日時': new Date() });
+    });
+  });
+  return { ids: targets.map(function (x) { return x.id; }), scales: ids, lost: changes.filter(function (c) { return c.lost; }).length };
+}
+/** 先生：成績に入れるか（宿題は観点も。同じ宿題の全クラス） */
+function api_setToGrade(lessonId, on, kanten) {
+  requireTeacher_();
+  const LL = lessons_(), l = LL.filter(function (x) { return x.id === lessonId; })[0];
+  if (!l) throw new Error('授業が見つかりません。');
+  if (l.hw) {
+    if (on && kantenList_().indexOf(kanten) < 0) throw new Error('成績に入れる観点を選んでください。');
+    withLock_(function () { LL.filter(function (x) { return x.hw && x.hwId === l.hwId; }).forEach(function (x) { updateOnly_('授業記録', ['授業ID'], { '授業ID': x.id, '成績': !!on, '観点': on ? kanten : '' }); }); });
+  } else {
+    withLock_(function () { updateOnly_('授業記録', ['授業ID'], { '授業ID': l.id, '成績': on ? '' : 'FALSE' }); });
+  }
+  return true;
+}
+
+
+/** 宿題を取り消す（そのクラスの分。提出された画像は残る） */
+function api_deleteHomework(hwId) {
+  requireTeacher_();
+  withLock_(function () {
+    const sh = sheet_('授業記録'), v = sh.getDataRange().getValues(), head = v[0].map(String), ci = head.indexOf('宿題ID'), ck = head.indexOf('種類');
+    for (let r = v.length - 1; r >= 1; r--) if (String(v[r][ck]) === '宿題' && String(v[r][ci]) === hwId) sh.deleteRow(r + 1);
+  });
+  return true;
+}
+
+/** 生徒：自分が出した宿題の小さい画像（出したものだけ、新しい順） */
+function api_myHomeworkShots() {
+  const me = requireStudent_();
+  const cls = classLabel_(me.student);
+  const H = lessons_().filter(function (l) { return l.hw && l.cls === cls; }).sort(function (a, b) { return b.date - a.date; });
+  const cache = CacheService.getScriptCache(), out = [];
+  H.forEach(function (l) {
+    const sub = latestSubs_(l.id)[me.email]; if (!sub) return;
+    const id = sub.thumb || sub.images.split(',')[0], key = 'et_' + id;
+    let img = cache.get(key) || '';
+    if (!img) try { img = blobDataUrl_(DriveApp.getFileById(id).getBlob()); if (img.length < 95000) cache.put(key, img, 21600); } catch (e) { img = ''; }
+    out.push({ id: l.id, content: l.content, time: Utilities.formatDate(sub.at, 'Asia/Tokyo', 'M/d H:mm'), late: sub.late, img: img });
+  });
+  return out;
+}
+
+/* ---------- 督促（先生から、まだ出していない人へ。生徒用の画面のいちばん上に出す） ---------- */
+/** 宿題ごとの、いちばん新しい督促：{ メール: { at, when, seen } } */
+function nudgesOf_(lessonId) {
+  const out = {};
+  readTable_('督促').forEach(function (r) {
+    if (r['授業ID'] !== lessonId) return;
+    const e = String(r['メールアドレス']).toLowerCase(), at = new Date(r['送った日時']).getTime();
+    if (!out[e] || at > out[e].at) out[e] = { at: at, when: Utilities.formatDate(new Date(at), 'Asia/Tokyo', 'M/d H:mm'), seen: r['見た日時'] ? Utilities.formatDate(new Date(r['見た日時']), 'Asia/Tokyo', 'M/d H:mm') : '' };
+  });
+  return out;
+}
+/** 先生：督促を送る。emails＝送る人、text＝ひとこと。生徒が隠していた宿題は一覧に戻す */
+function api_sendNudge(lessonId, emails, text) {
+  requireTeacher_();
+  const l = lessons_().filter(function (x) { return x.id === lessonId && x.hw; })[0];
+  if (!l) throw new Error('宿題が見つかりません。');
+  const mine = {}; classStudents_(l.cls).forEach(function (s) { mine[s.email] = 1; });
+  const to = (emails || []).map(function (e) { return String(e).toLowerCase(); }).filter(function (e, i, a) { return mine[e] && a.indexOf(e) === i; });
+  if (!to.length) throw new Error('送る人を選んでください。');
+  text = String(text || '').trim().slice(0, 300) || ('「' + l.content + '」がまだ出ていません。出してください。');
+  const now = new Date();
+  withLock_(function () {
+    appendRows_('督促', to.map(function (e) { return { '督促ID': newId_('N'), '授業ID': lessonId, 'メールアドレス': e, '文面': text, '送った日時': now, '見た日時': '' }; }));
+    deleteWhere_('宿題の非表示', function (r) { return r['授業ID'] === lessonId && to.indexOf(String(r['メールアドレス']).toLowerCase()) >= 0; });
+  });
+  return { count: to.length, nudge: nudgesOf_(lessonId) };
+}
+/** 生徒：督促を見た（画面に出したとき） */
+function api_seenNudges(ids) {
+  const me = requireStudent_();
+  const want = {}; (ids || []).forEach(function (i) { want[String(i)] = 1; });
+  withLock_(function () {
+    readTable_('督促').forEach(function (r) {
+      if (want[r['督促ID']] && String(r['メールアドレス']).toLowerCase() === me.email && !r['見た日時']) updateOnly_('督促', ['督促ID'], { '督促ID': r['督促ID'], '見た日時': nowText_() });
+    });
+  });
+  return true;
+}
+/** 生徒：宿題を自分の一覧から隠す・戻す（あきらめたものなど。先生の画面は変わらない） */
+function api_hideHomework(lessonId, hide) {
+  const me = requireStudent_();
+  const l = lessons_().filter(function (x) { return x.id === lessonId && x.hw; })[0];
+  if (!l || l.cls !== classLabel_(me.student)) throw new Error('この宿題は見つかりません。');
+  withLock_(function () {
+    if (hide) upsert_('宿題の非表示', ['授業ID', 'メールアドレス'], { '授業ID': lessonId, 'メールアドレス': me.email, '日時': nowText_() });
+    else deleteWhere_('宿題の非表示', function (r) { return r['授業ID'] === lessonId && String(r['メールアドレス']).toLowerCase() === me.email; });
+  });
+  return !!hide;
+}
+/** 生徒：自分のクラスの宿題（新しい順）と、提出・返された結果 */
+function api_myHomework() {
+  const me = requireStudent_();
+  const cls = classLabel_(me.student);
+  const H = lessons_().filter(function (l) { return l.hw && l.cls === cls; }).sort(function (a, b) { return b.date - a.date; });
+  const ids = {}; H.forEach(function (l) { ids[l.id] = 1; });
+  const sub = {}, ev = {};
+  readTable_('提出').forEach(function (r) {
+    if (!ids[r['授業ID']] || String(r['メールアドレス']).toLowerCase() !== me.email) return;
+    const v = Number(r['版']) || 1;
+    if (!sub[r['授業ID']] || v > sub[r['授業ID']].ver) sub[r['授業ID']] = { ver: v, time: Utilities.formatDate(r['提出日時'] instanceof Date ? r['提出日時'] : new Date(r['提出日時']), 'Asia/Tokyo', 'M/d H:mm'), late: String(r['遅れ']).toUpperCase() === 'TRUE' };
+  });
+  readTable_('評価').forEach(function (r) { if (ids[r['授業ID']] && r['観点'] === HW_KANTEN && String(r['メールアドレス']).toLowerCase() === me.email) ev[r['授業ID']] = r; });
+  const words = myWords_(me.email);
+  const ng = {}; readTable_('督促').forEach(function (r) {
+    if (!ids[r['授業ID']] || String(r['メールアドレス']).toLowerCase() !== me.email) return;
+    const at = new Date(r['送った日時']).getTime();
+    if (!ng[r['授業ID']] || at > ng[r['授業ID']].at) ng[r['授業ID']] = { id: r['督促ID'], text: String(r['文面'] || ''), at: at, when: Utilities.formatDate(new Date(at), 'Asia/Tokyo', 'M/d'), seen: !!r['見た日時'] };
+  });
+  const hid = {}; readTable_('宿題の非表示').forEach(function (r) { if (ids[r['授業ID']] && String(r['メールアドレス']).toLowerCase() === me.email) hid[r['授業ID']] = 1; });
+  const notes = {}, pages = {};
+  readTable_('ノート').forEach(function (r) { if (String(r['メールアドレス']).toLowerCase() === me.email) notes[r['単元ID']] = r['ファイルID']; });
+  readTable_('ノートページ').forEach(function (r) { if (ids[r['授業ID']] && String(r['メールアドレス']).toLowerCase() === me.email) pages[r['授業ID']] = { f: r['ファイルID'], p: r['ページID'] }; });
+  return H.map(function (l) {
+    const e = ev[l.id];
+    let result = '';
+    if (e) {
+      const m = String(e['二分法'] || '');
+      const st = String(e['方式']) === 'ものさし' && m !== EXEMPT ? markText_(l, e) : '';
+      if (st) result = st;
+      else if (STAMPS.indexOf(m) >= 0 || m === '合格' || m === '不合格' || m === EXEMPT) result = m;
+      else if (e['得点'] !== '' && e['得点'] != null) result = e['得点'] + ' / ' + (e['満点'] || l.levels);
+    }
+    const pg = pages[l.id];
+    return { id: l.id, content: l.content, dateText: l.dateText, deadline: l.deadline, ret: l.ret, sub: sub[l.id] || null, result: result, open: hwOpen_(l, new Date()), words: words[l.id] || [],
+      hidden: !!hid[l.id], nudge: ng[l.id] || null, form: l.hwForm, hasPage: !!pg, noteUrl: pg ? slideUrl_(pg.f, pg.p) : '', canPage: !!(l.unitId && notes[l.unitId]) };
+  });
+}
+
+/* =====================================================================
+ * 8. 成績処理（観点別の集計・テストの取り込み・重み）
+ *   達成率 = Σ(重み×得点) ÷ Σ(重み×満点)。欠席は対象外、出席して未提出は0点、
+ *   提出済みで未評価は集計に入れず「未評価あり」と知らせる。
+ *   観点ごとに、資料の種類（ノート・テスト）の達成率を「重み」シートの割合で合わせる。
+ * ===================================================================== */
+
+const SOURCES = ['ノート', 'テスト', '宿題'];
+/** 観点の短い呼び名（3観点のときは 知・思・態） */
+function kantenShort_(list) {
+  return list.length === 3 ? ['知', '思', '態'] : list.map(function (k) { return k.charAt(0); });
+}
+function cutoffs_() {
+  return { A: Number(getSetting_('判定の境目A')) || 80, B: Number(getSetting_('判定の境目B')) || 50 };
+}
+function abc_(rate, cut) { return rate == null ? '' : rate >= cut.A ? 'A' : rate >= cut.B ? 'B' : 'C'; }
+function currentTerm_(d) { const m = (d || new Date()).getMonth(); return m >= 3 && m <= 7 ? 1 : m >= 8 ? 2 : 3; }
+
+/** 重み：{ 学期: { 観点: { ノート: 割合, テスト: 割合 } } }。決めていないところは 1:1 */
+function weights_(term) {
+  const out = {};
+  kantenList_().forEach(function (k) { out[k] = {}; SOURCES.forEach(function (src) { out[k][src] = 1; }); });
+  readTable_('重み').forEach(function (r) {
+    if (Number(r['学期']) === Number(term) && out[r['観点']] && SOURCES.indexOf(r['資料の種類']) >= 0) out[r['観点']][r['資料の種類']] = Number(r['割合']) || 0;
+  });
+  return out;
+}
+
+/** 開くときの呼び出し：シートをまとめて読み、結果をデータが変わるまでとっておく */
+function api_gradeInit() {
+  const me = requireTeacher_();
+  return cachedBoot_('gi_' + me.email, function () { return withTables_(['課題', '単元', '授業記録', 'ノートページ', 'テスト'], gradeInit_); });
+}
+function gradeInit_() {
+  const k = kantenList_();
+  return {
+    classes: api_getClasses().map(function (c) { return c.cls; }), term: currentTerm_(), kanten: k, short: kantenShort_(k),
+    cut: cutoffs_(), sources: SOURCES,
+    tests: readTable_('テスト').map(function (t) { return { id: t['テストID'], name: t['名前'], term: Number(t['学期']), date: t['実施日'] ? Utilities.formatDate(new Date(t['実施日']), 'Asia/Tokyo', 'M/d') : '' }; })
+  };
+}
+
+/** クラス・学期の観点別の集計 */
+function api_gradeSummary(cls, term) {
+  requireTeacher_();
+  term = Number(term);
+  const K = kantenList_(), cut = cutoffs_(), W = weights_(term), year = String(getSetting_('年度') || '');
+  const students = classStudents_(cls);
+  const allL = lessons_().filter(function (l) { return l.cls === cls && l.term === term && (!year || !l.year || l.year === year); }).sort(function (a, b) { return a.date - b.date; });
+  const L = allL.filter(function (l) { return !l.hw && !l.gradeOff && !l.noCheck; });
+  const HW = allL.filter(function (l) { return l.hw && l.toGrade && l.hwKanten && !l.noCheck; });
+  const hwRes = {}, hwSubs = {}; // 授業ID -> email -> 評価・提出
+  if (HW.length) {
+    const hid = {}; HW.forEach(function (l) { hid[l.id] = 1; });
+    readTable_('評価').forEach(function (r) { if (hid[r['授業ID']] && r['観点'] === HW_KANTEN) (hwRes[r['授業ID']] = hwRes[r['授業ID']] || {})[String(r['メールアドレス']).toLowerCase()] = r; });
+    HW.forEach(function (l) { hwSubs[l.id] = latestSubs_(l.id); });
+  }
+  const lid = {}; L.forEach(function (l) { lid[l.id] = l; });
+  // 評価・提出・欠席を授業ごとにまとめる
+  const ev = {}; // lessonId -> kanten -> email -> {score,max}
+  const ex = {}; // 免除：lessonId|kanten|email -> 1（欠席と同じく対象外）
+  readTable_('評価').forEach(function (r) {
+    if (lid[r['授業ID']] && String(r['二分法'] || '') === EXEMPT) { ex[r['授業ID'] + '|' + r['観点'] + '|' + String(r['メールアドレス']).toLowerCase()] = 1; return; }
+    if (!lid[r['授業ID']] || r['得点'] === '' || r['得点'] === null) return;
+    const a = ((ev[r['授業ID']] = ev[r['授業ID']] || {})[r['観点']] = ev[r['授業ID']][r['観点']] || {});
+    a[String(r['メールアドレス']).toLowerCase()] = { score: Number(r['得点']), max: Number(r['満点']) || 0 };
+  });
+  const subs = {}; readTable_('提出').forEach(function (r) { if (lid[r['授業ID']]) (subs[r['授業ID']] = subs[r['授業ID']] || {})[String(r['メールアドレス']).toLowerCase()] = 1; });
+  const abs = {}; readTable_('出欠').forEach(function (r) { if (lid[r['授業ID']] && String(r['欠席']).toUpperCase() === 'TRUE') (abs[r['授業ID']] = abs[r['授業ID']] || {})[String(r['メールアドレス']).toLowerCase()] = 1; });
+  // その授業・観点の満点（いちばん多いもの）。評価が1件もない観点は、その授業では集計しない
+  const maxOf = {};
+  Object.keys(ev).forEach(function (l) { maxOf[l] = {}; Object.keys(ev[l]).forEach(function (k) {
+    const cnt = {}; Object.keys(ev[l][k]).forEach(function (e) { const m = ev[l][k][e].max; if (m) cnt[m] = (cnt[m] || 0) + 1; });
+    maxOf[l][k] = Number(Object.keys(cnt).sort(function (a, b) { return cnt[b] - cnt[a]; })[0]) || 0;
+  }); });
+  // テスト
+  const tests = readTable_('テスト').filter(function (t) { return Number(t['学期']) === term; });
+  const short = kantenShort_(K);
+  const tmax = {}; tests.forEach(function (t) { tmax[t['テストID']] = {}; K.forEach(function (k, i) { tmax[t['テストID']][k] = Number(t['満点（' + short[i] + '）']) || 0; }); });
+  const tsc = {}; readTable_('テスト得点').forEach(function (r) { if (tmax[r['テストID']]) ((tsc[r['テストID']] = tsc[r['テストID']] || {})[String(r['メールアドレス']).toLowerCase()] = tsc[r['テストID']][String(r['メールアドレス']).toLowerCase()] || {})[r['観点']] = r['得点']; });
+
+  const rows = students.map(function (s) {
+    const out = { email: s.email, no: s.no, name: s.name, k: {} };
+    K.forEach(function (k) {
+      // ノート
+      let num = 0, den = 0, unrated = 0, n = 0; const detail = [];
+      L.forEach(function (l) {
+        const m = maxOf[l.id] && maxOf[l.id][k]; if (!m) return;
+        const w = l.weight;
+        if (abs[l.id] && abs[l.id][s.email]) { detail.push({ n: l.n, home: l.home, date: l.dateText, st: '欠席' }); return; }
+        if (ex[l.id + '|' + k + '|' + s.email]) { detail.push({ n: l.n, home: l.home, date: l.dateText, st: '免除' }); return; }
+        const e = ev[l.id][k][s.email];
+        if (e) { num += w * e.score; den += w * (e.max || m); n++; detail.push({ n: l.n, home: l.home, date: l.dateText, score: e.score, max: e.max || m, w: w }); return; }
+        if (subs[l.id] && subs[l.id][s.email]) { unrated++; detail.push({ n: l.n, home: l.home, date: l.dateText, st: '未評価' }); return; }
+        if (l.home) return; // 家庭学習：やらなかった回は数えない
+        den += w * m; n++; detail.push({ n: l.n, home: l.home, date: l.dateText, score: 0, max: m, w: w, st: '未提出' });
+      });
+      const note = den ? num / den * 100 : null;
+      // テスト（空欄＝欠席は対象外）
+      let tn = 0, td = 0; const tdetail = [];
+      tests.forEach(function (t) {
+        const m = tmax[t['テストID']][k]; if (!m) return;
+        const v = tsc[t['テストID']] && tsc[t['テストID']][s.email] ? tsc[t['テストID']][s.email][k] : undefined;
+        if (v === '' || v === undefined || v === null) { tdetail.push({ name: t['名前'], st: v === undefined ? '未入力' : '欠席' }); return; }
+        tn += Number(v); td += m; tdetail.push({ name: t['名前'], score: Number(v), max: m });
+      });
+      const test = td ? tn / td * 100 : null;
+      // 宿題（成績に入れる宿題で、この観点のもの）：締切を過ぎて未提出なら0点、締切前の未提出は数えない
+      let hn = 0, hd = 0; const hdetail = [];
+      HW.forEach(function (l) {
+        if (l.hwKanten !== k) return;
+        const e = (hwRes[l.id] || {})[s.email];
+        const sb = (hwSubs[l.id] || {})[s.email];
+        const v = e ? hwValue_(l, e, sb && sb.late) : null;
+        if (v === 'exempt') { hdetail.push({ name: l.content, st: '免除' }); return; }
+        if (v) { hn += v[0]; hd += v[1]; hdetail.push({ name: l.content, score: v[0], max: v[1], st: sb && sb.late && l.latePenalty ? '遅れ減点' : '' }); return; }
+        const past = new Date(l.deadline + 'T23:59:59+09:00') < new Date();
+        if (past && !e) { hd += 1; hdetail.push({ name: l.content, score: 0, max: 1, st: '未提出' }); }
+      });
+      const hw = hd ? hn / hd * 100 : null;
+      // 合わせる（資料がある種類だけで割合を配分）
+      const part = { 'ノート': note, 'テスト': test, '宿題': hw };
+      let wn = 0, wd = 0;
+      SOURCES.forEach(function (src) { if (part[src] != null && W[k][src] > 0) { wn += W[k][src] * part[src]; wd += W[k][src]; } });
+      const rate = wd ? wn / wd : null;
+      out.k[k] = { note: note, test: test, hw: hw, hdetail: hdetail, rate: rate, abc: abc_(rate, cut), border: rate != null && (Math.abs(rate - cut.A) <= 3 || Math.abs(rate - cut.B) <= 3),
+        unrated: unrated, notes: n, detail: detail, tdetail: tdetail };
+    });
+    return out;
+  });
+  return { cls: cls, term: term, kanten: K, short: short, cut: cut, weights: W, lessons: L.length, tests: tests.length, rows: rows };
+}
+
+/** 重みの保存：rows = [{ kanten, source, ratio }] */
+function api_saveWeights(term, rows) {
+  requireTeacher_();
+  const K = kantenList_();
+  withLock_(function () {
+    rows.forEach(function (r) {
+      if (K.indexOf(r.kanten) < 0 || SOURCES.indexOf(r.source) < 0) return;
+      const v = Number(r.ratio); if (!(v >= 0 && v <= 100)) throw new Error('割合は0〜100の数で入れてください。');
+      upsert_('重み', ['学期', '観点', '資料の種類'], { '学期': Number(term), '観点': r.kanten, '資料の種類': r.source, '割合': v });
+    });
+  });
+  return weights_(term);
+}
+/** 判定の境目の保存 */
+function api_saveCutoffs(a, b) {
+  requireTeacher_();
+  a = Number(a); b = Number(b);
+  if (!(a > b && b > 0 && a <= 100)) throw new Error('境目は「Bの境目 < Aの境目 ≦ 100」になるように入れてください。');
+  withLock_(function () { setSetting_('判定の境目A', a); setSetting_('判定の境目B', b); });
+  return cutoffs_();
+}
+
+/* ----- テストの点数の貼り付け ----- */
+
+/** Excel から貼った文字を表にする（タブ区切り。全角数字や空白も直す） */
+function parsePaste_(text) {
+  const z2h = function (v) { return String(v).replace(/[０-９．－]/g, function (c) { return String.fromCharCode(c.charCodeAt(0) - 0xFEE0); }).replace(/　/g, ' ').trim(); };
+  return String(text || '').replace(/\r/g, '').split('\n').filter(function (l) { return l.trim() !== ''; })
+    .map(function (l) { return l.split('\t').map(z2h); });
+}
+function normName_(s) { return String(s || '').replace(/[\s　]/g, ''); }
+
+/**
+ * 貼り付けの確認。見出しから列を推測し（map で上書きできる）、出席番号で照合して氏名も確かめる。
+ * 返す：{ head, map, rows:[{no,name,email,scores:{観点:値|''},ng}], blanks, errors }
+ */
+function api_testPreview(cls, text, map) {
+  requireTeacher_();
+  const K = kantenList_(), short = kantenShort_(K);
+  const t = parsePaste_(text);
+  if (t.length < 2) throw new Error('見出しの行と、1人分以上の行を貼り付けてください。');
+  const head = t[0];
+  const find = function (re) { for (let i = 0; i < head.length; i++) if (re.test(head[i])) return i; return -1; };
+  const m = map || {};
+  if (m.no === undefined) m.no = find(/番号|番$|^No/i);
+  if (m.name === undefined) m.name = find(/氏名|名前/);
+  if (m.cls === undefined) m.cls = find(/^組|学級|クラス/);
+  K.forEach(function (k, i) {
+    if (m[k] !== undefined) return;
+    m[k] = find(new RegExp('^(' + short[i] + '|' + k.replace(/[・]/g, '.?') + ')'));
+    if (m[k] < 0) m[k] = find(new RegExp(short[i]));
+  });
+  if (m.no < 0) throw new Error('出席番号の列が見つかりません。見出しに「番号」と入れるか、列を選んでください。');
+  const roster = loadRoster_().filter(function (s) { return s.active; });
+  const errors = [], blanks = [];
+  const rows = t.slice(1).map(function (r) {
+    const no = Number(String(r[m.no] || '').replace(/[^0-9]/g, ''));
+    let c = cls;
+    if (m.cls >= 0 && r[m.cls]) { const v = String(r[m.cls]).replace(/組/, ''); const hit = roster.filter(function (s) { return classLabel_(s).slice(-v.length) === v; })[0]; if (hit) c = classLabel_(hit); }
+    const s = roster.filter(function (x) { return classLabel_(x) === c && x.no === no; })[0];
+    const o = { no: no, cls: c, name: m.name >= 0 ? r[m.name] : '', email: s ? s.email : '', rosterName: s ? s.name : '', scores: {}, ng: '' };
+    if (!s) o.ng = c + 'の' + no + '番が名簿にいません';
+    else if (m.name >= 0 && r[m.name] && normName_(r[m.name]) !== normName_(s.name)) o.ng = '名前が名簿と違います（名簿：' + s.name + '）';
+    K.forEach(function (k) {
+      if (m[k] < 0) return;
+      const v = String(r[m[k]] === undefined ? '' : r[m[k]]).replace(/,/g, '.');
+      if (v === '') { o.scores[k] = ''; blanks.push(no + '番'); return; }
+      if (isNaN(Number(v))) { o.scores[k] = v; o.ng = o.ng || ('「' + v + '」は数ではありません'); return; }
+      o.scores[k] = Number(v);
+    });
+    if (o.ng) errors.push(no + '番：' + o.ng);
+    return o;
+  });
+  const uniq = {}; blanks.forEach(function (b) { uniq[b] = 1; });
+  return { head: head, map: m, kanten: K, rows: rows, blanks: Object.keys(uniq), errors: errors };
+}
+
+/** テストの取り込み。meta = { id?, name, term, date, max:{観点:満点} }。名前の食い違いなどがあれば止める */
+function api_testImport(cls, text, map, meta) {
+  requireTeacher_();
+  const pv = api_testPreview(cls, text, map);
+  if (pv.errors.length) throw new Error('直してから取り込んでください：' + pv.errors.slice(0, 3).join(' ／ '));
+  if (!meta || !meta.name) throw new Error('テストの名前を入れてください。');
+  const K = kantenList_(), short = kantenShort_(K);
+  const used = K.filter(function (k) { return pv.map[k] >= 0; });
+  used.forEach(function (k) {
+    const mx = Number(meta.max && meta.max[k]);
+    if (!(mx > 0)) throw new Error(k + 'の満点を入れてください。');
+    pv.rows.forEach(function (r) { if (r.scores[k] !== '' && r.scores[k] > mx) throw new Error(r.no + '番の' + k + '（' + r.scores[k] + '）が満点（' + mx + '）より大きいです。'); });
+  });
+  return withLock_(function () {
+    let id = meta.id;
+    const rec = { '名前': meta.name, '学期': Number(meta.term) || currentTerm_(), '実施日': meta.date ? new Date(meta.date) : '' };
+    K.forEach(function (k, i) { if (meta.max && meta.max[k] !== undefined && meta.max[k] !== '') rec['満点（' + short[i] + '）'] = Number(meta.max[k]); });
+    if (!id) { const same = readTable_('テスト').filter(function (t) { return t['名前'] === meta.name && Number(t['学期']) === rec['学期']; })[0]; id = same ? same['テストID'] : newId_('X'); }
+    rec['テストID'] = id;
+    upsert_('テスト', ['テストID'], rec);
+    // その生徒・観点の行を入れ替える
+    const sh = sheet_('テスト得点');
+    const v = sh.getDataRange().getValues(), head = v[0].map(String), ci = head.indexOf('テストID'), ce = head.indexOf('メールアドレス'), ck = head.indexOf('観点');
+    const mine = {}; pv.rows.forEach(function (r) { mine[r.email] = 1; });
+    const keep = [v[0]].concat(v.slice(1).filter(function (row) { return !(row[ci] === id && mine[String(row[ce]).toLowerCase()] && used.indexOf(row[ck]) >= 0); }));
+    const add = [];
+    pv.rows.forEach(function (r) { used.forEach(function (k) { const o = { 'テストID': id, 'メールアドレス': r.email, '観点': k, '得点': r.scores[k] }; add.push(head.map(function (h) { return o[h] === undefined ? '' : o[h]; })); }); });
+    sh.clearContents();
+    const all = keep.concat(add);
+    sh.getRange(1, 1, all.length, head.length).setValues(all);
+    return { id: id, count: pv.rows.length, blanks: pv.blanks.length };
+  });
+}
+
+/* ----- 組み合わせ表と評定 ----- */
+/*
+ * 組み合わせ表：「組み合わせ」は順不同の3文字（例 AAB）。評定の候補「4,5」、付箋が必要な評定「4」、
+ * 並びの例外「ACA×,BBA▲」（並びは 知・思・態 の順）。表が空のときは設定例を入れる（あとでシートで直せる）。
+ */
+const COMBO_EXAMPLE = [
+  ['AAA', '5', '', ''], ['AAB', '4,5', '', ''], ['AAC', '3,4', '3,4', 'ACA×,CAA×'], ['ABB', '3,4', '4', 'BBA▲'],
+  ['ABC', '3', '', 'ACB▲,BAC×,BCA×,CAB×,CBA×'], ['BBB', '3', '', ''], ['BBC', '2,3', '2', ''], ['ACC', '2,3', '2,3', 'CCA×'],
+  ['BCC', '1,2', '', 'CCB▲'], ['CCC', '1', '', '']
+];
+const YEAREND_EXAMPLE = [
+  ['AAA', 'A', ''], ['AAB', 'A,B', 'B'], ['AAC', 'B', 'B'], ['ABB', 'B', ''], ['ABC', 'B', ''], ['BBB', 'B', ''],
+  ['BBC', 'B,C', 'C'], ['ACC', 'B,C', 'B,C'], ['BCC', 'C,B', 'B'], ['CCC', 'C', '']
+];
+function sortKey_(p) { return String(p).split('').sort().join(''); }
+function list_(v) { return String(v || '').split(/[,、\s]+/).map(function (x) { return x.trim(); }).filter(String); }
+function comboTable_() {
+  let rows = readTable_('組み合わせ表');
+  if (!rows.length) {
+    withLock_(function () { appendRows_('組み合わせ表', COMBO_EXAMPLE.map(function (r) { return { '組み合わせ': r[0], '評定の候補': r[1], '付箋が必要な評定': r[2], '並びの例外': r[3] }; })); });
+    rows = readTable_('組み合わせ表');
+  }
+  const t = {};
+  rows.forEach(function (r) {
+    const ex = {};
+    list_(r['並びの例外']).forEach(function (e) { const m = e.match(/^([ABC]{3})\s*([×▲○])$/); if (m) ex[m[1]] = m[2]; });
+    t[sortKey_(r['組み合わせ'])] = { key: String(r['組み合わせ']), cands: list_(r['評定の候補']).map(Number), tag: list_(r['付箋が必要な評定']).map(Number), ex: ex };
+  });
+  return t;
+}
+function yearEndTable_() {
+  let rows = readTable_('学年末表');
+  if (!rows.length) {
+    withLock_(function () { appendRows_('学年末表', YEAREND_EXAMPLE.map(function (r) { return { '学期の組み合わせ': r[0], '学年末': r[1], '付箋が必要な値': r[2] }; })); });
+    rows = readTable_('学年末表');
+  }
+  const t = {};
+  rows.forEach(function (r) { t[sortKey_(r['学期の組み合わせ'])] = { vals: list_(r['学年末']), tag: list_(r['付箋が必要な値']) }; });
+  return t;
+}
+/**
+ * 判定：p は 知・思・態 の並び（例 'ABA'）、g は評定。
+ * ○＝そのままでよい ／ ▲＝理由を書いた付箋が必要 ／ ×＝付けられない
+ */
+function judge_(T, p, g) {
+  const row = T[sortKey_(p)];
+  if (!row) return { mark: '×', why: 'この組み合わせは表にありません' };
+  if (row.ex[p] === '×') return { mark: '×', why: p + ' の並びは付けられません' };
+  if (g === '' || g == null) return { mark: '', why: '' };
+  g = Number(g);
+  if (row.cands.indexOf(g) < 0) return { mark: '×', why: sortKey_(p) + ' の評定は ' + row.cands.join('か') };
+  if (row.tag.indexOf(g) >= 0) return { mark: '▲', why: sortKey_(p) + ' で ' + g + ' は付箋が必要' };
+  if (row.ex[p] === '▲') return { mark: '▲', why: p + ' の並びは付箋が必要' };
+  const r = { A: 3, B: 2, C: 1 };
+  if (p.length === 3 && r[p[2]] > r[p[0]] && r[p[2]] > r[p[1]]) return { mark: '▲', why: '態が他の2観点より上' };
+  return { mark: '○', why: '' };
+}
+/** 候補の中で付箋なしで付けられるものが1つだけなら、それを最初の案にする */
+function suggestGrade_(T, p) {
+  const row = T[sortKey_(p)]; if (!row || row.ex[p] === '×') return '';
+  const ok = row.cands.filter(function (g) { return judge_(T, p, g).mark === '○'; });
+  return ok.length === 1 ? ok[0] : (row.cands.length === 1 ? row.cands[0] : '');
+}
+
+/** 学年末：1〜3学期の観点から出した学年末の観点に、付箋が必要な値が入っていれば ▲ にする */
+function yearEndTag_(YT, terms, email, abc) {
+  const why = [];
+  [0, 1, 2].forEach(function (i) {
+    const v = terms.map(function (t) { return t[email] ? t[email].k[i] : ''; }).join('');
+    const row = YT[sortKey_(v)];
+    if (row && row.tag.indexOf(abc[i]) >= 0) why.push(['知', '思', '態'][i] + '（' + v + '→' + abc[i] + '）');
+  });
+  return why.length ? '学年末の観点に付箋が必要：' + why.join('、') : '';
+}
+function termKey_(term) { return term === 4 || term === '4' || term === '学年末' ? '学年末' : Number(term); }
+function savedResults_(year, term) {
+  const out = {};
+  readTable_('学期結果').forEach(function (r) {
+    if (String(r['年度']) !== String(year) || String(r['学期']) !== String(termKey_(term))) return;
+    out[String(r['メールアドレス']).toLowerCase()] = { k: [r['知'], r['思'], r['態']].map(String), grade: r['評定'] === '' ? '' : Number(r['評定']), manual: String(r['手で変えた']).toUpperCase() === 'TRUE', memo: String(r['理由メモ'] || '') };
+  });
+  return out;
+}
+
+/**
+ * 評定の画面：集計のA/B/C、保存した学期結果、前の学期、判定。
+ * 学期 4 は学年末（1〜3学期の結果から学年末の観点を出す）。
+ */
+function api_gradeResults(cls, term) {
+  requireTeacher_();
+  term = Number(term);
+  const T = comboTable_(), year = String(getSetting_('年度') || '');
+  const K = kantenList_();
+  const saved = savedResults_(year, term), prev = term > 1 ? savedResults_(year, term === 4 ? 3 : term - 1) : {};
+  const YE = term === 4 ? { t: yearEndTable_(), terms: [savedResults_(year, 1), savedResults_(year, 2), savedResults_(year, 3)] } : null;
+  let base = {};
+  if (term === 4) {
+    const YT = yearEndTable_(), t1 = savedResults_(year, 1), t2 = savedResults_(year, 2), t3 = savedResults_(year, 3);
+    classStudents_(cls).forEach(function (s) {
+      const ks = [0, 1, 2].map(function (i) {
+        const v = [t1, t2, t3].map(function (t) { return t[s.email] ? t[s.email].k[i] : ''; });
+        if (v.some(function (x) { return !/^[ABC]$/.test(x); })) return { abc: '', from: v.join(''), tag: false };
+        const row = YT[sortKey_(v.join(''))] || { vals: [], tag: [] };
+        return { abc: row.vals[0] || '', from: v.join(''), alt: row.vals.slice(1), tag: row.tag.indexOf(row.vals[0]) >= 0, tags: row.tag };
+      });
+      base[s.email] = { no: s.no, name: s.name, abc: ks.map(function (x) { return x.abc; }), info: ks };
+    });
+  } else {
+    api_gradeSummary(cls, term).rows.forEach(function (r) {
+      base[r.email] = { no: r.no, name: r.name, abc: K.map(function (k) { return r.k[k].abc; }), rate: K.map(function (k) { return r.k[k].rate; }), border: K.map(function (k) { return r.k[k].border; }) };
+    });
+  }
+  const order = { A: 3, B: 2, C: 1 };
+  const rows = classStudents_(cls).map(function (s) {
+    const b = base[s.email] || { abc: ['', '', ''] }, sv = saved[s.email];
+    const abc = sv ? sv.k : b.abc;
+    const p = abc.join('');
+    const full = /^[ABC]{3}$/.test(p);
+    const grade = sv ? sv.grade : (full ? suggestGrade_(T, p) : '');
+    const j = full ? judge_(T, p, grade) : { mark: '', why: '観点がそろっていません' };
+    // 前の学期から2段階変わったら知らせる
+    const warn = [];
+    const pv = prev[s.email];
+    if (pv && term !== 4) {
+      if (pv.grade !== '' && grade !== '' && Math.abs(Number(pv.grade) - Number(grade)) >= 2) warn.push('評定が ' + pv.grade + '→' + grade);
+      abc.forEach(function (x, i) { if (order[x] && order[pv.k[i]] && Math.abs(order[x] - order[pv.k[i]]) >= 2) warn.push(['知', '思', '態'][i] + 'が ' + pv.k[i] + '→' + x); });
+    }
+    if (term === 4 && full && j.mark !== '×') {
+      const yt = yearEndTag_(YE.t, YE.terms, s.email, abc);
+      if (yt) { j.mark = '▲'; j.why = (j.why ? j.why + '。' : '') + yt; }
+    }
+    const row = T[sortKey_(p)];
+    return { email: s.email, no: s.no, name: s.name, calc: b.abc, rate: b.rate || null, border: b.border || null, info: b.info || null,
+      abc: abc, grade: grade, cands: row ? row.cands : [], mark: j.mark, why: j.why, warn: warn, saved: !!sv, manual: sv ? sv.manual : false, memo: sv ? sv.memo : '',
+      prev: pv ? { abc: pv.k.join(''), grade: pv.grade } : null };
+  });
+  return { cls: cls, term: term, rows: rows, combos: Object.keys(T).map(function (k) { return { key: T[k].key, cands: T[k].cands, tag: T[k].tag, ex: T[k].ex }; }) };
+}
+
+/** 1人分の学期結果を保存（押した瞬間に）。▲・手で変えた・2段階の変化には理由メモが要る */
+function api_saveTermResult(o) {
+  requireTeacher_();
+  const T = comboTable_(), year = String(getSetting_('年度') || '');
+  const p = (o.abc || []).join('');
+  if (!/^[ABC]{3}$/.test(p)) throw new Error('3つの観点をA・B・Cで入れてください。');
+  const g = o.grade === '' || o.grade == null ? '' : Number(o.grade);
+  const j = g === '' ? { mark: '' } : judge_(T, p, g);
+  if (j.mark === '×') throw new Error('この組み合わせでは付けられない評定です（' + j.why + '）。');
+  if (termKey_(o.term) === '学年末' && j.mark !== '×') {
+    const yt = yearEndTag_(yearEndTable_(), [savedResults_(year, 1), savedResults_(year, 2), savedResults_(year, 3)], String(o.email).toLowerCase(), o.abc);
+    if (yt) { j.mark = '▲'; j.why = (j.why ? j.why + '。' : '') + yt; }
+  }
+  withLock_(function () {
+    upsert_('学期結果', ['年度', '学期', 'メールアドレス'], { '年度': year, '学期': termKey_(o.term), 'メールアドレス': String(o.email).toLowerCase(),
+      '知': o.abc[0], '思': o.abc[1], '態': o.abc[2], '評定': g, '手で変えた': !!o.manual, '理由メモ': o.memo || '' });
+  });
+  return { mark: j.mark, why: j.why || '' };
+}
+
+/** 1・2学期などの結果の貼り付け（番号・氏名・知・思・態・評定）。preview=true なら確かめるだけ */
+function api_importTermResults(cls, term, text, preview) {
+  requireTeacher_();
+  const t = parsePaste_(text);
+  if (t.length < 2) throw new Error('見出しの行と、1人分以上の行を貼り付けてください。');
+  const head = t[0];
+  const find = function (re) { for (let i = 0; i < head.length; i++) if (re.test(head[i])) return i; return -1; };
+  const m = { no: find(/番号|番$|^No/i), name: find(/氏名|名前/), k: [find(/^知/), find(/^思/), find(/^態|^主/)], grade: find(/評定/) };
+  if (m.no < 0) throw new Error('出席番号の列が見つかりません（見出しに「番号」と入れてください）。');
+  if (m.k.some(function (i) { return i < 0; })) throw new Error('「知」「思」「態」の列が見つかりません。');
+  const roster = classStudents_(cls), errors = [];
+  const rows = t.slice(1).map(function (r) {
+    const no = Number(String(r[m.no]).replace(/[^0-9]/g, ''));
+    const s = roster.filter(function (x) { return x.no === no; })[0];
+    const abc = m.k.map(function (i) { return String(r[i] || '').toUpperCase().replace(/[ＡＢＣ]/g, function (c) { return String.fromCharCode(c.charCodeAt(0) - 0xFEE0); }); });
+    const g = m.grade >= 0 ? String(r[m.grade] || '') : '';
+    let ng = '';
+    if (!s) ng = no + '番が名簿にいません';
+    else if (m.name >= 0 && r[m.name] && normName_(r[m.name]) !== normName_(s.name)) ng = '名前が名簿と違います（名簿：' + s.name + '）';
+    else if (!/^[ABC]{3}$/.test(abc.join(''))) ng = '観点はA・B・Cで入れてください';
+    else if (g && !/^[1-5]$/.test(g)) ng = '評定は1〜5で入れてください';
+    if (ng) errors.push(no + '番：' + ng);
+    return { no: no, name: s ? s.name : (m.name >= 0 ? r[m.name] : ''), email: s ? s.email : '', abc: abc, grade: g, ng: ng };
+  });
+  if (preview || errors.length) return { rows: rows, errors: errors, done: false };
+  const year = String(getSetting_('年度') || '');
+  withLock_(function () {
+    rows.forEach(function (r) {
+      upsert_('学期結果', ['年度', '学期', 'メールアドレス'], { '年度': year, '学期': termKey_(term), 'メールアドレス': r.email, '知': r.abc[0], '思': r.abc[1], '態': r.abc[2], '評定': r.grade === '' ? '' : Number(r.grade), '手で変えた': false, '理由メモ': '取り込み' });
+    });
+  });
+  return { rows: rows, errors: [], done: true, count: rows.length };
+}
+
+/** テストを消す（点数も） */
+function api_deleteTest(id) {
+  requireTeacher_();
+  withLock_(function () {
+    ['テスト', 'テスト得点'].forEach(function (name) {
+      const sh = sheet_(name), v = sh.getDataRange().getValues(), c = v[0].map(String).indexOf('テストID');
+      for (let r = v.length - 1; r >= 1; r--) if (v[r][c] === id) sh.deleteRow(r + 1);
+    });
+  });
+  return true;
+}
+
+/* =====================================================================
+ * 7. 開発版だけの道具（架空の生徒 @example.invalid にしか使えない）
+ * ===================================================================== */
+
+/** 架空の生徒の今日のページに図を書き足し、一部の生徒は提出したことにする */
+function api_devSimulate(lessonId, submitRate, noSubmit) {
+  requireTeacher_();
+  const lesson = lessons_().filter(function (l) { return l.id === lessonId; })[0];
+  if (!lesson) throw new Error('授業が見つかりません。');
+  const pages = lessonPages_(lessonId);
+  const roster = loadRoster_();
+  const t0 = Date.now();
+  let drawn = 0, submitted = 0;
+  Object.keys(pages).filter(function (e) { return /@example\.invalid$/.test(e); }).forEach(function (e) {
+    if (Date.now() - t0 > JOB_LIMIT_MS) return;
+    const p = pages[e];
+    const pres = SlidesApp.openById(p.fileId);
+    const sl = pres.getSlideById(p.pageId);
+    if (!sl) return;
+    for (let k = 0; k < 2; k++) {
+      const x = 40 + Math.random() * 560, y = 70 + Math.random() * 280;
+      const shape = sl.insertShape(Math.random() < 0.5 ? SlidesApp.ShapeType.ELLIPSE : SlidesApp.ShapeType.RECTANGLE, x, y, 40 + Math.random() * 80, 30 + Math.random() * 60);
+      shape.getFill().setSolidFill(['#f4c7c3', '#c6e2f5', '#d4edcf', '#fbe7b5'][Math.floor(Math.random() * 4)]);
+    }
+    sl.insertTextBox('予想：' + ['電流が流れる', '針がふれる', '向きが変わる', '強くなる'][Math.floor(Math.random() * 4)], 40 + Math.random() * 300, 330, 260, 30);
+    pres.saveAndClose();
+    drawn++;
+    const s = roster.filter(function (x) { return x.email === e; })[0];
+    if (!noSubmit && s && Math.random() < (submitRate == null ? 0.6 : submitRate)) {
+      const big = UrlFetchApp.fetch(thumb_(p.fileId, p.pageId, 'LARGE')).getBlob().setName('p1.png');
+      saveSubmission_({ email: e, student: s }, lessonId, 'スライド', [big], null);
+      submitted++;
+    }
+  });
+  return { drawn: drawn, submitted: submitted };
+}
+
+/** 開発版の道具：アプリの中の「名簿」シートに「性別」の列を足し、架空の生徒（@example.invalid）の行だけに名前から男・女を入れる */
+const DUMMY_SEX_ = { 'ゆい': '女', 'そうた': '男', 'はるか': '女', 'れん': '男', 'みお': '女', 'ひなた': '女', 'あおい': '女', 'だいき': '男', 'さくら': '女', 'ゆうと': '男', 'りこ': '女', 'かいと': '男', 'ほのか': '女', 'はると': '男', 'めい': '女', 'こうき': '男', 'ゆな': '女', 'しょう': '男', 'あかり': '女', 'りく': '男', 'ことね': '女', 'たくみ': '男', 'まな': '女', 'ひろと': '男', 'えま': '女', 'そら': '男', 'いちか': '女', 'けんた': '男', 'のあ': '女', 'ゆうま': '男', 'みゆ': '女', 'かな': '女', 'しゅん': '男', 'あやね': '女', 'つばさ': '男' };
+function api_devAddSex() {
+  requireTeacher_();
+  if (String(getSetting_('名簿の参照先') || '').trim()) throw new Error('名簿がほかのファイルにあるときは使えません。');
+  if (!loadRoster_().some(function (x) { return /@example\.invalid$/.test(x.email); })) throw new Error('架空の名簿のときだけ使えます。');
+  let n = 0;
+  withLock_(function () {
+    const sh = sheet_('名簿'), v = sh.getDataRange().getValues(), head = v[0].map(String);
+    let sc = head.indexOf('性別'); if (sc < 0) { sc = head.length; sh.getRange(1, sc + 1).setValue('性別'); }
+    const ec = head.indexOf('メールアドレス'), nc = head.indexOf('氏名'), out = [];
+    for (let r = 1; r < v.length; r++) {
+      const em = String(v[r][ec] || ''), cur = sc < v[r].length ? v[r][sc] : '';
+      if (!/@example\.invalid$/i.test(em)) { out.push([cur]); continue; } // 架空の生徒だけ
+      const giv = String(v[r][nc] || '').split(/[\s　]+/).pop();
+      out.push([DUMMY_SEX_[giv] || (r % 2 ? '男' : '女')]); n++;
+    }
+    if (out.length) sh.getRange(2, sc + 1, out.length, 1).setValues(out);
+  });
+  CacheService.getScriptCache().removeAll(['roster', 'settings']);
+  return n;
+}
+/** 名簿に架空の生徒がいるか（開発版の道具を出すかどうか） */
+function api_isDevRoster() {
+  requireTeacher_();
+  return loadRoster_().some(function (s) { return /@example\.invalid$/.test(s.email); });
+}
+
+/**
+ * 開発版の自動の動作確認用の入口：?p=devapi&fn=api_xxx&args=[...]（JSON）
+ * 先生が呼んだときで、名簿に架空の生徒がいるときだけ動く（本番の名簿では動かない）。
+ * 画面から google.script.run で呼べる処理と同じものを呼ぶだけ。
+ */
+function devApi_(q) {
+  let out;
+  try {
+    migrate_();
+    const me = whoAmI_();
+    if (!me.isTeacher) throw new Error('先生だけが使えます。');
+    if (!loadRoster_().some(function (s) { return /@example\.invalid$/.test(s.email); })) throw new Error('架空の名簿のときだけ使えます。');
+    const fn = String(q.fn || '');
+    if (fn === 'evalUrl') return ContentService.createTextOutput(JSON.stringify({ ok: true, result: evalUrl_('eval') })).setMimeType(ContentService.MimeType.JSON);
+    if (!/^api_\w+$/.test(fn) || typeof globalThis[fn] !== 'function') throw new Error('関数が見つかりません：' + fn);
+    const args = q.args ? JSON.parse(q.args) : [];
+    const t0 = Date.now();
+    out = { ok: true, ms: 0, result: globalThis[fn].apply(null, args) };
+    out.ms = Date.now() - t0;
+  } catch (err) {
+    out = { ok: false, error: String(err && err.message || err), stack: String(err && err.stack || '') };
+  }
+  return ContentService.createTextOutput(JSON.stringify(out)).setMimeType(ContentService.MimeType.JSON);
+}
+
+/** 開発用：どのサービスの権限が使えるかを調べる */
+/** 先生：ページの記録から、消えたノートの記録を作り直す（同時に書き込んで消えた分の修復）。返す：作り直した数 */
+function api_repairNoteRows() {
+  requireTeacher_();
+  const L = {}; lessons_().forEach(function (l) { L[l.id] = l; });
+  return withLock_(function () {
+    const have = {}; readTable_('ノート').forEach(function (r) { have[r['単元ID'] + '|' + String(r['メールアドレス']).toLowerCase()] = 1; });
+    const add = [];
+    readTable_('ノートページ').forEach(function (r) {
+      const l = L[r['授業ID']]; if (!l || !l.unitId) return;
+      const k = l.unitId + '|' + String(r['メールアドレス']).toLowerCase();
+      if (have[k]) return; have[k] = 1;
+      add.push({ '単元ID': l.unitId, 'メールアドレス': String(r['メールアドレス']).toLowerCase(), 'ファイルID': r['ファイルID'], '作成日': nowText_() });
+    });
+    appendRows_('ノート', add);
+    return add.length;
+  });
+}
+/** 開発用：途中で止まっている作業のID */
+function api_devJobs() { requireTeacher_(); return Object.keys(PropertiesService.getScriptProperties().getProperties()).filter(function (k) { return /^job_/.test(k); }).map(function (k) { return k.slice(4); }); }
+function api_devProbe() {
+  requireTeacher_();
+  const t = function (name, f) { try { f(); return name + ':OK'; } catch (e) { return name + ':' + e.message.slice(0, 80); } };
+  return [
+    t('sheet', function () { SpreadsheetApp.getActive().getName(); }),
+    t('drive', function () { DriveApp.getRootFolder().getName(); }),
+    t('slidesApp', function () { SlidesApp.openById('x'); }),
+    t('slidesAdv', function () { Slides.Presentations.get('x'); }),
+    t('fetch', function () { UrlFetchApp.fetch('https://www.google.com', { muteHttpExceptions: true }); }),
+    t('token', function () { ScriptApp.getOAuthToken(); })
+  ];
+}
+
+/** 開発用：スライドの各ページの画像URL（見た目の確認用） */
+function api_devThumbs(fileId) {
+  requireTeacher_();
+  return (Slides.Presentations.get(fileId, { fields: 'slides.objectId' }).slides || []).map(function (s) { return thumb_(fileId, s.objectId, 'LARGE'); });
+}
+
+/** 開発用：架空の生徒の、その授業のページの画像URL（大・小） */
+function api_devPageThumbs(lessonId) {
+  requireTeacher_();
+  const pages = lessonPages_(lessonId), out = {};
+  Object.keys(pages).filter(function (e) { return /@example\.invalid$/.test(e); }).forEach(function (e) {
+    out[e] = { large: thumb_(pages[e].fileId, pages[e].pageId, 'LARGE') };
+  });
+  return out;
+}
+/** 開発用：架空の生徒として画像を提出する（data URL） */
+function api_devSubmitAs(email, lessonId, images, thumb) {
+  requireTeacher_();
+  if (!/@example\.invalid$/.test(email)) throw new Error('架空の生徒だけです。');
+  const s = loadRoster_().filter(function (x) { return x.email === email; })[0];
+  if (!s) throw new Error('名簿にいません。');
+  const blobs = images.map(function (d, i) { return dataUrlBlob_(d, 'p' + (i + 1) + '.png'); });
+  return saveSubmission_({ email: email, student: s }, lessonId, 'スライド', blobs, thumb ? dataUrlBlob_(thumb, 'thumb.png') : null);
+}
+
+/** 開発用：名前に「方眼」が入るページ（グラフ用を除く）の背景を、全面の方眼に置き換える */
+function api_devRegrid() {
+  requireTeacher_();
+  const ctx = {}, done = [];
+  readTable_('テンプレート').forEach(function (r) {
+    if (r['種類'] !== 'ページ' || !/方眼/.test(r['名前']) || /グラフ/.test(r['名前'])) return;
+    const pres = SlidesApp.openById(r['ファイルID']), sl = pres.getSlideById(r['ページID']);
+    if (!sl) return;
+    gridBg_(sl, FULL_GRID, ctx); pres.saveAndClose(); done.push(r['名前']);
+  });
+  return done;
+}
+
+/** 今あるページのテンプレートのメモ欄を、すべて「テンプレート：名前」に書き直す */
+function api_rewriteTemplateNotes() {
+  requireTeacher_();
+  const byFile = {};
+  readTable_('テンプレート').forEach(function (r) { if (r['種類'] === 'ページ' && r['ページID']) (byFile[r['ファイルID']] = byFile[r['ファイルID']] || []).push(r); });
+  let n = 0; const ng = [];
+  Object.keys(byFile).forEach(function (f) {
+    try {
+      const pres = SlidesApp.openById(f);
+      byFile[f].forEach(function (r) { const sl = pres.getSlideById(r['ページID']); if (sl) { sl.getNotesPage().getSpeakerNotesShape().getText().setText(NOTE_PREFIX + r['名前']); n++; } else ng.push(r['名前']); });
+      pres.saveAndClose();
+    } catch (e) { byFile[f].forEach(function (r) { ng.push(r['名前']); }); }
+  });
+  return { done: n, ng: ng };
+}
+
+/** 開発用：架空の名簿にクラスを足す（1年A・2年B・3年A と、学年をまたぐ特別支援学級「ひまわり」） */
+function api_devAddDummyClasses() {
+  requireTeacher_();
+  if (!loadRoster_().some(function (x) { return /@example\.invalid$/.test(x.email); })) throw new Error('架空の名簿のときだけ使えます。');
+  const sur = ['青木', '石田', '上野', '遠藤', '大西', '加藤', '木村', '久保', '小池', '斉藤', '佐野', '島田', '杉山', '高橋', '田村', '千葉', '土屋', '中川', '西村', '野口', '橋本', '平井', '福田', '藤本', '堀', '前田', '松井', '三浦', '宮崎', '村上'];
+  const giv = ['ゆい', 'そうた', 'はるか', 'れん', 'みお', 'ひなた', 'あおい', 'だいき', 'さくら', 'ゆうと', 'りこ', 'かいと', 'ほのか', 'はると', 'めい', 'こうき', 'ゆな', 'しょう', 'あかり', 'りく'];
+  const have = {}; readTable_('名簿').forEach(function (r) { have[String(r['メールアドレス']).toLowerCase()] = 1; });
+  const rows = [];
+  const add = function (tag, grade, cls, clsNo, n, k0) {
+    for (let i = 1; i <= n; i++) {
+      const email = 'dummy' + tag + String(i).padStart(2, '0') + '@example.invalid';
+      if (have[email]) continue;
+      rows.push({ 'メールアドレス': email, '生徒番号': grade * 1000 + clsNo * 100 + i, '学年': grade, '学級': cls, '氏名': sur[(i + k0) % sur.length] + ' ' + giv[(i * 3 + k0) % giv.length] });
+    }
+  };
+  add('1a', 1, 'A', 1, 30, 1); add('2b', 2, 'B', 2, 30, 5); add('3a', 3, 'A', 1, 30, 9);
+  add('h1', 1, 'ひまわり', 8, 2, 13); add('h2', 2, 'ひまわり', 8, 2, 17); add('h3', 3, 'ひまわり', 8, 1, 21);
+  withLock_(function () {
+    appendRows_('名簿', rows);
+    const cur = String(getSetting_('学年をまたぐ学級') || '');
+    if (cur.split(/[,、\s]+/).indexOf('ひまわり') < 0) setSetting_('学年をまたぐ学級', cur ? cur + ',ひまわり' : 'ひまわり');
+  });
+  CacheService.getScriptCache().remove('roster');
+  return { added: rows.length, classes: api_classChoices().all };
+}
+
+/** 開発用：宿題に、架空の生徒の何割かが写真で提出したことにする（写真の代わりにノートの最新のページの画像） */
+function api_devSubmitHomework(lessonId, rate) {
+  requireTeacher_();
+  const l = lessons_().filter(function (x) { return x.id === lessonId && x.hw; })[0];
+  if (!l) throw new Error('宿題が見つかりません。');
+  const last = lessons_().filter(function (x) { return x.cls === l.cls && !x.hw && !x.home; }).sort(function (a, b) { return b.date - a.date; })[0];
+  if (!last) throw new Error('このクラスの授業のページがないので、写真の代わりが作れません。');
+  const pages = lessonPages_(last.id), have = latestSubs_(lessonId), t0 = Date.now();
+  let n = 0;
+  classStudents_(l.cls).forEach(function (s) {
+    if (!/@example\.invalid$/.test(s.email) || have[s.email] || !pages[s.email] || Math.random() > (rate || 0.6) || Date.now() - t0 > JOB_LIMIT_MS) return;
+    const blob = UrlFetchApp.fetch(thumb_(pages[s.email].fileId, pages[s.email].pageId, 'MEDIUM')).getBlob().setName('p1.png');
+    saveSubmission_({ email: s.email, student: s }, lessonId, '写真', [blob], null);
+    n++;
+  });
+  return n;
+}
+
+/* ===================== 振り返りのフォーム → 生徒のノートの最後に入れる ===================== */
+/*
+ * 先生が「入れる」を押すと、振り返りのフォームが送信されたときに onReflectSubmit が動く（先生のアカウントで）。
+ * 送った生徒のその日の授業（なければ、そのクラスの最後の授業）の単元のノートの最後に「振り返り」のページを足す。
+ * 同じ回答を直して出し直したときは、同じページを書き直す（スピーカーノートに回答IDを残す）。
+ */
+const REFLECT_HANDLER = 'onReflectSubmit';
+function reflectFormId_(url) {
+  const s = String(url || '');
+  const m = s.match(/\/forms\/d\/(?!e\/)([-\w]{20,})/);
+  if (m) return m[1];
+  if (/\/forms\/d\/e\//.test(s)) throw new Error('これは回答用のURL（/d/e/…）です。フォームの編集画面を開いたときのURL（…/forms/d/〇〇/edit）を入れてください。');
+  throw new Error('フォームの編集画面のURLを入れてください。');
+}
+function reflectTriggers_() { return ScriptApp.getProjectTriggers().filter(function (t) { return t.getHandlerFunction() === REFLECT_HANDLER; }); }
+
+/** 先生：ノートに自動で入れるかどうか（今のようす） */
+function api_reflectAuto() {
+  requireTeacher_();
+  let tr;
+  try { tr = reflectTriggers_(); } catch (e) { return { on: false, noAuth: true }; }
+  if (!tr.length) return { on: false };
+  let title = '', mail = true;
+  try { const f = FormApp.openById(tr[0].getTriggerSourceId()); title = f.getTitle(); mail = f.collectsEmail() || (f.getEmailCollectionType && String(f.getEmailCollectionType()) !== 'DO_NOT_COLLECT'); } catch (e) { /* 見られなくてもよい */ }
+  return { on: true, title: title, mail: mail };
+}
+/** 先生：ノートに自動で入れる（on）・やめる */
+function api_setReflectAuto(on, editUrl) {
+  requireTeacher_();
+  const id = on ? reflectFormId_(editUrl) : '';
+  reflectTriggers_().forEach(function (t) { ScriptApp.deleteTrigger(t); });
+  if (!on) return { on: false };
+  let f;
+  try { f = FormApp.openById(id); } catch (e) { throw new Error('フォームを開けませんでした。このアカウントがフォームの編集者になっているか確かめてください。'); }
+  ScriptApp.newTrigger(REFLECT_HANDLER).forForm(f).onFormSubmit().create();
+  return api_reflectAuto();
+}
+
+/** フォームが送信されたとき（トリガーから。画面からは呼べないよう、本物の回答だけを受け付ける） */
+function onReflectSubmit(e) {
+  const res = e && e.response;
+  if (!res || typeof res.getItemResponses !== 'function' || typeof res.getRespondentEmail !== 'function') throw new Error('フォームの送信からだけ使えます。');
+  const email = String(res.getRespondentEmail() || '').toLowerCase();
+  if (!email) { console.warn('振り返り：メールアドレスがない回答（フォームで「メールアドレスを収集する」をオンに）'); return; }
+  const qa = res.getItemResponses().map(function (ir) {
+    let a = ir.getResponse(); if (Array.isArray(a)) a = a.map(function (x) { return Array.isArray(x) ? x.join('・') : x; }).join('、');
+    return { q: ir.getItem().getTitle(), a: String(a == null ? '' : a) };
+  }).filter(function (x) { return x.a !== ''; });
+  reflectToNote_(email, res.getTimestamp() || new Date(), qa, res.getId());
+}
+/** 振り返りの答えを、その生徒のノートの最後に入れる。返す：{ fileId, pageId } か null（入れる先がない） */
+function reflectToNote_(email, at, qa, respId) {
+  const st = findStudentByEmail_(email);
+  if (!st) return null; // 名簿にない人（先生のテストなど）
+  const cls = classLabel_(st);
+  const L = lessons_().filter(function (l) { return l.cls === cls && !l.hw && !l.home; });
+  const today = L.filter(function (l) { return sameDay_(l.date, at); }).sort(function (a, b) { return b.date - a.date || b.n - a.n; })[0];
+  const last = today || L.sort(function (a, b) { return b.date - a.date; })[0];
+  if (!last) return null;
+  const note = readTable_('ノート').filter(function (r) { return r['単元ID'] === last.unitId && String(r['メールアドレス']).toLowerCase() === email; })[0];
+  if (!note) return null;
+  const title = (today ? '第' + today.n + '時 ' : '') + '振り返り（' + Utilities.formatDate(at, 'Asia/Tokyo', 'M/d') + '）';
+  const tag = 'mnb-reflect:' + respId;
+  // 生徒ごとにノートが別なので、ロックはかけない（40人が一度に出しても待たせない）
+  const pres = SlidesApp.openById(note['ファイルID']);
+  let sl = pres.getSlides().filter(function (x) { try { return x.getNotesPage().getSpeakerNotesShape().getText().asString().indexOf(tag) >= 0; } catch (er) { return false; } })[0];
+  if (sl) sl.getPageElements().forEach(function (pe) { pe.remove(); });
+  else { sl = pres.appendSlide(SlidesApp.PredefinedLayout.BLANK); sl.getNotesPage().getSpeakerNotesShape().getText().setText(tag); }
+  reflectFill_(sl, pres.getPageWidth(), pres.getPageHeight(), title, qa);
+  pres.saveAndClose();
+  return { fileId: note['ファイルID'], pageId: sl.getObjectId() };
+}
+function reflectFill_(sl, W, H, title, qa) {
+  const m = 28, t = sl.insertTextBox(title, m, m * 0.6, W - m * 2, 40);
+  t.getText().getTextStyle().setFontSize(24).setBold(true).setForegroundColor('#1d6a85');
+  const body = qa.map(function (x) { return x.q + '\n' + x.a; }).join('\n\n') || '（答えがありません）';
+  const n = body.length, fs = n < 200 ? 20 : n < 400 ? 16 : n < 800 ? 13 : n < 1400 ? 10 : 8;
+  const b = sl.insertTextBox(body, m, m * 0.6 + 52, W - m * 2, H - m * 1.6 - 52);
+  const tx = b.getText(); tx.getTextStyle().setFontSize(fs).setBold(false).setForegroundColor('#222222');
+  let pos = 0; qa.forEach(function (x) { const end = pos + x.q.length; if (x.q.length) tx.getRange(pos, end).getTextStyle().setBold(true).setForegroundColor('#1d6a85'); pos = end + 1 + x.a.length + 2; });
+}
+
+
+
+/* =====================================================================
+ * 12. 班：先生がクラスごとに班を決め（いつから使うかの日付つき）、班ごと・単元ごとに共同編集のスライドを作る。
+ *   生徒は班の画面から、写真・動画を班のスライドに貼り、班メモを残し、班のスライドを自分のノートに取り込む。
+ *   「班」シート：1人1行（クラス・開始日・班・メールアドレス）。その日に使う班は、開始日が今日以前でいちばん新しいもの。
+ * ===================================================================== */
+const GROUP_MAX_PHOTOS = 6;
+function dayKey_(v) { return v instanceof Date ? Utilities.formatDate(v, 'Asia/Tokyo', 'yyyy-MM-dd') : String(v || '').slice(0, 10); }
+/** クラスの班（day の日に使うもの）：{ start, groups: [{ name, emails }] } */
+function groupsOf_(cls, day) {
+  const d = dayKey_(day || new Date());
+  const rows = readTable_('班').filter(function (r) { return String(r['クラス']) === cls && dayKey_(r['開始日']) <= d; });
+  const start = rows.reduce(function (a, r) { const k = dayKey_(r['開始日']); return k > a ? k : a; }, '');
+  const by = {}, order = [];
+  rows.filter(function (r) { return dayKey_(r['開始日']) === start; }).forEach(function (r) {
+    const g = String(r['班']); if (!by[g]) { by[g] = []; order.push(g); } by[g].push(String(r['メールアドレス']).toLowerCase());
+  });
+  order.sort(function (a, b) { return (parseInt(a, 10) || 0) - (parseInt(b, 10) || 0) || a.localeCompare(b); });
+  return { start: start, groups: order.map(function (g) { return { name: g, emails: by[g] }; }) };
+}
+/* ===================== 資料置き場：先生が単元ごとにファイルやURLを置き、生徒が開く・ノートに置く =====================
+ * 種類：画像・動画・PDF・スライド・ドキュメント・スプレッドシート・URL。置いたファイルには「学校のドメイン内でリンクを知っている人は閲覧可」を付ける */
+const MAT_KINDS = ['画像', '動画', 'PDF', 'スライド', 'ドキュメント', 'スプレッドシート', 'URL'];
+function matRows_(unitId) { return readTable_('資料').filter(function (r) { return String(r['単元ID']) === String(unitId); }).sort(function (a, b) { return (Number(a['並び']) || 0) - (Number(b['並び']) || 0); }); }
+function matView_(r) {
+  const id = String(r['ファイルID'] || ''), k = String(r['種類']);
+  const open = k === 'URL' ? String(r['URL']) : k === 'スライド' ? 'https://docs.google.com/presentation/d/' + id + '/edit' : k === 'ドキュメント' ? 'https://docs.google.com/document/d/' + id + '/edit' : k === 'スプレッドシート' ? 'https://docs.google.com/spreadsheets/d/' + id + '/edit' : 'https://drive.google.com/file/d/' + id + '/view';
+  return { id: String(r['資料ID']), kind: k, name: String(r['名前'] || ''), open: open, thumb: String(r['小さな画像'] || ''), video: k === '動画' ? 'https://drive.google.com/file/d/' + id + '/preview' : '' };
+}
+function matShare_(fileId) { // 学校のドメイン内で、リンクを知っている人は閲覧可（できなければ false）
+  try { DriveApp.getFileById(fileId).setSharing(DriveApp.Access.DOMAIN_WITH_LINK, DriveApp.Permission.VIEW); return true; } catch (e) { return false; }
+}
+function matFolder_(unitId) {
+  const u = readTable_('単元').filter(function (x) { return x['単元ID'] === unitId; })[0]; if (!u) throw new Error('単元が見つかりません。');
+  return folderPath_([getSetting_('年度') + '年度', '資料', String(u['名称'])]);
+}
+function matAppend_(unitId, o) {
+  return withLock_(function () {
+    const L = matRows_(unitId);
+    const row = Object.assign({ '資料ID': newId_('M'), '単元ID': unitId, '並び': L.reduce(function (m, r) { return Math.max(m, Number(r['並び']) || 0); }, 0) + 1, '日時': new Date() }, o);
+    appendRows_('資料', [row]); return row;
+  });
+}
+/** 先生：単元の資料の一覧 */
+function api_matList(unitId) { requireTeacher_(); return matRows_(String(unitId || '')).map(matView_); }
+/** 先生：パソコンから選んだ画像・PDF を置く（b64：中身、thumb：小さな画像）。返す：一覧 */
+function api_matAddFile(unitId, name, mime, b64, thumb) {
+  requireTeacher_(); unitId = String(unitId || ''); mime = String(mime || '');
+  const kind = /^image\//.test(mime) ? '画像' : mime === 'application/pdf' ? 'PDF' : ''; if (!kind) throw new Error('画像か PDF を選んでください（動画は別のボタンで送ります）。');
+  const f = matFolder_(unitId).createFile(Utilities.newBlob(Utilities.base64Decode(String(b64 || '')), mime, String(name || '資料').slice(0, 100)));
+  const shared = matShare_(f.getId());
+  matAppend_(unitId, { '種類': kind, '名前': String(name || '資料').replace(/\.[A-Za-z0-9]{1,5}$/, '').slice(0, 60), 'ファイルID': f.getId(), '小さな画像': smallThumb_(thumb) });
+  return { list: api_matList(unitId), shared: shared };
+}
+/** 先生：動画を少しずつ送る（生徒の動画と同じ仕組み） */
+function api_matVideoStart(unitId, name, mime, size) {
+  const me = requireTeacher_(); size = Number(size) || 0;
+  if (!/^video\//.test(String(mime || ''))) throw new Error('動画のファイルを選んでください。');
+  if (size <= 0 || size > MAX_VIDEO_MB * 1024 * 1024) throw new Error('動画は ' + MAX_VIDEO_MB + 'MB までにしてください。');
+  return uploadStart_(me, String(name || '動画').slice(0, 100), matFolder_(String(unitId || '')).getId(), mime, size, { unitId: String(unitId), name: String(name || '動画') });
+}
+function api_matVideoChunk(token, offset, b64, frame) {
+  const me = requireTeacher_();
+  const u = uploadChunk_(me, token, offset, b64);
+  if (u.result) return u.result;
+  if (u.next) return { done: false, next: u.next };
+  const shared = matShare_(u.fileId);
+  matAppend_(u.v.unitId, { '種類': '動画', '名前': String(u.v.name).replace(/\.[A-Za-z0-9]{1,5}$/, '').slice(0, 60), 'ファイルID': u.fileId, '小さな画像': smallThumb_(frame) });
+  const r = { done: true, list: api_matList(u.v.unitId), shared: shared };
+  uploadDone_(token, u.v, r); return r;
+}
+/** 先生：ドライブのファイルやウェブのURLを置く。返す：{ list, shared } */
+function api_matAddLink(unitId, url, name) {
+  requireTeacher_(); unitId = String(unitId || ''); url = String(url || '').trim();
+  if (!/^https?:\/\//.test(url)) throw new Error('https:// で始まるURLを貼ってください。');
+  const m = /^https:\/\/(docs|drive)\.google\.com\/.*?(?:\/d\/|[?&]id=)([-\w]{20,})/.exec(url);
+  if (!m) { matAppend_(unitId, { '種類': 'URL', '名前': String(name || url.replace(/^https?:\/\/([^\/]+).*/, '$1')).slice(0, 60), 'URL': url }); return { list: api_matList(unitId), shared: true }; }
+  let f; try { f = DriveApp.getFileById(m[2]); } catch (e) { throw new Error('そのファイルを開けませんでした。先生のアカウントで開けるファイルか確かめてください。'); }
+  const mime = f.getMimeType(), kind = mime === MimeType.GOOGLE_SLIDES ? 'スライド' : mime === MimeType.GOOGLE_DOCS ? 'ドキュメント' : mime === MimeType.GOOGLE_SHEETS ? 'スプレッドシート' : mime === 'application/pdf' ? 'PDF' : /^image\//.test(mime) ? '画像' : /^video\//.test(mime) ? '動画' : 'URL';
+  let thumb = ''; if (kind === 'スライド') try { const p0 = Slides.Presentations.get(f.getId(), { fields: 'slides.objectId' }).slides[0].objectId; thumb = smallThumb_(blobDataUrl_(UrlFetchApp.fetch(thumb_(f.getId(), p0, 'SMALL')).getBlob())); } catch (e) {}
+  const shared = matShare_(f.getId());
+  matAppend_(unitId, { '種類': kind, '名前': String(name || f.getName()).slice(0, 60), 'ファイルID': f.getId(), 'URL': kind === 'URL' ? url : '', '小さな画像': thumb });
+  return { list: api_matList(unitId), shared: shared };
+}
+/** 先生：名前を変える・消す・並べ替える */
+function api_matRename(id, name) { requireTeacher_(); const n = String(name || '').trim().slice(0, 60); if (!n) throw new Error('名前を入れてください。'); withLock_(function () { updateOnly_('資料', ['資料ID'], { '資料ID': String(id), '名前': n }); }); return true; }
+function api_matDelete(id) { requireTeacher_(); withLock_(function () { deleteWhere_('資料', function (x) { return x['資料ID'] === String(id); }); }); return true; } // ファイル自体はドライブに残す
+function api_matOrder(unitId, ids) { requireTeacher_(); withLock_(function () { (ids || []).forEach(function (id, i) { updateOnly_('資料', ['資料ID'], { '資料ID': String(id), '並び': i + 1 }); }); }); return api_matList(unitId); }
+/** 生徒が使える資料か（自分のクラスで授業をした単元の資料だけ）。返す：資料の行 */
+function matRowFor_(me, id) {
+  const r = readTable_('資料').filter(function (x) { return x['資料ID'] === String(id); })[0]; if (!r) throw new Error('資料が見つかりません。');
+  if (me.isTeacher) return r;
+  const cls = classLabel_(me.student);
+  if (!lessons_().some(function (l) { return l.cls === cls && l.unitId === r['単元ID']; })) throw new Error('この資料は見られません。');
+  return r;
+}
+/** 資料の画像（スライドはそのページの画像） */
+function matBlob_(me, ref) {
+  const p = String(ref).split('|'), r = matRowFor_(me, p[0]), k = String(r['種類']);
+  if (k === '画像') return DriveApp.getFileById(r['ファイルID']).getBlob();
+  if (k === 'スライド' && p[1]) {
+    const c = CacheService.getScriptCache(), key = 'matpg_' + p[0] + p[1], hit = c.get(key);
+    const u = hit || thumb_(r['ファイルID'], p[1], 'LARGE'); if (!hit) c.put(key, u, 1500);
+    return UrlFetchApp.fetch(u).getBlob().setName('slide.png');
+  }
+  if (k === 'PDF' || k === '動画') { const b = DriveApp.getFileById(r['ファイルID']).getThumbnail(); if (b) return b; } // 1ページ目・1コマの小さな画像
+  throw new Error('この資料は画像にできません。');
+}
+/** 生徒：今の単元の資料の一覧（開いたときだけ読む） */
+function api_matMine() {
+  const me = requireStudent_(), unit = currentUnit_(classLabel_(me.student));
+  return unit ? { unitName: unit.name, list: matRows_(unit.id).map(matView_) } : { unitName: '', list: [] };
+}
+/** 生徒：PDF の資料の中身（ページを選んでノートに置くため。画面の中で絵にする）。返す：base64 */
+function api_matPdf(id) {
+  const me = requireStudent_(), r = matRowFor_(me, id); if (r['種類'] !== 'PDF') throw new Error('PDF ではありません。');
+  const b = DriveApp.getFileById(r['ファイルID']).getBlob(); if (b.getBytes().length > 20 * 1024 * 1024) throw new Error('PDF が大きすぎます（20MB まで）。');
+  return Utilities.base64Encode(b.getBytes());
+}
+/** 生徒：スライドの資料のページの一覧（ノートに置くページを選ぶ）。返す：[{ id, thumb }] */
+function api_matPages(id) {
+  const me = requireStudent_(), r = matRowFor_(me, id); if (r['種類'] !== 'スライド') throw new Error('スライドではありません。');
+  const c = CacheService.getScriptCache(), k = 'matps_' + id, hit = c.get(k); if (hit) return JSON.parse(hit);
+  const ids = (Slides.Presentations.get(r['ファイルID'], { fields: 'slides.objectId' }).slides || []).slice(0, 40).map(function (x) { return x.objectId; });
+  const out = ids.map(function (pid, i) { let t = ''; if (i < 12) try { t = thumb_(r['ファイルID'], pid, 'SMALL'); } catch (e) {} return { id: pid, thumb: t }; });
+  try { c.put(k, JSON.stringify(out), 1500); } catch (e) {}
+  return out;
+}
+/* ===================== 課題の地図：演示の気づきから決めた中心課題と小課題（クラス・単元ごと） =====================
+ * 内容：{ center, subs:[{ id, t, st:'todo'|'doing'|'done', src:[{ a:答えID, t:付箋の文, k:種類 }] }], today:{ sub, day }, hist:[{ day, sub }] } */
+const KMAP_ST = ['todo', 'doing', 'done'];
+function kmapRead_(cls, unitId) {
+  const r = readTable_('課題の地図').filter(function (x) { return String(x['クラス']) === cls && String(x['単元ID']) === unitId; })[0];
+  let m = null; try { m = r ? JSON.parse(r['内容']) : null; } catch (e) {}
+  return m || { center: '', subs: [], today: null, hist: [] };
+}
+function kmapClean_(m) {
+  m = m || {}; const ids = {};
+  const subs = (Array.isArray(m.subs) ? m.subs : []).slice(0, 20).map(function (x) {
+    const id = /^K[\w-]{1,20}$/.test(String(x && x.id)) ? String(x.id) : newId_('K'); ids[id] = 1;
+    return { id: id, t: String((x && x.t) || '').trim().slice(0, 120) || '新しい小課題', st: KMAP_ST.indexOf(x && x.st) >= 0 ? x.st : 'todo',
+      src: (Array.isArray(x && x.src) ? x.src : []).slice(0, 60).map(function (c) { return { a: String((c && c.a) || '').slice(0, 30), t: String((c && c.t) || '').slice(0, 200), k: Number(c && c.k) >= 0 && Number(c.k) <= 2 ? Number(c.k) : -1 }; }) };
+  });
+  const day = function (d) { return /^\d{4}-\d{2}-\d{2}$/.test(String(d)) ? String(d) : ''; };
+  const today = m.today && ids[m.today.sub] && day(m.today.day) ? { sub: m.today.sub, day: day(m.today.day) } : null;
+  const hist = (Array.isArray(m.hist) ? m.hist : []).filter(function (h) { return h && ids[h.sub] && day(h.day); }).slice(-60).map(function (h) { return { sub: h.sub, day: h.day }; });
+  return { center: String(m.center || '').trim().slice(0, 200), subs: subs, today: today, hist: hist };
+}
+/** 先生：課題の地図を開く。返す：{ unit, map, sources:[{ id, text, type, count }]（このクラスに送った文字・気づきの問い） } */
+function api_kmapGet(cls) {
+  requireTeacher_(); cls = String(cls || '');
+  const unit = currentUnit_(cls); if (!unit) return { unit: null, map: null, sources: [] };
+  const cnt = {}; readTable_('答え').forEach(function (a) { cnt[a['問いID']] = (cnt[a['問いID']] || 0) + 1; });
+  const sources = readTable_('問い').map(toiRow_).filter(function (q) { return q.cls === cls && (q.type === 'obs' || q.type === 'text'); })
+    .sort(function (a, b) { return b.sentAt - a.sentAt; }).slice(0, 20).map(function (q) { return { id: q.id, text: q.text, type: q.type, count: cnt[q.id] || 0 }; });
+  const map = kmapRead_(cls, unit.id);
+  return { unit: unit, map: map, sources: sources, flow: kmapFlow_(cls, unit.id, map) };
+}
+/** 課題の文が小課題と同じなら、その小課題ID */
+function kmapMatch_(cls, unitId, text) {
+  text = String(text || '').trim(); if (!text || !unitId) return '';
+  try { const s = kmapRead_(String(cls), String(unitId)).subs.filter(function (x) { return x.t === text; })[0]; return s ? s.id : ''; } catch (e) { return ''; }
+}
+/** 授業の流れ：このクラス・単元の授業（記録・今日）と授業の予定 */
+function kmapFlow_(cls, unitId, map) {
+  const today = Utilities.formatDate(new Date(), 'Asia/Tokyo', 'yyyy-MM-dd'), byT = {};
+  map.subs.forEach(function (x) { byT[x.t] = x.id; });
+  const L = lessons_().filter(function (l) { return l.cls === cls && l.unitId === unitId && !l.hw && !l.home; }).sort(function (a, b) { return a.date - b.date; })
+    .map(function (l) { const day = Utilities.formatDate(l.date, 'Asia/Tokyo', 'yyyy-MM-dd'); return { id: l.id, n: l.n, day: day, today: day === today, goal: l.goal, sub: l.kmSub || byT[l.goal] || '' }; });
+  const D = draftsOf_(cls).filter(function (d) { return d.unitId === unitId; }).map(function (d) { return { id: d.id, goal: d.goal, sub: d.subId || byT[d.goal] || '', tpl: !!d.templateId }; });
+  return { lessons: L, drafts: D };
+}
+/** 先生：今日の授業を小課題につなぐ */
+function api_kmapLinkLesson(lessonId, subId) {
+  requireTeacher_();
+  withLock_(function () { if (!updateOnly_('授業記録', ['授業ID'], { '授業ID': String(lessonId), '小課題ID': String(subId || '') })) throw new Error('授業が見つかりません。'); });
+  return true;
+}
+/** 先生：課題の地図を保存する */
+function api_kmapSave(cls, unitId, map) {
+  requireTeacher_(); cls = String(cls || ''); unitId = String(unitId || '');
+  if (!classStudents_(cls).length) throw new Error('クラスが見つかりません。');
+  const m = kmapClean_(map), j = JSON.stringify(m); if (j.length > 45000) throw new Error('課題の地図が大きすぎます（つないだ付箋を減らしてください）。');
+  withLock_(function () {
+    const row = { 'クラス': cls, '単元ID': unitId, '内容': j, '更新日時': new Date() };
+    if (!updateOnly_('課題の地図', ['クラス', '単元ID'], row)) appendRows_('課題の地図', [row]);
+  });
+  return m;
+}
+/** 生徒のホームに出す課題の地図（中心課題・小課題と進み具合・今日の課題） */
+function kmapForStudent_(cls) {
+  const unit = currentUnit_(cls); if (!unit) return null;
+  const m = kmapRead_(cls, unit.id); if (!m.center && !m.subs.length) return null;
+  const today = Utilities.formatDate(new Date(), 'Asia/Tokyo', 'yyyy-MM-dd');
+  const lt = lessons_().filter(function (l) { return l.cls === cls && l.unitId === unit.id && !l.hw && !l.home && Utilities.formatDate(l.date, 'Asia/Tokyo', 'yyyy-MM-dd') === today; }).map(function (l) { return l.kmSub || kmapMatch_(cls, unit.id, l.goal); }).filter(String).pop(); // 今日の授業がつながっている小課題
+  return { unitName: unit.name, center: m.center, subs: m.subs.map(function (x) { return { id: x.id, t: x.t, st: x.st }; }), today: lt || (m.today && m.today.day === today ? m.today.sub : '') };
+}
+/** その授業で使う単元：今日の授業、なければいちばん新しい授業の単元 */
+function currentUnit_(cls) {
+  const L = lessons_().filter(function (l) { return l.cls === cls && !l.hw && !l.home && l.unitId; }).sort(function (a, b) { return b.date - a.date; });
+  return L[0] ? { id: L[0].unitId, name: L[0].unitName } : null;
+}
+function myGroup_(me) {
+  const cls = classLabel_(me.student), G = groupsOf_(cls);
+  const g = G.groups.filter(function (x) { return x.emails.indexOf(me.email) >= 0; })[0];
+  if (!g) return null;
+  return { cls: cls, name: g.name, emails: g.emails, unit: currentUnit_(cls) };
+}
+function groupSlideRow_(cls, unitId, name) {
+  return readTable_('班のスライド').filter(function (r) { return String(r['クラス']) === cls && r['単元ID'] === unitId && String(r['班']) === name; })[0] || null;
+}
+/** 生徒のホームに出す班の情報（ドライブには触らないので速い） */
+function groupView_(me) {
+  const g = myGroup_(me); if (!g) return null;
+  const R = {}; loadRoster_().forEach(function (s) { R[s.email] = s; });
+  const row = g.unit ? groupSlideRow_(g.cls, g.unit.id, g.name) : null;
+  return { name: g.name, unitName: g.unit ? g.unit.name : '', hasUnit: !!g.unit,
+    members: g.emails.map(function (e) { const s = R[e]; return { me: e === me.email, no: s ? s.no : '', name: s ? s.name : e }; }),
+    slideUrl: row ? slideUrl_(row['ファイルID']) : '', memos: g.unit ? groupMemos_(g, me) : [], act: groupActive_(g.cls) };
+}
+/* ===================== 班の活動の時間：共同学習（班のノートを書く・班メモ・班の共有）は、先生の目が届く時間だけ =====================
+ * 授業を開始してから GACT_MIN 分は自動で開く。先生が「始める」「終える」でいつでも開け閉めできる（その指定は、自動の時間が終わるまで優先）。
+ * 自分のノートはいつでも書ける。閉じている間も、班のノートを見ることはできる */
+const GACT_MIN = 60;
+function groupActive_(cls) {
+  const c = CacheService.getScriptCache(), ck = 'gactc_' + cls, hit = c.get(ck), now = Date.now();
+  if (hit) { const v = JSON.parse(hit); if (!v.until || now < v.until) return v; }
+  let st = null; try { st = JSON.parse(PropertiesService.getScriptProperties().getProperty('gact_' + cls) || 'null'); } catch (e) {}
+  let out;
+  if (st && now < st.until) out = { open: !!st.open, until: st.until, by: 'teacher' };
+  else {
+    const L = lessons_().filter(function (l) { return l.cls === cls && !l.hw && !l.home; }).sort(function (a, b) { return b.date - a.date; })[0];
+    const end = L ? L.date.getTime() + GACT_MIN * 60000 : 0;
+    out = L && now >= L.date.getTime() && now < end ? { open: true, until: end, by: 'lesson' } : { open: false, until: 0, by: '' };
+  }
+  try { c.put(ck, JSON.stringify(out), 30); } catch (e) {}
+  return out;
+}
+function requireGroupActive_(g) { if (!groupActive_(g.cls).open) throw new Error('今は班の活動の時間ではありません。先生が班の活動を始めると書けます（見ることはできます）。'); }
+/** 先生：班の活動を始める（GACT_MIN 分）・終える。返す：今の状態 */
+function api_groupActSet(cls, open) {
+  requireTeacher_(); cls = String(cls || ''); if (!classStudents_(cls).length) throw new Error('クラスが見つかりません。');
+  CacheService.getScriptCache().remove('gactc_' + cls);
+  const now = Date.now(), auto = groupActive_(cls);
+  const st = open ? { open: true, until: now + GACT_MIN * 60000 } : { open: false, until: Math.max(auto.by === 'lesson' ? auto.until : 0, now + 60000) };
+  PropertiesService.getScriptProperties().setProperty('gact_' + cls, JSON.stringify(st));
+  CacheService.getScriptCache().remove('gactc_' + cls);
+  return groupActive_(cls);
+}
+function api_groupActGet(cls) { requireTeacher_(); return groupActive_(String(cls || '')); }
+function groupMemos_(g, me) {
+  const R = {}; loadRoster_().forEach(function (s) { R[s.email] = s; });
+  return readTable_('班メモ').filter(function (r) { return String(r['クラス']) === g.cls && r['単元ID'] === g.unit.id && String(r['班']) === g.name; })
+    .map(function (r) { const e = String(r['メールアドレス']).toLowerCase(), at = r['日時'] instanceof Date ? r['日時'] : new Date(r['日時']);
+      return { id: r['メモID'], me: e === me.email, name: R[e] ? R[e].name : '', text: String(r['文面'] || ''), voice: String(r['声']).toUpperCase() === 'TRUE', at: at.getTime(), when: Utilities.formatDate(at, 'Asia/Tokyo', 'M/d H:mm') }; })
+    .sort(function (a, b) { return b.at - a.at; }).slice(0, 60);
+}
+function requireGroup_(me) {
+  const g = myGroup_(me);
+  if (!g) throw new Error('まだ班が決まっていません。先生に知らせてください。');
+  if (!g.unit) throw new Error('まだ授業が始まっていないので、班のスライドは作れません。');
+  return g;
+}
+/** 班のスライドを用意する（なければ作る）。呼んだ人が編集できるように共有する */
+function ensureGroupSlide_(g, me) {
+  let row = groupSlideRow_(g.cls, g.unit.id, g.name), fileId;
+  if (!row) {
+    fileId = withLock_(function () {
+      const again = groupSlideRow_(g.cls, g.unit.id, g.name); if (again) return again['ファイルID'];
+      const pres = SlidesApp.create(g.unit.name + '_' + g.cls + '_' + g.name + '（班）');
+      const s0 = pres.getSlides()[0];
+      s0.getPageElements().forEach(function (pe) { pe.remove(); });
+      const W = pres.getPageWidth(), H = pres.getPageHeight();
+      const t = s0.insertTextBox(g.unit.name, 40, H * 0.32, W - 80, 60); t.getText().getTextStyle().setFontSize(32).setBold(true).setForegroundColor('#1d6a85');
+      const t2 = s0.insertTextBox(g.cls + '　' + g.name, 40, H * 0.32 + 70, W - 80, 40); t2.getText().getTextStyle().setFontSize(20).setForegroundColor('#333333');
+      pres.saveAndClose();
+      DriveApp.getFileById(pres.getId()).moveTo(folderPath_([getSetting_('年度') + '年度', g.cls, g.unit.name, '班']));
+      appendRows_('班のスライド', [{ 'クラス': g.cls, '単元ID': g.unit.id, '班': g.name, 'ファイルID': pres.getId(), '共有した人': '', '作成日': nowText_() }]);
+      return pres.getId();
+    });
+    row = groupSlideRow_(g.cls, g.unit.id, g.name);
+  } else fileId = row['ファイルID'];
+  // 班の人で、まだ共有していない人に共有する（架空の名簿の人は飛ばす）
+  const done = String((row && row['共有した人']) || '').split(',').filter(String);
+  const need = g.emails.filter(function (e) { return done.indexOf(e) < 0; });
+  if (need.length) {
+    need.forEach(function (e) { if (canShare_(e)) try { Drive.Permissions.create({ role: 'writer', type: 'user', emailAddress: e }, fileId, { sendNotificationEmail: false }); } catch (err) { return; } done.push(e); });
+    withLock_(function () { updateOnly_('班のスライド', ['クラス', '単元ID', '班'], { 'クラス': g.cls, '単元ID': g.unit.id, '班': g.name, '共有した人': done.join(',') }); });
+  }
+  return fileId;
+}
+function memberName_(me) { return me.student ? me.student.name : me.email; }
+/** 新しいページを班のスライドの最後に足し、上に「だれが・いつ」を書く */
+function groupPage_(pres, me, label) {
+  const sl = pres.appendSlide(SlidesApp.PredefinedLayout.BLANK);
+  const W = pres.getPageWidth();
+  const t = sl.insertTextBox(label + '　' + memberName_(me) + '　' + Utilities.formatDate(new Date(), 'Asia/Tokyo', 'M/d H:mm'), 16, 6, W - 32, 26);
+  t.getText().getTextStyle().setFontSize(11).setForegroundColor('#5b6b75');
+  return sl;
+}
+
+/* ---- 生徒 ---- */
+function api_myGroup() { const me = requireStudent_(); return groupView_(me); }
+function api_groupMemos() { const me = requireStudent_(); const g = myGroup_(me); return g && g.unit ? groupMemos_(g, me) : []; }
+function api_groupOpen() {
+  const me = requireStudent_(); const g = requireGroup_(me);
+  return { url: slideUrl_(ensureGroupSlide_(g, me)) };
+}
+function api_groupMemo(text, voice) {
+  const me = requireStudent_(); const g = requireGroup_(me); requireGroupActive_(g);
+  text = String(text || '').trim().slice(0, 500);
+  if (!text) throw new Error('メモが空です。');
+  const row = { 'メモID': newId_('M'), 'クラス': g.cls, '単元ID': g.unit.id, '班': g.name, 'メールアドレス': me.email, '文面': text, '声': !!voice, '日時': new Date() };
+  withLock_(function () { appendRows_('班メモ', [row]); });
+  return groupMemos_(g, me);
+}
+/** 班で共有した写真・動画の一覧（新しい順）。小さな画像はシートに入れてあるので、1回で返せる */
+function sharedList_(g, me) {
+  const R = {}; loadRoster_().forEach(function (x) { R[x.email] = x; });
+  return readTable_('班の共有').filter(function (r) { return String(r['クラス']) === g.cls && r['単元ID'] === g.unit.id && String(r['班']) === g.name; })
+    .map(function (r) { const e = String(r['メールアドレス']).toLowerCase(), at = r['日時'] instanceof Date ? r['日時'] : new Date(r['日時']);
+      return { id: r['共有ID'], type: r['種類'] === '動画' ? 'video' : 'photo', thumb: String(r['小さな画像'] || ''), me: e === me.email, who: R[e] ? R[e].name : '', at: at.getTime(), when: Utilities.formatDate(at, 'Asia/Tokyo', 'M/d H:mm') }; })
+    .sort(function (a, b) { return b.at - a.at; });
+}
+function sharedRow_(g, id) {
+  const r = readTable_('班の共有').filter(function (x) { return x['共有ID'] === id; })[0];
+  if (!r || String(r['クラス']) !== g.cls || String(r['班']) !== g.name) throw new Error('この写真・動画は見られません（ほかの班のものか、消されたかもしれません）。');
+  return r;
+}
+function shareFolder_(g) { return folderPath_([getSetting_('年度') + '年度', g.cls, g.unit.name, '班', g.name]); }
+function smallThumb_(d) { d = String(d || ''); return /^data:image\/(jpeg|png|webp);base64,/.test(d) && d.length < 45000 ? d : ''; }
+/** 生徒：班で共有した写真・動画の一覧 */
+function api_sharedList() { const me = requireStudent_(); const g = myGroup_(me); return g && g.unit ? sharedList_(g, me) : []; }
+/** 生徒：写真を班で共有する。list：[{ data（1600pxまでの data URL）, thumb（小さな data URL） }]（6枚まで）。スライドには貼らない */
+function api_groupPhotos(list) {
+  const me = requireStudent_(); const g = requireGroup_(me); requireGroupActive_(g);
+  list = (list || []).slice(0, GROUP_MAX_PHOTOS);
+  if (!list.length) throw new Error('写真がありません。');
+  const blobs = list.map(function (x) { return dataUrlBlob_(x && x.data || x, 'photo.jpg'); });
+  const folder = shareFolder_(g), base = g.name + '_' + String(me.student.no).padStart(2, '0') + '_' + Utilities.formatDate(new Date(), 'Asia/Tokyo', 'MMdd_HHmmss');
+  const rows = blobs.map(function (bl, i) {
+    const f = folder.createFile(bl.setName(base + '_' + (i + 1) + '.jpg'));
+    return { '共有ID': newId_('S'), 'クラス': g.cls, '単元ID': g.unit.id, '班': g.name, '種類': '写真', 'ファイルID': f.getId(), '小さな画像': smallThumb_(list[i] && list[i].thumb), 'メールアドレス': me.email, '日時': new Date() };
+  });
+  withLock_(function () { appendRows_('班の共有', rows); });
+  return sharedList_(g, me);
+}
+/** 生徒：共有した写真を大きく見る（data URL）。動画は再生用の URL */
+function api_sharedFull(id) {
+  const me = requireStudent_(); const g = requireGroup_(me); const r = sharedRow_(g, id);
+  if (r['種類'] === '動画') return { video: true, url: 'https://drive.google.com/file/d/' + r['ファイルID'] + '/preview', thumb: String(r['小さな画像'] || '') };
+  const b = DriveApp.getFileById(r['ファイルID']).getBlob();
+  return { url: 'data:' + b.getContentType() + ';base64,' + Utilities.base64Encode(b.getBytes()) };
+}
+/** 生徒：共有した写真・動画を、自分のノートのページに貼る。editing（手書きの画面で書いているとき）は手書きの画像を外して、新しいページの画像を返す
+ *  返す：{ img }（ページの画像） */
+/** 共有した写真・動画を、スライドのページの右側に並べて貼る（1つなら大きめ）。あとでスライドで動かせる */
+function placeShared_(fileId, pageId, rows, me) {
+  const pres = SlidesApp.openById(fileId), slide = pres.getSlideById(pageId);
+  if (!slide) throw new Error('ページが見つかりません。');
+  const W = pres.getPageWidth(), H = pres.getPageHeight(), n = rows.length;
+  const cw = n === 1 ? W * 0.42 : W * 0.3, ch = (H - 24 - 8 * (Math.min(n, 3) - 1)) / Math.min(n, 3);
+  const cols = Math.ceil(n / 3), videos = [];
+  rows.forEach(function (r, i) {
+    const col = Math.floor(i / 3), row = i % 3, x = W - 12 - cw * (cols - col), y = 12 + row * (ch + 8);
+    if (r['種類'] === '動画') { videos.push({ id: r['ファイルID'], x: x, y: y, w: cw, h: Math.min(ch, cw * 9 / 16) }); return; }
+    const img = slide.insertImage(DriveApp.getFileById(r['ファイルID']).getBlob());
+    const k = Math.min(cw / img.getWidth(), ch / img.getHeight());
+    img.setWidth(img.getWidth() * k).setHeight(img.getHeight() * k).setLeft(x + (cw - img.getWidth()) / 2).setTop(y);
+  });
+  return { pres: pres, slide: slide, videos: videos };
+}
+function placeVideos_(fileId, pageId, videos, emails) {
+  if (!videos.length) return;
+  videos.forEach(function (v) { emails.forEach(function (e) { if (canShare_(e)) try { Drive.Permissions.create({ role: 'reader', type: 'user', emailAddress: e }, v.id, { sendNotificationEmail: false }); } catch (err) {} }); });
+  const pt = function (x) { return { magnitude: x, unit: 'PT' }; };
+  try {
+    Slides.Presentations.batchUpdate({ requests: videos.map(function (v) { return { createVideo: { source: 'DRIVE', id: v.id, elementProperties: { pageObjectId: pageId, size: { width: pt(v.w), height: pt(v.h) }, transform: { scaleX: 1, scaleY: 1, translateX: v.x, translateY: v.y, unit: 'PT' } } } }; }) }, fileId);
+  } catch (e) {
+    const p2 = SlidesApp.openById(fileId), s2 = p2.getSlideById(pageId);
+    videos.forEach(function (v) { s2.insertTextBox('▶ 動画を見る', v.x, v.y, v.w, 30).getText().getTextStyle().setLinkUrl('https://drive.google.com/file/d/' + v.id + '/view'); });
+    p2.saveAndClose();
+  }
+}
+function api_noteInsert(lessonId, pageId, ids, editing) {
+  const me = requireStudent_(); const g = requireGroup_(me);
+  const P = inkPage_(me, lessonId, pageId);
+  ids = (ids || []).slice(0, 6); if (!ids.length) throw new Error('貼るものを選んでください。');
+  const rows = ids.map(function (id) { return sharedRow_(g, id); });
+  const r = placeShared_(P.fileId, pageId, rows, me);
+  if (editing) removeInkImages_(r.slide);
+  else r.slide.getPageElements().forEach(function (el) { try { if (el.getTitle() === INK_TITLE) el.bringToFront(); } catch (e) {} });
+  r.pres.saveAndClose();
+  placeVideos_(P.fileId, pageId, r.videos, [me.email]);
+  if (editing && inkRow_(P.fileId, pageId)) withLock_(function () { updateOnly_('手書き', ['ファイルID', 'ページID'], { 'ファイルID': P.fileId, 'ページID': pageId, '貼った': false }); });
+  return { img: thumb_(P.fileId, pageId, 'LARGE') };
+}
+/** 生徒：班のノート（班のスライド）の idx 番目のページの画像。画像は同じ版のあいだ使い回す。返す：{ idx, count, pageId, aspect, img, url } */
+function api_groupPage(idx) {
+  const me = requireStudent_(); const g = requireGroup_(me);
+  const fileId = ensureGroupSlide_(g, me);
+  let f = Slides.Presentations.get(fileId, { fields: 'revisionId,pageSize,slides.objectId' }), ids = (f.slides || []).map(function (x) { return x.objectId; });
+  if (!ids.length) throw new Error('班のノートにページがありません。');
+  idx = Number(idx);
+  // 開いたとき（いちばん新しいページ）に表紙しかなければ、白いページを足してそこを出す（班の活動の時間だけ。2人が同時に開いても1枚だけ）
+  if (!(idx >= 0) && ids.length === 1 && groupActive_(g.cls).open) {
+    const lk = LockService.getScriptLock();
+    if (lk.tryLock(20000)) try {
+      const pres = SlidesApp.openById(fileId);
+      if (pres.getSlides().length === 1) groupPage_(pres, me, 'ページ');
+      pres.saveAndClose();
+    } finally { lk.releaseLock(); }
+    f = Slides.Presentations.get(fileId, { fields: 'revisionId,pageSize,slides.objectId' }); ids = (f.slides || []).map(function (x) { return x.objectId; });
+  }
+  if (!(idx >= 0)) idx = ids.length - 1; idx = Math.min(ids.length - 1, idx);
+  const pageId = ids[idx], key = 'gp_' + pageId + '_' + f.revisionId, c = CacheService.getScriptCache();
+  let u = c.get(key);
+  if (!u) { u = thumb_(fileId, pageId, 'LARGE'); c.put(key, u, 1500); }
+  return { idx: idx, count: ids.length, pageId: pageId, aspect: f.pageSize.height.magnitude / f.pageSize.width.magnitude, img: u, url: slideUrl_(fileId, pageId), rev: f.revisionId };
+}
+/** 生徒：班のノートの最後に白いページを足す（上に「だれが・いつ」）。返す：新しいページの番号 */
+/* ===================== 問いかけ（先生が問いを送り、生徒が答える） =====================
+ * 「問い」：クラスが空の行は授業の予定の問い（どのクラスでも使う）。送ると、そのクラスの行（状態「受付中」）を作る。
+ * 今の問いは キャッシュ「toi_クラス」に置き、生徒は5秒ごとにそこだけ読む（シートは読まない）。 */
+const TOI_TYPES = ['pick', 'text', 'note', 'obs']; // obs：気づきを集める（1人で何枚でも。種類は 0 気づいた・1 ふしぎ・2 考え）
+function toiRow_(r) {
+  let ch = []; try { ch = JSON.parse(r['選択肢'] || '[]'); } catch (e) {}
+  let mt = null; try { mt = r['まとめ'] ? JSON.parse(r['まとめ']) : null; } catch (e) {}
+  let sc = []; try { sc = r['場面の列'] ? JSON.parse(r['場面の列']) : []; } catch (e) {}
+  return { id: r['問いID'], cls: String(r['クラス'] || ''), order: Number(r['並び']) || 0, when: String(r['場面'] || ''), text: String(r['文'] || ''),
+    type: TOI_TYPES.indexOf(r['答え方']) >= 0 ? r['答え方'] : 'text', ch: ch, kind: String(r['根拠']).toUpperCase() === 'TRUE', need: String(r['理由必須']).toUpperCase() === 'TRUE',
+    names: String(r['名前']).toUpperCase() === 'TRUE', prev: String(r['前の問いID'] || ''), state: String(r['状態'] || ''),
+    sentAt: r['送った日時'] instanceof Date ? r['送った日時'].getTime() : 0, layout: mt, scenes: sc };
+}
+function toiClean_(q) { // 画面から来た問いをそろえる
+  q = q || {};
+  const type = TOI_TYPES.indexOf(q.type) >= 0 ? q.type : 'text';
+  const ch = type === 'pick' ? (Array.isArray(q.ch) ? q.ch : []).slice(0, 6).map(function (c) { return { t: String((c && c.t) || '').slice(0, 60), c: /^#[0-9a-f]{6}$/i.test(String(c && c.c)) ? String(c.c) : '' }; }) : [];
+  if (type === 'pick' && ch.length < 2) throw new Error('選択肢を2つ以上にしてください。');
+  const text = String(q.text || '').trim().slice(0, 300); if (!text) throw new Error('問いを書いてください。');
+  return { '文': text, '答え方': type, '選択肢': JSON.stringify(ch), '根拠': !!q.kind, '理由必須': !!q.need, '名前': !!q.names, '場面': String(q.when || '').slice(0, 20) };
+}
+function toiCacheKey_(cls) { return 'toi_' + cls; }
+function toiPublic_(q) { return { id: q.id, text: q.text, type: q.type, ch: q.ch, kind: q.kind, need: q.need, again: !!q.prev, sc: (q.scenes || []).length }; }
+/** 先生：問いかけの画面を開く。返す：{ plans（授業の予定の問い）, sent（このクラスに送った問い・新しい順）, open（受付中の問いID） } */
+function api_toiInit(cls) {
+  requireTeacher_();
+  const L = readTable_('問い').map(toiRow_);
+  const sent = L.filter(function (q) { return q.cls === String(cls); }).sort(function (a, b) { return b.sentAt - a.sentAt; }).slice(0, 30);
+  const cnt = {}; if (sent.length) readTable_('答え').forEach(function (a) { cnt[a['問いID']] = (cnt[a['問いID']] || 0) + 1; });
+  return { plans: L.filter(function (q) { return !q.cls; }).sort(function (a, b) { return a.order - b.order; }).map(function (q) { delete q.layout; return q; }),
+    sent: sent.map(function (q) { delete q.layout; q.count = cnt[q.id] || 0; return q; }), open: (sent.filter(function (q) { return q.state === '受付中'; })[0] || {}).id || '',
+    total: classStudents_(String(cls)).length };
+}
+/** 先生：授業の予定の問いを保存する（id がなければ新しく足す）。返す：問いID */
+function api_toiSave(q) {
+  requireTeacher_();
+  const row = toiClean_(q);
+  return withLock_(function () {
+    if (q.id) { row['問いID'] = q.id; if (!updateOnly_('問い', ['問いID'], row)) throw new Error('その問いは消されたかもしれません。'); return q.id; }
+    const L = readTable_('問い').filter(function (r) { return !r['クラス']; });
+    row['問いID'] = newId_('Q'); row['クラス'] = ''; row['状態'] = '予定'; row['作成日時'] = new Date();
+    row['並び'] = L.reduce(function (m, r) { return Math.max(m, Number(r['並び']) || 0); }, 0) + 1;
+    appendRows_('問い', [row]); return row['問いID'];
+  });
+}
+/** 先生：授業の予定の問いを消す・並べ替える */
+function api_toiDelete(id) {
+  requireTeacher_();
+  withLock_(function () { const sh = sheet_('問い'), r = readTable_('問い').filter(function (x) { return x['問いID'] === id && !x['クラス']; })[0]; if (r) sh.deleteRow(r._row); });
+  return true;
+}
+function api_toiOrder(ids) {
+  requireTeacher_();
+  withLock_(function () { (ids || []).forEach(function (id, i) { updateOnly_('問い', ['問いID'], { '問いID': id, '並び': i + 1 }); }); });
+  return true;
+}
+/** 先生：問いをクラスに送る（受付中の問いは終える）。prev：「もう一度選ぶ」のときの前の問いID。返す：送った問いID */
+function api_toiSend(cls, q, prev) {
+  requireTeacher_();
+  cls = String(cls || ''); if (!classStudents_(cls).length) throw new Error('クラスが見つかりません。');
+  const row = toiClean_(q);
+  const id = withLock_(function () {
+    readTable_('問い').forEach(function (r) { if (String(r['クラス']) === cls && r['状態'] === '受付中') updateOnly_('問い', ['問いID'], { '問いID': r['問いID'], '状態': '終了' }); });
+    row['問いID'] = newId_('Q'); row['クラス'] = cls; row['状態'] = '受付中'; row['作成日時'] = new Date(); row['送った日時'] = new Date();
+    row['前の問いID'] = prev ? String(prev) : '';
+    appendRows_('問い', [row]); return row['問いID'];
+  });
+  const sent = toiRow_(Object.assign({}, row, { '作成日時': new Date() }));
+  CacheService.getScriptCache().put(toiCacheKey_(cls), JSON.stringify(toiPublic_(sent)), 21600);
+  return id;
+}
+/** 先生：受付を終える */
+function api_toiClose(id) {
+  requireTeacher_();
+  const r = readTable_('問い').filter(function (x) { return x['問いID'] === id; })[0]; if (!r) return true;
+  withLock_(function () { updateOnly_('問い', ['問いID'], { '問いID': id, '状態': '終了' }); });
+  const c = CacheService.getScriptCache(), k = toiCacheKey_(String(r['クラス'])), cur = c.get(k);
+  if (cur && JSON.parse(cur).id === id) c.remove(k);
+  return true;
+}
+/** 先生：答えを読む。返す：{ q, answers:[{ id, email, no, name, ch, kind, why, note, at, prevCh }], total } */
+function api_toiAnswers(id) {
+  requireTeacher_();
+  const r = readTable_('問い').filter(function (x) { return x['問いID'] === id; })[0]; if (!r) throw new Error('問いが見つかりません。');
+  const q = toiRow_(r), R = {}; classStudents_(q.cls).forEach(function (s) { R[s.email] = s; });
+  const all = readTable_('答え'), prev = {};
+  if (q.prev) all.forEach(function (a) { if (a['問いID'] === q.prev) prev[String(a['メールアドレス']).toLowerCase()] = Number(a['選択']); });
+  const answers = all.filter(function (a) { return a['問いID'] === id; }).map(function (a) {
+    const e = String(a['メールアドレス']).toLowerCase(), s = R[e] || {};
+    return { id: a['答えID'], email: e, no: s.no || '', name: s.name || e, ch: a['選択'] === '' ? -1 : Number(a['選択']), kind: a['根拠'] === '' ? -1 : Number(a['根拠']),
+      why: String(a['理由'] || ''), note: !!a['ノート'], at: a['日時'] instanceof Date ? a['日時'].getTime() : 0, prevCh: prev[e] === undefined ? null : prev[e],
+      sc: a['場面'] === '' || a['場面'] === undefined ? -1 : Number(a['場面']) };
+  }).sort(function (a, b) { return q.type === 'obs' ? a.at - b.at : (Number(a.no) || 999) - (Number(b.no) || 999); });
+  return { q: q, answers: answers, total: Object.keys(R).length, roster: Object.keys(R).map(function (e) { return { email: e, no: R[e].no, name: R[e].name, sex: R[e].sex || '' }; }).sort(function (a, b) { return (Number(a.no) || 999) - (Number(b.no) || 999); }) };
+}
+/** 先生：ノートで答えた人のページの画像（少しずつ呼ぶ）。返す：{ 答えID: 画像のURL } */
+function api_toiNoteImgs(ids) {
+  requireTeacher_();
+  const want = {}; (ids || []).slice(0, 6).forEach(function (i) { want[i] = 1; });
+  const c = CacheService.getScriptCache(), out = {};
+  readTable_('答え').forEach(function (a) {
+    if (!want[a['答えID']] || !a['ノート']) return;
+    const k = 'toin_' + a['答えID'], hit = c.get(k); if (hit) { out[a['答えID']] = hit; return; }
+    try { const n = JSON.parse(a['ノート']); const u = thumb_(n.f, n.p, 'MEDIUM'); c.put(k, u, 1200); out[a['答えID']] = u; } catch (e) {}
+  });
+  return out;
+}
+/** 先生：まとめ（付箋のまとまり・名前・指名の順）を保存する */
+function api_toiLayout(id, layout) {
+  requireTeacher_();
+  const j = JSON.stringify(layout || {}); if (j.length > 40000) throw new Error('まとめが大きすぎます。');
+  withLock_(function () { updateOnly_('問い', ['問いID'], { '問いID': id, 'まとめ': j }); });
+  return true;
+}
+/** 生徒：今の問い（キャッシュだけ読む。速い） */
+function toiNow_(me) { const v = CacheService.getScriptCache().get(toiCacheKey_(classLabel_(me.student))); return v ? JSON.parse(v) : null; }
+/** 生徒：5秒ごとに呼ぶ。返す：{ toi, memos（班メモ。want のときだけ） } */
+function api_studentTick(wantMemos) {
+  const me = requireStudent_(), out = { toi: toiNow_(me), act: groupActive_(classLabel_(me.student)) };
+  if (wantMemos) { const g = myGroup_(me); out.memos = g && g.unit ? groupMemos_(g, me) : []; }
+  return out;
+}
+/** 生徒：自分の答え（直すとき・開き直したとき） */
+function api_toiMine(id) {
+  const me = requireStudent_(), now = toiNow_(me);
+  if (now && now.id === id && now.type === 'obs') return { cards: readTable_('答え').filter(function (x) { return x['問いID'] === id && String(x['メールアドレス']).toLowerCase() === me.email; })
+    .map(function (x) { return { id: x['答えID'], t: String(x['理由'] || ''), k: x['根拠'] === '' ? -1 : Number(x['根拠']) }; }) };
+  const a = readTable_('答え').filter(function (x) { return x['問いID'] === id && String(x['メールアドレス']).toLowerCase() === me.email; })[0];
+  return a ? { ch: a['選択'] === '' ? -1 : Number(a['選択']), kind: a['根拠'] === '' ? -1 : Number(a['根拠']), why: String(a['理由'] || ''), note: !!a['ノート'] } : null;
+}
+/** 生徒：答える（もう一度送ると上書き）。a：{ ch, kind, why, lessonId, pageId（ノートで答えるとき） } */
+function api_toiAnswer(id, a) {
+  const me = requireStudent_(), now = toiNow_(me);
+  if (!now || now.id !== id) throw new Error('この問いの受付は終わりました。');
+  a = a || {};
+  const row = { '問いID': id, 'メールアドレス': me.email, '理由': String(a.why || '').trim().slice(0, 500), '日時': new Date(), '選択': '', '根拠': '', 'ノート': '' };
+  if (now.type === 'pick') {
+    const ch = Number(a.ch); if (!(ch >= 0 && ch < now.ch.length)) throw new Error('選択肢を選んでください。');
+    row['選択'] = ch;
+    if (now.kind) { const k = Number(a.kind); row['根拠'] = k >= 0 && k <= 3 ? k : 3; }
+    if (now.need && !row['理由']) throw new Error('理由を書いてください。');
+  } else if (now.type === 'note') {
+    const P = inkPage_(me, String(a.lessonId || ''), String(a.pageId || '')); // 自分のノートのページか確かめる
+    row['ノート'] = JSON.stringify({ f: P.fileId, p: a.pageId || P.pageId });
+  } else if (!row['理由']) throw new Error('答えを書いてください。');
+  // クラス全員が同時に答えても速いように：前の答えがあればその行だけ直し、なければ1行足す（足す間だけ順番待ち）
+  const old = readTable_('答え').filter(function (x) { return x['問いID'] === id && String(x['メールアドレス']).toLowerCase() === me.email; })[0];
+  row['答えID'] = old ? old['答えID'] : newId_('A');
+  const at = old ? ansRowOf_(row['答えID']) : 0;
+  if (at) ansSet_(at, row); else ansAppend_(row);
+  if (row['ノート']) CacheService.getScriptCache().remove('toin_' + row['答えID']);
+  return true;
+}
+/** 先生：気づきを集めている問いに、演示の場面を足す（このあと出た気づきは、その場面に入る）。返す：場面の列 */
+function api_toiScene(id, name) {
+  requireTeacher_();
+  const r = readTable_('問い').filter(function (x) { return x['問いID'] === id; })[0]; if (!r) throw new Error('問いが見つかりません。');
+  const q = toiRow_(r), t = String(name || '').trim().slice(0, 30); if (!t) throw new Error('場面の名前を書いてください。');
+  q.scenes.push({ t: t, at: Date.now() });
+  withLock_(function () { updateOnly_('問い', ['問いID'], { '問いID': id, '場面の列': JSON.stringify(q.scenes) }); });
+  const c = CacheService.getScriptCache(), k = toiCacheKey_(q.cls), cur = c.get(k);
+  if (cur) { const v = JSON.parse(cur); if (v.id === id) { v.sc = q.scenes.length; c.put(k, JSON.stringify(v), 21600); } }
+  return q.scenes;
+}
+/** 生徒：気づきの付箋を出す・直す・消す。op：{ o:'add', t, k } | { o:'set', aid, t?, k? } | { o:'del', aid }。返す：{ id } */
+function api_toiObs(id, op) {
+  const me = requireStudent_(), now = toiNow_(me);
+  if (!now || now.id !== id) throw new Error('この問いの受付は終わりました。');
+  if (now.type !== 'obs') throw new Error('この問いでは使えません。');
+  op = op || {};
+  const kind = function (k) { k = Number(k); return k >= 0 && k <= 2 ? k : ''; };
+  // 35人が同時に何枚も出しても速いように：出すときは1行足すだけ（その間だけ順番待ち）、直す・消すときはその行だけ書く
+  if (op.o === 'add') {
+    const t = String(op.t || '').trim().slice(0, 200); if (!t) throw new Error('書いてから出してください。');
+    const row = { '答えID': newId_('A'), '問いID': id, 'メールアドレス': me.email, '理由': t, '根拠': kind(op.k), '日時': new Date(), '選択': '', 'ノート': '', '場面': now.sc ? now.sc - 1 : '' };
+    ansAppend_(row); return { id: row['答えID'] };
+  }
+  const at = ansRowOf_(String(op.aid || '')), cur = at ? ansGet_(at) : null;
+  if (!cur || cur['問いID'] !== id || String(cur['メールアドレス']).toLowerCase() !== me.email) throw new Error('その付箋は見つかりません。'); // 自分の付箋だけ
+  if (op.o === 'del') { ansSet_(at, { '問いID': '', '理由': '' }); return { id: op.aid }; } // 行は詰めない（ほかの人の行がずれないように）
+  const up = {};
+  if (op.t !== undefined) { const t2 = String(op.t || '').trim().slice(0, 200); if (!t2) throw new Error('空の付箋にはできません。消すときは × を押してください。'); up['理由'] = t2; }
+  if (op.k !== undefined) up['根拠'] = kind(op.k);
+  ansSet_(at, up); return { id: op.aid };
+}
+/* 答えの表：同時にたくさん来ても速いよう、表全体を読む間は順番待ちをしない。行を足すときだけ短く順番待ちをし、直すときはその行だけ書く。消すときは行を詰めない（ほかの人の行がずれないように） */
+function ansHead_() {
+  const c = CacheService.getScriptCache(), k = 'ansHead' + SCHEMA_VERSION; let h = c.get(k); if (h) return JSON.parse(h);
+  const sh = sheet_('答え'); h = sh.getRange(1, 1, 1, sh.getLastColumn()).getValues()[0].map(String); c.put(k, JSON.stringify(h), 21600); return h;
+}
+function ansAppend_(o) { // 行を足すところだけ順番待ちをする（同時に足すと上書きし合うため）。待つのは1行足す間だけなので短い
+  const head = ansHead_(), row = head.map(function (k) { return o[k] === undefined ? '' : o[k]; }), lock = LockService.getScriptLock();
+  if (!lock.tryLock(25000)) throw new Error('混み合っています。少し待ってからもう一度押してください。');
+  try { sheet_('答え').appendRow(row); SpreadsheetApp.flush(); } finally { lock.releaseLock(); }
+  TBL_MEMO_ = null;
+}
+function ansRowOf_(aid) {
+  if (!aid) return 0; const head = ansHead_(), sh = sheet_('答え'), n = sh.getLastRow() - 1; if (n < 1) return 0;
+  const f = sh.getRange(2, head.indexOf('答えID') + 1, n, 1).createTextFinder(aid).matchEntireCell(true).findNext(); return f ? f.getRow() : 0;
+}
+function ansGet_(row) { const head = ansHead_(), v = sheet_('答え').getRange(row, 1, 1, head.length).getValues()[0], o = {}; head.forEach(function (h, i) { o[h] = v[i]; }); return o; }
+function ansSet_(row, o) { const head = ansHead_(), sh = sheet_('答え'); Object.keys(o).forEach(function (k) { const c = head.indexOf(k); if (c >= 0 && k !== '答えID') sh.getRange(row, c + 1).setValue(o[k]); }); TBL_MEMO_ = null; }
+/** 生徒：班のノートのページで、ほかの人が今書いているものを見る（数秒ごとに呼ぶ）。
+ *  known：{ メールアドレス: 前に受け取った更新時刻 }、rev：前に受け取ったスライドの版。
+ *  返す：{ rev, img（スライドが変わったときだけ）, others: { メール: { at, pasted, d（変わったときだけ） } } } */
+/* ===================== 班のノート：班の全員で1枚を編集する =====================
+ * 共有の記録：「手書き」シートのページID「ページID|*」の行。データファイル { s:[物], rev, at, zo:1 }。
+ *   物には id、by（作った人）、at（作った時刻）、eb（最後に直した人）、ea（直した時刻）、z（重なりの順）。
+ * 操作の記録：「ページID|*log」の行。{ ops:[{ r, t, by, o:'put'|'del', id, st }] }（早送り・人ごとのまとめに使う）
+ * 最新の rev と最近の操作はキャッシュ「gps_ページID」にも置き、5秒ごとの確かめを速くする。 */
+function gpLock_(fn) { // 書くときの順番待ち（データの版は上げない：先生の画面のキャッシュを捨てないように）
+  const lock = LockService.getScriptLock();
+  if (lock.hasLock()) return fn();
+  if (!lock.tryLock(20000)) throw new Error('混み合っています。少し待ってからもう一度ためしてください。');
+  TBL_MEMO_ = null;
+  try { const r = fn(); SpreadsheetApp.flush(); return r; } finally { lock.releaseLock(); }
+}
+function gpFid_(fileId, key) { // 記録のファイルID（表を毎回読まないよう、キャッシュに置く）
+  const c = CacheService.getScriptCache(), ck = 'gpf_' + fileId + key; let fid = c.get(ck);
+  if (!fid) { const row = inkRow_(fileId, key); fid = row && row['データファイルID'] ? String(row['データファイルID']) : ''; if (fid) c.put(ck, fid, 21600); }
+  return fid;
+}
+function gpReadFile_(fileId, key) {
+  const fid = gpFid_(fileId, key); if (!fid) return null;
+  try { return { fid: fid, data: JSON.parse(DriveApp.getFileById(fid).getBlob().getDataAsString()) }; } catch (e) { return { fid: fid, data: null }; }
+}
+/** 生徒の班の情報（班の名前・人・班のノートのファイル）をキャッシュから。同期は数秒ごとなので、表を読まないように */
+function gpCtx_(me) {
+  const c = CacheService.getScriptCache(), ck = 'gpme_' + me.email; let v = null; try { v = JSON.parse(c.get(ck) || 'null'); } catch (e) {}
+  if (v) return v;
+  const g = requireGroup_(me), row = groupSlideRow_(g.cls, g.unit.id, g.name); if (!row) throw new Error('班のノートがまだありません。');
+  v = { cls: g.cls, unitId: g.unit.id, name: g.name, emails: g.emails, fileId: row['ファイルID'] };
+  c.put(ck, JSON.stringify(v), 600); return v;
+}
+function gpWriteFile_(fileId, key, fid, obj, pasted) {
+  const json = JSON.stringify(obj);
+  if (fid) { try { DriveApp.getFileById(fid).setContent(json); } catch (e) { fid = ''; } }
+  if (!fid) {
+    fid = folderPath_(['手書き']).createFile('ink_' + key.replace(/[|*]/g, '_') + '.json', json, 'application/json').getId();
+    CacheService.getScriptCache().put('gpf_' + fileId + key, fid, 21600);
+    const r2 = { 'ファイルID': fileId, 'ページID': key, 'メールアドレス': '*', 'データファイルID': fid, '貼った': !!pasted, '更新日時': new Date() };
+    if (!updateOnly_('手書き', ['ファイルID', 'ページID'], r2)) appendRows_('手書き', [r2]);
+  }
+  return fid;
+}
+/** 共有の記録を読む。なければ、人ごとの層（前の形）を、作った人つきで1枚に移す */
+function gpLoad_(fileId, pageId) {
+  const key = pageId + '|*', hot = cacheGetBig_(CacheService.getScriptCache(), 'gpd_' + pageId);
+  if (hot && hot.s) return hot; // まだファイルに書いていない新しい記録
+  const got = gpReadFile_(fileId, key);
+  if (got && got.data) return got.data;
+  return gpLock_(function () {
+    const again = gpReadFile_(fileId, key); if (again && again.data) return again.data;
+    const pre = pageId + '|', s = [], log = [];
+    let z = 0, rev = 0;
+    readTable_('手書き').forEach(function (r) {
+      const k = String(r['ページID']); if (r['ファイルID'] !== fileId || k.indexOf(pre) !== 0 || k.indexOf('|*') >= 0 || !r['データファイルID']) return;
+      const who = k.slice(pre.length); let d = null;
+      try { d = JSON.parse(DriveApp.getFileById(r['データファイルID']).getBlob().getDataAsString()); } catch (e) {}
+      ((d && d.s) || []).forEach(function (st) {
+        st.id = st.id || newId_('o'); st.by = who; st.at = Number(d.at) || 0; st.z = ++z; delete st.oid; delete st.g;
+        s.push(st); log.push({ r: ++rev, t: st.at, by: who, o: 'put', id: st.id, st: st });
+      });
+    });
+    const data = { s: s, rev: rev, at: Date.now(), zo: 1 };
+    gpWriteFile_(fileId, key, '', data, false);
+    gpWriteFile_(fileId, pageId + '|*log', '', { ops: log }, false);
+    gpCache_(pageId, rev, log);
+    return data;
+  });
+}
+function gpCache_(pageId, rev, ops) { // 最近の操作（大きすぎるときは rev だけ）
+  const c = CacheService.getScriptCache(), recent = ops.slice(-150), j = JSON.stringify(recent);
+  const o = j.length < 90000 ? { rev: rev, minRev: recent.length ? recent[0].r - 1 : rev, ops: recent } : { rev: rev, minRev: rev, ops: [] };
+  try { c.put('gps_' + pageId, JSON.stringify(o), 21600); } catch (e) {}
+}
+/** 操作を書く。ops：[{ o:'put', id, st } | { o:'del', id }]。返す：新しい rev */
+function gpApply_(fileId, pageId, email, ops) {
+  return gpLock_(function () {
+    const now = Date.now(), c = CacheService.getScriptCache(), hot = cacheGetBig_(c, 'gpd_' + pageId);
+    const d = hot && hot.s ? { fid: gpFid_(fileId, pageId + '|*'), data: hot } : gpReadFile_(fileId, pageId + '|*');
+    if (!d || !d.data) throw new Error('班のノートを開き直してください。');
+    const data = d.data, add = [];
+    let pend = []; try { pend = JSON.parse(c.get('gpl_' + pageId) || '[]'); } catch (e) {}
+    const at = {}; data.s.forEach(function (st, i) { at[st.id] = i; });
+    (ops || []).slice(0, 300).forEach(function (op) {
+      const id = String(op && op.id || ''); if (!id) return;
+      if (op.o === 'del') { if (at[id] === undefined) return; data.s.splice(at[id], 1); data.rev++; add.push({ r: data.rev, t: now, by: email, o: 'del', id: id }); }
+      else if (op.o === 'put' && op.st && typeof op.st === 'object') {
+        const st = op.st, old = at[id] !== undefined ? data.s[at[id]] : null;
+        st.id = id; delete st.oid; delete st.g;
+        if (old) { st.by = old.by; st.at = old.at; st.eb = email; st.ea = now; data.s[at[id]] = st; }
+        else { st.by = email; st.at = now; data.s.push(st); }
+        data.rev++; add.push({ r: data.rev, t: now, by: email, o: 'put', id: id, st: st });
+      } else return;
+      data.s.forEach(function (x, i) { at[x.id] = i; });
+    });
+    if (!add.length) return data.rev;
+    data.s.sort(function (a, b) { return (Number(a.z) || 0) - (Number(b.z) || 0); });
+    data.at = now;
+    // 記録はまずキャッシュに置き、ファイルへは20秒ごと（と貼るとき）に書く（毎回書くと遅いので）
+    if (!data.saved || now - data.saved > 20000) { data.saved = now; gpWriteFile_(fileId, pageId + '|*', d.fid, data, false); }
+    cachePutBig_(c, 'gpd_' + pageId, data, 21600);
+    // 操作の記録：しばらくキャッシュにためて、まとめてファイルに書く（毎回書くと遅いので）
+    pend = pend.concat(add);
+    const pj = JSON.stringify(pend);
+    if (pend.length >= 40 || pj.length > 80000 || now - (pend[0] ? pend[0].t : now) > 60000) { gpFlushLog_(fileId, pageId, pend); pend = []; }
+    try { c.put('gpl_' + pageId, JSON.stringify(pend), 21600); } catch (e) { gpFlushLog_(fileId, pageId, pend); c.remove('gpl_' + pageId); }
+    gpCache_(pageId, data.rev, gpRecent_(pageId).concat(add));
+    return data.rev;
+  });
+}
+function gpRecent_(pageId) { try { const v = JSON.parse(CacheService.getScriptCache().get('gps_' + pageId) || 'null'); return v ? v.ops : []; } catch (e) { return []; } }
+function gpFlushLog_(fileId, pageId, pend) {
+  if (!pend || !pend.length) return;
+  const lg = gpReadFile_(fileId, pageId + '|*log'), log = (lg && lg.data && lg.data.ops) || [];
+  gpWriteFile_(fileId, pageId + '|*log', lg ? lg.fid : '', { ops: log.concat(pend) }, false);
+}
+function gpNames_(g) { /* g.emails があればよい */ const R = {}; loadRoster_().forEach(function (s) { R[s.email] = s.name; }); const o = {}; g.emails.forEach(function (e) { o[e] = R[e] || e; }); return o; }
+/** 生徒：班のノートを同期する（数秒ごと・書いたあと）。ops を送り、ほかの人の操作と、今このページにいる人を受け取る。
+ *  返す：{ rev, ops（ほかの人の操作）| full（記録の全部）, pres:[{ e, n, sel }], memos?, toi } */
+function api_gpSync(pageId, baseRev, ops, sel, wantMemos) {
+  const me = requireStudent_(); const g = gpCtx_(me);
+  const fileId = g.fileId; pageId = String(pageId || '');
+  if (!gpFid_(fileId, pageId + '|*')) throw new Error('班のノートを開き直してください。'); // 開いたページだけ（開くときにページを確かめている）
+  const c = CacheService.getScriptCache(), pk = 'gpp_' + pageId, now = Date.now();
+  let pres = {}; try { pres = JSON.parse(c.get(pk) || '{}'); } catch (e) {}
+  pres[me.email] = { t: now, sel: (sel || []).slice(0, 50) };
+  Object.keys(pres).forEach(function (e) { if (now - pres[e].t > 20000) delete pres[e]; });
+  try { c.put(pk, JSON.stringify(pres), 120); } catch (e) {}
+  const act = groupActive_(g.cls);
+  if (ops && ops.length && act.open) gpApply_(fileId, pageId, me.email, ops); // 班の活動の時間の外は書かない（見るだけ）
+  const out = { toi: toiNow_(me), act: act }, names = gpNames_(g);
+  if (ops && ops.length && !act.open) baseRev = -1; // 書けなかった分は、記録の全部を送って画面をそろえる
+  out.pres = Object.keys(pres).filter(function (e) { return e !== me.email; }).map(function (e) { return { e: e, n: names[e] || e, sel: pres[e].sel }; });
+  let ca = null; try { ca = JSON.parse(c.get('gps_' + pageId) || 'null'); } catch (e) {}
+  baseRev = Number(baseRev) || 0;
+  if (ca && baseRev >= ca.minRev) { out.rev = ca.rev; out.ops = ca.ops.filter(function (x) { return x.r > baseRev && x.by !== me.email; }); }
+  else { const d = gpLoad_(fileId, pageId); out.rev = d.rev; out.full = d; }
+  if (wantMemos) out.memos = groupMemos_({ cls: g.cls, unit: { id: g.unitId }, name: g.name }, me);
+  return out;
+}
+/* ---- 早送り：班のノートの操作の記録を、はじめから順に見せる ---- */
+function gpLogOps_(fileId, pageId) { // ファイルの記録と、まだファイルに書いていない分
+  const lg = gpReadFile_(fileId, pageId + '|*log'); let pend = [];
+  try { pend = JSON.parse(CacheService.getScriptCache().get('gpl_' + pageId) || '[]'); } catch (e) {}
+  const seen = {};
+  return ((lg && lg.data && lg.data.ops) || []).concat(pend).filter(function (x) { if (!x || seen[x.r]) return false; seen[x.r] = 1; return true; }).sort(function (a, b) { return a.r - b.r; });
+}
+function gpNameMap_(ops, emails) {
+  const R = {}; loadRoster_().forEach(function (s) { R[s.email] = s.name; }); const o = {};
+  (emails || []).concat(ops.map(function (x) { return x.by; })).forEach(function (e) { if (e && !o[e]) o[e] = R[e] || e; });
+  return o;
+}
+/** 生徒：自分の班のノートの、このページの早送り。返す：{ ops, names } */
+function api_gpLog(pageId) {
+  const me = requireStudent_(); const g = gpCtx_(me); pageId = String(pageId || '');
+  if (!gpFid_(g.fileId, pageId + '|*')) throw new Error('班のノートを開き直してください。');
+  const ops = gpLogOps_(g.fileId, pageId);
+  return { ops: ops, names: gpNameMap_(ops, g.emails) };
+}
+/** 先生：クラスの班のノートの早送り（今の単元）。pageId がなければ、記録のある最初のページ。返す：{ pages:[{ id, n }], pageId, ops, names, aspect } */
+function api_gpLogT(cls, grp, pageId) {
+  requireTeacher_(); cls = String(cls || ''); grp = String(grp || '');
+  const unit = currentUnit_(cls); if (!unit) throw new Error('このクラスの単元がまだありません。');
+  const row = groupSlideRow_(cls, unit.id, grp); if (!row) throw new Error('この班のノートはまだありません。');
+  const fileId = row['ファイルID'], has = {};
+  readTable_('手書き').forEach(function (r) { const k = String(r['ページID']); if (r['ファイルID'] === fileId && /\|\*log$/.test(k)) has[k.slice(0, -5)] = 1; });
+  const f = Slides.Presentations.get(fileId, { fields: 'pageSize,slides.objectId' });
+  const pages = (f.slides || []).map(function (x, i) { return { id: x.objectId, n: i + 1 }; }).filter(function (x) { return has[x.id]; });
+  pageId = String(pageId || ''); if (!has[pageId]) pageId = pages.length ? pages[0].id : '';
+  const ops = pageId ? gpLogOps_(fileId, pageId) : [];
+  const gg = groupsOf_(cls).groups.filter(function (x) { return x.name === grp; })[0];
+  return { pages: pages, pageId: pageId, ops: ops, names: gpNameMap_(ops, gg ? gg.emails : []), aspect: f.pageSize.height.magnitude / f.pageSize.width.magnitude };
+}
+/** 先生：早送りの中の写真（班で共有したもの・マナビバで置いたもの） */
+function api_gpImgT(cls, grp, ref) {
+  requireTeacher_(); ref = String(ref || ''); let b;
+  if (ref.indexOf('S:') === 0) { const r = sharedRow_({ cls: String(cls), name: String(grp) }, ref.slice(2)); if (r['種類'] === '動画') return String(r['小さな画像'] || ''); b = DriveApp.getFileById(r['ファイルID']).getBlob(); }
+  else if (ref.indexOf('F:') === 0) { const ids = ref.slice(2).split('|'), f = DriveApp.getFileById(ids[1] || ids[0]); if (String(f.getDescription() || '').indexOf('mnb-photo:') !== 0) throw new Error('この写真は使えません。'); b = f.getBlob(); }
+  else return '';
+  return 'data:' + b.getContentType() + ';base64,' + Utilities.base64Encode(b.getBytes());
+}
+function api_groupLive(pageId, known, rev) {
+  const me = requireStudent_(); const g = requireGroup_(me);
+  const row = groupSlideRow_(g.cls, g.unit.id, g.name); if (!row) return { rev: '', others: {}, memos: groupMemos_(g, me) };
+  const fileId = row['ファイルID'], f = Slides.Presentations.get(fileId, { fields: 'revisionId,slides.objectId' });
+  if ((f.slides || []).map(function (x) { return x.objectId; }).indexOf(pageId) < 0) throw new Error('このページは消されたかもしれません。');
+  const out = { rev: f.revisionId, others: {}, memos: groupMemos_(g, me), toi: toiNow_(me) }; known = known || {}; // 班メモも一緒に返す（呼ぶ回数を減らす）
+  if (rev !== f.revisionId) {
+    const key = 'gp_' + pageId + '_' + f.revisionId, c = CacheService.getScriptCache();
+    let u = c.get(key); if (!u) { u = thumb_(fileId, pageId, 'LARGE'); c.put(key, u, 1500); } out.img = u;
+  }
+  const pre = pageId + '|';
+  readTable_('手書き').forEach(function (r) {
+    const k = String(r['ページID']); if (r['ファイルID'] !== fileId || k.indexOf(pre) !== 0) return;
+    const who = k.slice(pre.length); if (who === me.email || g.emails.indexOf(who) < 0) return;
+    const at = r['更新日時'] instanceof Date ? r['更新日時'].getTime() : Number(new Date(r['更新日時'])) || 0, o = { at: at, pasted: String(r['貼った']).toUpperCase() === 'TRUE' };
+    if (!o.pasted && known[who] !== at && r['データファイルID']) try { o.d = JSON.parse(DriveApp.getFileById(r['データファイルID']).getBlob().getDataAsString()); } catch (e) {}
+    out.others[who] = o;
+  });
+  return out;
+}
+function api_groupAddPage() {
+  const me = requireStudent_(); const g = requireGroup_(me); requireGroupActive_(g);
+  const pres = SlidesApp.openById(ensureGroupSlide_(g, me));
+  groupPage_(pres, me, 'ページ');
+  const n = pres.getSlides().length; pres.saveAndClose();
+  return n - 1;
+}
+/** 生徒：共有した写真・動画を、班のスライドのページ（pageId、なければ最後のページ）に貼る。返す：{ url }（そのページを開くURL） */
+function api_groupInsert(ids, wantPage) {
+  const me = requireStudent_(); const g = requireGroup_(me); requireGroupActive_(g);
+  ids = (ids || []).slice(0, 6); if (!ids.length) throw new Error('貼るものを選んでください。');
+  const rows = ids.map(function (id) { return sharedRow_(g, id); });
+  const fileId = ensureGroupSlide_(g, me);
+  const sl = SlidesApp.openById(fileId).getSlides(), pageId = wantPage && sl.some(function (x) { return x.getObjectId() === wantPage; }) ? wantPage : sl[sl.length - 1].getObjectId();
+  const r = placeShared_(fileId, pageId, rows, me);
+  r.pres.saveAndClose();
+  placeVideos_(fileId, pageId, r.videos, g.emails);
+  return { url: slideUrl_(fileId, pageId) };
+}
+/** 生徒：班の部屋から、共有した写真を班のノートのページに「マナビバの写真」として置く（書く画面で動かせる形）。
+ *  スライドにはマナビバの写真として貼り、自分の手書きの記録にも足す。動画は今までどおり api_groupInsert。返す：置いた数 */
+function api_groupPutInk(pageId, ids) {
+  const me = requireStudent_(); const g = requireGroup_(me); requireGroupActive_(g);
+  ids = (ids || []).slice(0, 6); if (!ids.length) throw new Error('貼るものを選んでください。');
+  const P = inkPage_(me, 'G', String(pageId || ''));
+  const pres = SlidesApp.openById(P.fileId), slide = pres.getSlideById(P.pageId); if (!slide) throw new Error('ページが見つかりません。');
+  const k = pres.getPageWidth() / 1000, PH = pres.getPageHeight() / k, by = ' by:' + me.email, add = [], vids = [];
+  ids.forEach(function (id, i) {
+    const r = sharedRow_(g, id); if (r['種類'] === '動画') { vids.push({ id: id, fid: r['ファイルID'], i: i }); return; }
+    const img = slide.insertImage(DriveApp.getFileById(r['ファイルID']).getBlob());
+    let w = img.getWidth() / k, h = img.getHeight() / k; const s = Math.min(1, 380 / w, (PH * 0.6) / h); w *= s; h *= s;
+    const x = Math.min(1000 - w - 10, 80 + i * 40), y = Math.min(PH - h - 10, 60 + i * 40); // 少しずつずらして重ねる
+    img.setLeft(x * k).setTop(y * k).setWidth(w * k).setHeight(h * k);
+    img.setTitle(INK_TITLE).setDescription('マナビバのノートの写真（押すと書く画面が開きます）');
+    try { img.setLinkUrl(inkUrl_('G', P.pageId)); } catch (e) {}
+    add.push({ k: 'img', f: 'S:' + id, w: 0, m: 0, p: [[Math.round(x), Math.round(y), 1], [Math.round(x + w), Math.round(y + h), 1]], ts: Date.now() + i, oid: img.getObjectId() });
+  });
+  pres.saveAndClose();
+  if (vids.length) { // 動画：スライドの動画として貼り、マナビバの動画（書く画面で動かせる形）として記録する
+    const pt = function (v) { return { magnitude: v, unit: 'PT' }; }, reqs = [];
+    vids.forEach(function (v) {
+      g.emails.forEach(function (e) { if (canShare_(e)) try { Drive.Permissions.create({ role: 'reader', type: 'user', emailAddress: e }, v.fid, { sendNotificationEmail: false }); } catch (x) {} });
+      const w = 380, h = 214, x = Math.min(1000 - w - 10, 120 + v.i * 40), y = Math.min(PH - h - 10, 80 + v.i * 40), oid = 'mnbv' + Utilities.getUuid().replace(/-/g, '').slice(0, 20);
+      reqs.push({ createVideo: { objectId: oid, source: 'DRIVE', id: v.fid, elementProperties: { pageObjectId: P.pageId, size: { width: pt(w * k), height: pt(h * k) }, transform: { scaleX: 1, scaleY: 1, translateX: x * k, translateY: y * k, unit: 'PT' } } } });
+      reqs.push({ updatePageElementAltText: { objectId: oid, title: INK_TITLE, description: 'マナビバのノートの動画' + by } });
+      add.push({ k: 'vid', f: 'S:' + v.id, w: 0, m: 0, p: [[x, y, 1], [x + w, y + h, 1]], ts: Date.now() + v.i, oid: oid });
+    });
+    try { Slides.Presentations.batchUpdate({ requests: reqs }, P.fileId); } catch (e) { throw new Error('動画を貼れませんでした：' + e.message); }
+  }
+  if (!add.length) return 0;
+  // 班のノートの共有の記録に足す（いちばん上に）。置いた人が「作った人」になる
+  const cur = gpLoad_(P.fileId, P.pageId), top = (cur.s || []).reduce(function (m, x) { return Math.max(m, Number(x.z) || 0); }, 0);
+  gpApply_(P.fileId, P.pageId, me.email, add.map(function (st, i) { st.id = newId_('o'); st.z = top + 1 + i; return { o: 'put', id: st.id, st: st }; }));
+  return add.length;
+}
+function api_groupVideoStart(name, mime, size) {
+  const me = requireStudent_(); const g = requireGroup_(me); requireGroupActive_(g);
+  size = Number(size) || 0;
+  if (!/^video\//.test(String(mime || ''))) throw new Error('動画のファイルを選んでください。');
+  if (size <= 0) throw new Error('動画を読み取れませんでした。');
+  if (size > MAX_VIDEO_MB * 1024 * 1024) throw new Error('動画が大きすぎます（' + Math.round(size / 1048576) + 'MB）。' + MAX_VIDEO_MB + 'MB までにしてください。');
+  const ext = (String(name || '').match(/\.([A-Za-z0-9]{1,5})$/) || [, 'mp4'])[1];
+  const folder = shareFolder_(g);
+  const base = g.name + '_' + String(me.student.no).padStart(2, '0') + '_' + Utilities.formatDate(new Date(), 'Asia/Tokyo', 'MMdd_HHmmss');
+  return uploadStart_(me, base + '.' + ext, folder.getId(), mime, size, { group: g.name });
+}
+function api_groupVideoChunk(token, offset, b64, frame) {
+  const me = requireStudent_();
+  const u = uploadChunk_(me, token, offset, b64);
+  if (u.result) return u.result;
+  if (u.next) return { done: false, next: u.next };
+  const g = requireGroup_(me);
+  g.emails.forEach(function (e) { if (canShare_(e)) try { Drive.Permissions.create({ role: 'reader', type: 'user', emailAddress: e }, u.fileId, { sendNotificationEmail: false }); } catch (err) {} });
+  const row = { '共有ID': newId_('S'), 'クラス': g.cls, '単元ID': g.unit.id, '班': g.name, '種類': '動画', 'ファイルID': u.fileId, '小さな画像': smallThumb_(frame), 'メールアドレス': me.email, '日時': new Date() };
+  withLock_(function () { appendRows_('班の共有', [row]); });
+  const r = { done: true, video: u.fileId };
+  uploadDone_(token, u.v, r);
+  return r;
+}
+/** 班のスライドのページを、自分のノートの最後に写す。前に写したページは新しいものに入れ替える（ノートの中で ID で見分ける） */
+function groupCopyToNote_(g, me, pageIds) {
+  const note = readTable_('ノート').filter(function (r) { return r['単元ID'] === g.unit.id && String(r['メールアドレス']).toLowerCase() === me.email; })[0];
+  if (!note) throw new Error('この単元のノートがありません。先生に知らせてください。');
+  const row = groupSlideRow_(g.cls, g.unit.id, g.name); if (!row) throw new Error('班のスライドがまだありません。');
+  const src = SlidesApp.openById(row['ファイルID']), dst = SlidesApp.openById(note['ファイルID']);
+  const tagOf = function (sl) { try { const m = /mnb-group:(\S+)/.exec(sl.getNotesPage().getSpeakerNotesShape().getText().asString()); return m ? m[1] : ''; } catch (e) { return ''; } };
+  const old = {}; dst.getSlides().forEach(function (sl) { const t = tagOf(sl); if (t) old[t] = sl; });
+  let n = 0;
+  src.getSlides().forEach(function (sl, i) {
+    if (pageIds ? pageIds.indexOf(sl.getObjectId()) < 0 : i === 0) return; // 全部写すときは表紙を飛ばす
+    const id = sl.getObjectId();
+    if (old[id]) old[id].remove();
+    const c = dst.appendSlide(sl);
+    try { c.getNotesPage().getSpeakerNotesShape().getText().setText('mnb-group:' + id + '（' + g.name + 'のスライドから）'); } catch (e) {}
+    n++;
+  });
+  dst.saveAndClose();
+  return { count: n, url: slideUrl_(note['ファイルID']) };
+}
+function api_groupToNote() {
+  const me = requireStudent_(); const g = requireGroup_(me);
+  if (!groupSlideRow_(g.cls, g.unit.id, g.name)) throw new Error('班のスライドがまだありません。');
+  return groupCopyToNote_(g, me, null);
+}
+
+/* ---- 先生 ---- */
+function api_groupsGet(cls) {
+  requireTeacher_();
+  const students = classStudents_(cls).map(function (s) { return { email: s.email, no: s.no, name: s.name, sex: s.sex || '' }; }).sort(function (a, b) { return a.no - b.no; });
+  const G = groupsOf_(cls, '9999-12-31');
+  const now = groupsOf_(cls).start;
+  const unit = currentUnit_(cls);
+  const slides = unit ? readTable_('班のスライド').filter(function (r) { return String(r['クラス']) === cls && r['単元ID'] === unit.id; }).map(function (r) { return { name: String(r['班']), url: slideUrl_(r['ファイルID']) }; }) : [];
+  const starts = {}, seat = {}; readTable_('班').forEach(function (r) { if (String(r['クラス']) !== cls) return; const k = dayKey_(r['開始日']); starts[k] = 1; if (k === G.start && r['席']) seat[String(r['メールアドレス']).toLowerCase()] = Number(r['席']); });
+  let start = G.start; // 班にまだだれもいないときは、座席表だけ保存した日付を使う（机の並びが消えないように）
+  if (!start) readTable_('座席表').forEach(function (r) { if (String(r['クラス']) === cls) { const k = dayKey_(r['開始日']); if (k > start) start = k; } });
+  return { cls: cls, students: students, start: start, using: now, groups: G.groups, seat: seat, rooms: seatRooms_(cls, start), starts: Object.keys(starts).sort(), unitName: unit ? unit.name : '', slides: slides };
+}
+/** 座席表：教室ごとの班の机の並び。返す：[{ name:教室, tables:[{ x, y, n }] }]（x・y は 0〜1、生徒から見た向き。教卓が上）。班と席は教室によらず同じ */
+function seatRooms_(cls, start) {
+  const out = [];
+  readTable_('座席表').forEach(function (x) {
+    if (String(x['クラス']) !== cls || dayKey_(x['開始日']) !== start) return;
+    try { const L = JSON.parse(x['配置']); if (L && L.tables) out.push({ name: String(x['教室'] || '理科室'), tables: L.tables }); } catch (e) {}
+  });
+  return out;
+}
+function cleanRooms_(L) { // { rooms:[{ name, tables }] }（前の形 { tables } も受ける）
+  if (!L) return null;
+  const rooms = Array.isArray(L.rooms) ? L.rooms : Array.isArray(L.tables) ? [{ name: '理科室', tables: L.tables }] : null; if (!rooms) return null;
+  const n = function (v, a, b) { v = Number(v); return isFinite(v) ? Math.max(a, Math.min(b, Math.round(v * 1000) / 1000)) : a; }, seen = {};
+  return rooms.slice(0, 10).map(function (r) {
+    const name = String(r.name || '').trim().slice(0, 20) || '理科室'; if (seen[name] || !Array.isArray(r.tables)) return null; seen[name] = 1;
+    return { name: name, tables: r.tables.slice(0, 20).map(function (t) { const o = { x: n(t.x, 0, 1), y: n(t.y, 0, 1), n: Math.round(n(t.n, 1, 12)) }; const sx = String(t.sx || '').replace(/[^mf-]/g, '').slice(0, 12); if (/[mf]/.test(sx)) o.sx = sx; return o; }) }; // sx：席ごとの男子(m)・女子(f)の席
+  }).filter(Boolean);
+}
+/** 表の中で drop に合う行を消し、add を足す（1行ずつ消すと遅いので、まとめて書き直す）。日付の列は「年-月-日」で書く */
+function replaceRows_(name, drop, add) {
+  TBL_MEMO_ = null;
+  const sh = sheet_(name), v = sh.getDataRange().getValues(), head = v[0].map(String), ri = head.length;
+  const obj = function (row) { const o = {}; head.forEach(function (h, i) { o[h] = row[i]; }); return o; };
+  const keep = v.slice(1).filter(function (row) { return !drop(obj(row)); });
+  const out = keep.concat(add.map(function (o) { return head.map(function (h) { return o[h] === undefined ? '' : o[h]; }); }));
+  if (v.length > 1) sh.getRange(2, 1, v.length - 1, ri).clearContent();
+  if (out.length) sh.getRange(2, 1, out.length, ri).setValues(out);
+  const dc = head.indexOf('開始日'); if (dc >= 0 && out.length) sh.getRange(2, dc + 1, out.length, 1).setNumberFormat('yyyy-mm-dd');
+}
+/** 先生：今の座席表（問いかけを座席の形で見るため）。返す：{ rooms:[{ name, tables }], tables:[[メールアドレス or '']] } か null */
+function api_seatMap(cls) {
+  requireTeacher_(); cls = String(cls || '');
+  const G = groupsOf_(cls), rooms = seatRooms_(cls, G.start); if (!rooms.length) return null;
+  const L = { tables: rooms[0].tables.map(function (t, i) { return { n: Math.max.apply(null, rooms.map(function (r) { return r.tables[i] ? r.tables[i].n : 0; })) }; }) };
+  const seat = {}, by = {}; readTable_('班').forEach(function (r) { if (String(r['クラス']) === cls && dayKey_(r['開始日']) === G.start && r['席']) seat[String(r['メールアドレス']).toLowerCase()] = Number(r['席']); });
+  G.groups.forEach(function (g, i) { by[parseInt(g.name, 10) || i + 1] = g.emails; });
+  return { rooms: rooms, tables: L.tables.map(function (t, i) {
+    const arr = []; for (let j = 0; j < t.n; j++) arr.push('');
+    (by[i + 1] || []).forEach(function (e) { const j = (seat[e] || 0) - 1; if (j >= 0 && !arr[j]) arr[j] = e; else { const k = arr.indexOf(''); if (k >= 0) arr[k] = e; else arr.push(e); } });
+    return arr;
+  }) };
+}
+/** 班を保存する（その開始日の班を入れ替える）。groups: [{ name, emails, seats?:[メールアドレス or ''] }]、layout：{ rooms:[{ name:教室, tables }] } */
+function api_groupsSave(cls, start, groups, layout) {
+  requireTeacher_();
+  start = dayKey_(start);
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(start)) throw new Error('いつから使うかの日付を入れてください。');
+  const ok = {}; classStudents_(cls).forEach(function (s) { ok[s.email] = 1; });
+  const seen = {}, rows = [];
+  (groups || []).forEach(function (g) {
+    const name = String(g.name || '').trim().slice(0, 20); if (!name) return;
+    const list = g.seats ? g.seats : (g.emails || []);
+    list.forEach(function (e, i) { e = String(e || '').toLowerCase(); if (!ok[e] || seen[e]) return; seen[e] = 1; rows.push({ 'クラス': cls, '開始日': start, '班': name, 'メールアドレス': e, '席': g.seats ? i + 1 : '' }); });
+  });
+  withLock_(function () {
+    const same = function (r) { return String(r['クラス']) === cls && dayKey_(r['開始日']) === start; };
+    replaceRows_('班', same, rows);
+    const R = cleanRooms_(layout);
+    if (R && R.length) replaceRows_('座席表', same, R.map(function (r) { return { 'クラス': cls, '開始日': start, '教室': r.name, '配置': JSON.stringify({ tables: r.tables }) }; }));
+  });
+  return api_groupsGet(cls);
+}
+
