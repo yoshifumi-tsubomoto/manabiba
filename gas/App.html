@@ -395,12 +395,12 @@
   var NAV = <?!= JSON.stringify(nav || null) ?>;
   function navBar(active, inPage) {
     if (!NAV) return '';
-    var items = NAV.group === 'eval' ? [['hw', '宿題'], ['eval', '評価'], ['grade', '成績処理']] : [['start', '授業'], ['toi', '問いかけ'], ['kmap', '課題の地図'], ['hwout', '宿題を出す'], ['board', '教室'], ['prep', '準備']];
+    var items = NAV.group === 'eval' ? [['hw', '宿題'], ['eval', '評価'], ['grade', '成績処理']] : [['start', '授業'], ['toi', '問いかけ'], ['kmap', '課題の地図'], ['hwout', '宿題を出す'], ['prep', '準備'], ['board', '教室']];
     var cross = '';
     return '<nav class="tnav">' + items.map(function (x) {
-      var on = x[0] === active ? ' on' : '';
-      return inPage && inPage[x[0]] ? '<button class="tn' + on + '" data-tab="' + inPage[x[0]] + '">' + x[1] + '</button>'
-        : '<a class="tn' + on + '" href="' + esc(NAV[x[0]]) + '" target="_top">' + x[1] + '</a>';
+      var on = x[0] === active ? ' on' : '', st = x[0] === 'board' ? ' style="margin-left:5em"' : ''; // 教室は授業中に映す画面なので、準備との間をあけて離す
+      return inPage && inPage[x[0]] ? '<button class="tn' + on + '"' + st + ' data-tab="' + inPage[x[0]] + '">' + x[1] + '</button>'
+        : '<a class="tn' + on + '"' + st + ' href="' + esc(NAV[x[0]]) + '" target="_top">' + x[1] + '</a>';
     }).join('') +
       (active === 'board' || NAV.group !== 'teach' ? '' : cross +
       (NAV.reflectForm ? '<a class="tn ext" href="' + esc(NAV.reflectForm) + '" target="_blank" style="margin-left:auto">振り返りフォーム ↗</a>' : '') +
@@ -605,7 +605,7 @@
   .status{border-radius:10px;padding:10px 12px;display:flex;flex-direction:column;gap:4px;min-height:110px;justify-content:center}
   .status .sl{font-size:12px;opacity:.8} .status .sv2{font-size:16px;font-weight:700} .status .sx{min-height:30px} .cd{font-size:22px;font-weight:700;font-variant-numeric:tabular-nums}
   .st-hidden{background:#4a2730;color:#ffc2cd} .st-timer{background:#5a4718;color:#ffe3a6} .st-open{background:#1f5a3c;color:#bff0d3}
-  .gal{display:grid;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:10px}
+  .gal{display:grid;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:10px}.gal.gsz-l{grid-template-columns:repeat(auto-fill,minmax(320px,1fr))}.gal.gsz-s{grid-template-columns:repeat(auto-fill,minmax(145px,1fr));gap:6px}.gal.gsz-s .cap{font-size:12px}
   .nt{background:#22343d;border-radius:10px;overflow:hidden;border:2px solid transparent;cursor:zoom-in;padding:0;font:inherit;color:inherit;text-align:left}
   .nt img{display:block;width:100%;aspect-ratio:16/9;object-fit:contain;background:#fff} .ph2{display:grid;place-items:center;aspect-ratio:16/9;color:#8fa3ad;font-size:13px}
   .nt .cap{display:flex;justify-content:space-between;gap:6px;padding:5px 8px;font-size:12.5px;color:#8fa3ad} .nt .cap b{color:#e8f0f3}
@@ -689,7 +689,7 @@
   .notehost{background:var(--surface);border:1px solid var(--line);border-radius:12px;overflow:hidden;margin-bottom:12px}.notehost[hidden]{display:none}
   .nvbar{display:flex;gap:8px;align-items:center;padding:8px 12px;border-bottom:1px solid var(--line);flex-wrap:wrap}
   .nvbar h2{margin:0;font-size:16px;flex:1;min-width:10em}
-  .nvpage{display:block;width:100%;border:0;padding:0;margin:0;background:#fff;cursor:pointer}
+  .nvpage{display:block;width:100%;border:0;padding:0;margin:0 auto;background:#fff;cursor:pointer;max-width:calc((100vh - 205px) * var(--ar,1.7778));max-width:calc((100dvh - 205px) * var(--ar,1.7778))} /* ノート全体が画面の縦に収まる大きさで止める（上の帯と行の分 205px） */
   .nvpage img{display:block;width:100%;height:100%;object-fit:contain}
   .nvwait{display:grid;place-items:center;background:var(--surface2);cursor:default}
   .nvnote{margin:0;padding:8px 12px;border-top:1px solid var(--line)}
@@ -1078,7 +1078,7 @@
   loadLinks();
 </script><? } ?>
 <? if (data.page === 'student') { ?>
-  <div class="wrap" style="max-width:840px">
+  <div class="wrap" style="max-width:none">
     <div class="bar">
       <span class="app"><?= appName ?></span><span class="role <?= role.cls ?>"><?= role.name ?></span>
       <span class="muted"><?= data.me.student.grade ?>年<?= data.me.student.cls ?> <?= data.me.student.no ?>番 <?= data.me.student.name ?></span>
@@ -1210,7 +1210,7 @@
       (v && v.count > 1 ? '<button class="btn small" data-nvpg="-1"' + (v.idx <= 0 ? ' disabled' : '') + '>‹</button><span class="small">' + (v.idx + 1) + ' / ' + v.count + '</span><button class="btn small" data-nvpg="1"' + (v.idx >= v.count - 1 ? ' disabled' : '') + '>›</button>' : '') +
       (t.noteUrl ? '<a class="small" href="' + esc(t.noteUrl) + '" target="_blank">スライドで開く</a>' : '') +
       '<button class="btn small pri" data-nvwrite="1"' + (v ? '' : ' disabled') + '>✍ 書く</button></div>' +
-      (v ? '<button class="nvpage" data-nvwrite="1" style="aspect-ratio:' + (1 / v.aspect).toFixed(4) + '" title="押すと書けます"><img alt="今日のノート" src="' + esc(v.img) + '"></button>'
+      (v ? '<button class="nvpage" data-nvwrite="1" style="aspect-ratio:' + (1 / v.aspect).toFixed(4) + ';--ar:' + (1 / v.aspect).toFixed(4) + '" title="押すと書けます"><img alt="今日のノート" src="' + esc(v.img) + '"></button>'
          : '<div class="nvpage nvwait" style="aspect-ratio:16/9"><span class="muted">' + (NV.err ? esc(NV.err) : 'ノートを開いています…') + '</span></div>') +
       (t.inkDirty ? '<p class="small warnbox nvnote">手書きがまだノートに貼られていません。「✍ 書く」を押して、「閉じる」を押してください。</p>' : '') + '<div class="shelfbox"></div>';
     shelfRender();
@@ -3936,7 +3936,7 @@
   load();
 </script><? } ?>
 <? if (data.page === 'teach') { ?>
-  <div class="wrap" id="teachView">
+  <div class="wrap" id="teachView" style="max-width:none">
     <div class="bar"><span class="app"><?= appName ?></span><span class="role <?= role.cls ?>"><?= role.name ?></span><span class="muted small">バージョン <?= appVersion ?></span><span class="muted small" style="margin-left:auto"><?= data.me.email ?></span></div>
     <div id="tnav"></div>
     <div class="subtabs" id="subtabs" hidden></div>
@@ -5921,7 +5921,7 @@
   });
 </script><? } ?>
 <? if (data.page === 'board' || data.page === 'teach') { ?>
-  <div class="wrap" id="boardView" style="max-width:1280px"<?!= data.page === 'teach' ? ' hidden' : '' ?>>
+  <div class="wrap" id="boardView" style="max-width:none"<?!= data.page === 'teach' ? ' hidden' : '' ?>>
     <div class="bar"><span class="app"><?= appName ?></span><span class="role <?= role.cls ?>"><?= role.name ?></span>
       <div class="seg" id="modeSeg"><button data-bmode="status" class="on">提出状況</button><button data-bmode="notes">みんなのノート</button></div>
       <div class="chips" id="clsChips" style="margin-left:auto"></div></div>
@@ -5936,7 +5936,8 @@
   function bHidden() { return BEMBED && $('boardView').hidden; }
   if (BEMBED && $('teachView') && !$('teachView').hidden) $('boardView').hidden = true;
   $('btnav').innerHTML = BEMBED ? navBar('board', { start: 'start', toi: 'toi', kmap: 'kmap', hwout: 'hwout', prep: 'tpl', board: 'board' }) : navBar('board');
-  var B = { presTimer: null, cls: null, data: null, mode: 'status', order: 'no', names: true, absMode: false, ver: null, timer: null, gal: {}, galTimer: null, min: 5 };
+  var B = { presTimer: null, cls: null, data: null, mode: 'status', order: 'no', names: true, absMode: false, ver: null, timer: null, gal: {}, galTimer: null, min: 5, gsz: 'm' };
+  try { B.gsz = { l: 'l', m: 'm', s: 's' }[localStorage.getItem('manabiba_board_gsz')] || 'm'; } catch (e) {} // みんなのノートのカードの大きさ（先生の端末ごとに覚える）
   function start() {
   if (started) return; started = true;
   call('api_getClasses').then(function (cs) {
@@ -6057,9 +6058,10 @@
       '<div class="sharebar2"><div class="ctlrows">' +
       '<div class="r"><span class="rl">生徒への公開</span>' + bseg('share', [['見せない', '生徒に見せない'], ['時間', '時間がたったら見せる'], ['公開', '今すぐ見せる']], { hidden: '見せない', timer: '時間', open: '公開' }[sh.state]) + '</div>' +
       '<div class="r"><label class="rl" for="smin">待つ時間</label><input id="smin" type="number" min="1" max="120" value="' + B.min + '" style="width:72px"><span class="sub">分</span>' + [3, 5, 10].map(function (m) { return '<button class="preset ' + (B.min === m ? 'on' : '') + '" data-smin="' + m + '">' + m + '分</button>'; }).join('') + '</div>' +
-      '<div class="r"><span class="rl">生徒に見せる名前</span>' + bseg('snm', [['1', '名前を表示'], ['0', '名前を隠す']], sh.names ? '1' : '0') + '</div></div>' +
+      '<div class="r"><span class="rl">生徒に見せる名前</span>' + bseg('snm', [['1', '名前を表示'], ['0', '名前を隠す']], sh.names ? '1' : '0') + '</div>' +
+      '<div class="r"><span class="rl">ノートの大きさ</span>' + bseg('gsz', [['l', '大'], ['m', '中'], ['s', '小']], B.gsz) + '</div></div>' +
       '<div class="status ' + lab[0] + '"><div class="sl">今の状態' + (sh.pending ? ' ・ <span class="spin" style="display:inline-block;width:10px;height:10px;border:2px solid currentColor;border-right-color:transparent;border-radius:50%;animation:spin .7s linear infinite"></span> 切り替えています…' : '') + '</div><div class="sv2">' + lab[1] + '</div><div class="sx">' + (sh.state === 'timer' ? '公開まで <span class="cd" id="cd">' + cdText(sh) + '</span>' : '&nbsp;') + '</div></div></div>' +
-      '<div class="gal">' + rows.map(function (r) {
+      '<div class="gal gsz-' + B.gsz + '">' + rows.map(function (r) {
         var g = B.gal[r.email];
         return '<button class="nt" data-big="' + esc(r.email) + '">' + (g ? '<img alt="' + r.no + '番のページ" src="' + esc(g.url) + '">' : '<span class="ph2">まだ画像がありません</span>') + '<span class="cap"><b>' + r.no + (B.names ? ' ' + esc(r.name) : '') + '</b><span>' + (r.at ? '提出済み' : '') + '</span></span></button>';
       }).join('') + '</div><div class="sub small">ページは20秒ごとに、書き換えた人の分だけ更新します。押すと大きく表示し、そこから全員の端末に映せます（発表）。先生はいつでも全員のページを見られます。</div></div>';
@@ -6073,6 +6075,7 @@
     if (dd.bmode) { B.mode = dd.bmode; clearTimeout(B.galTimer); B.galTimer = null; load(); return; }
     if (dd.ord) { B.order = dd.ord; render(); return; }
     if (dd.nm) { B.names = dd.nm === '1'; render(); return; }
+    if (dd.gsz) { B.gsz = dd.gsz; try { localStorage.setItem('manabiba_board_gsz', B.gsz); } catch (err) {} render(); return; }
     if (dd.abs) { B.absMode = !B.absMode; render(); return; }
     if (dd.email && B.absMode) { call('api_markAbsent', B.data.lesson.id, dd.email, dd.isabs !== '1').then(load).catch(function (err) { toast(err.message); }); return; }
     if (dd.smin) { B.min = +dd.smin; if (B.data.lesson.share.state === 'timer') setShare('時間'); else render(); return; }
