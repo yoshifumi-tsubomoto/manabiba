@@ -1,38 +1,33 @@
-<!doctype html>
+<!DOCTYPE html>
 <html lang="ja">
+<!-- マナビバ 体験版。Copyright 2026 坪本 吉史 / Apache License 2.0 -->
 <head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; img-src data:">
 <title>マナビバ 体験版</title>
 <style>
-:root{--bg:#f3f6f7;--ink:#1b2a32;--muted:#5b6b75;--line:#d5dee3;--accent:#1d6a86}
-@media (prefers-color-scheme:dark){:root{--bg:#12191d;--ink:#e6eef2;--muted:#9aabb5;--line:#2b3940;--accent:#6fc0dc}}
-body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.7 "BIZ UDPGothic","Hiragino Sans","Yu Gothic",sans-serif}
-main{max-width:880px;margin:0 auto;padding:32px 16px 48px}
-h1{font-size:1.6rem;margin:0 0 .3em}
-.lead{color:var(--muted);margin:0 0 1.4em}
-.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(240px,1fr));gap:12px}
-.card{display:flex;flex-direction:column;gap:4px;padding:16px;border:1px solid var(--line);border-radius:12px;color:var(--ink);text-decoration:none;background:color-mix(in srgb,var(--bg) 70%,#fff 30%)}
-.card:hover{border-color:var(--accent)}
-.card b{color:var(--accent);font-size:1.1rem}
-.card span{color:var(--muted);font-size:.92rem}
-.note{margin-top:1.6em;padding:12px 16px;border-left:4px solid var(--accent);color:var(--muted);font-size:.92rem}
-a{color:var(--accent)}
+:root{--bg:#f3f6f7;--surface:#fff;--ink:#1d2a30;--muted:#5b6b72;--line:#d9e2e6;--accent:#1d6a86}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#121a1e;--surface:#1b252a;--ink:#e6eef1;--muted:#9fb0b7;--line:#2c3a40;--accent:#5db1d1}}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.7 system-ui,"Hiragino Sans","Yu Gothic UI",sans-serif}
+main{max-width:880px;margin:0 auto;padding:32px 16px 56px}h1{font-size:28px;margin:0 0 4px}.lead{color:var(--muted);margin:0 0 24px}
+.cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:14px}
+a.card{display:block;background:var(--surface);border:1px solid var(--line);border-radius:14px;padding:18px;color:inherit;text-decoration:none}
+a.card:hover{border-color:var(--accent)}a.card b{display:block;font-size:19px;color:var(--accent);margin-bottom:4px}a.card span{color:var(--muted);font-size:14px}
+.note{margin-top:28px;background:var(--surface);border:1px solid var(--line);border-radius:14px;padding:14px 18px;font-size:14px;color:var(--muted)}.note ul{margin:6px 0 0;padding-left:1.3em}
 </style>
 </head>
-<body>
-<main>
+<body><main>
 <h1>マナビバ 体験版</h1>
-<p class="lead">ログインはいりません。見本のデータで、画面を触ってみてください。</p>
-<div class="grid">
-<a class="card" href="lesson-mock.html"><b>授業の画面</b><span>生徒・教師・教室用の3つの画面を、上の切り替えで行き来できます</span></a>
-<a class="card" href="note-full-mock.html"><b>ノート</b><span>生徒の1冊のノート（Google スライド）の見え方</span></a>
-<a class="card" href="toi-mock.html"><b>問いかけ</b><span>選ぶ・書く・気づきを集める問いかけ</span></a>
-<a class="card" href="kyodo-mock.html"><b>協同学習</b><span>班のノート・班メモ・写真の共有</span></a>
-<a class="card" href="kadai-map-mock.html"><b>課題の地図</b><span>単元の課題のつながり</span></a>
-<a class="card" href="evaluation-mock.html"><b>評価</b><span>宿題の評価と成績処理（評価用の画面）</span></a>
+<p class="lead">本物の画面（v0.5.0）を、架空の学校の見本のデータで動かしています。ログインはいりません。触っても何も保存されません。</p>
+<div class="cards">
+<a class="card" href="student.html"><b>生徒</b><span>今日のノートを開いて書く。班のノート・班メモ・資料も。</span></a>
+<a class="card" href="teacher.html"><b>先生（授業・教室・準備）</b><span>クラスを選んで授業を見る。「教室」で提出状況とみんなのノート。</span></a>
+<a class="card" href="eval.html"><b>評価（宿題・評価・成績処理）</b><span>提出されたノートを数字キーで評価。成績処理も。</span></a>
 </div>
-<p class="note">これは開発の途中に作った<b>試作の画面</b>です。データは見本だけで、どこにも保存されません。実際のマナビバ（v0.5.0）の画面や使い方とは、違うところがあります。<br>導入は <a href="https://github.com/yoshifumi-tsubomoto/manabiba/blob/main/guide/02-dounyu.md">導入の手引き</a> を見てください。</p>
-</main>
-</body>
-</html>
+<div class="note"><b>体験版について</b><ul>
+<li>見本のデータは、架空の名簿（2年A・2年B など）で作ったものです。実在の人や学校とは関係ありません。</li>
+<li>保存・配布・提出など、データを変える操作の多くは「体験版ではできません」と出ます。書く画面で書いたものは、画面を閉じると消えます。</li>
+<li>本物では、ノートは Google スライドで、学校の Google アカウントの中で動きます。</li>
+<li>このページは外と通信しません。</li>
+</ul></div>
+</main></body></html>
