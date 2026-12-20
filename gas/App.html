@@ -686,6 +686,7 @@
   .inkwrap.inkinline.full .inkstage{flex:1;height:auto!important}
   .notehost.frozen .inkbar,.notehost.frozen .inkstage,.inkwrap.frozen .inkbar,.inkwrap.frozen .inkstage{pointer-events:none;opacity:.8}
   .nvown{background:var(--accent);color:var(--accent-ink);font-weight:700;font-size:17px;padding:8px 16px}
+  .newver{position:relative;border:1px solid #e8a33d;background:#fffaf0;color:#3a2a10;border-radius:12px;padding:10px 40px 10px 14px}.newver .nvh{margin-top:6px}.newver ul{margin:2px 0 0;padding-left:1.4em}.newver p{margin:8px 0 0}.newver .nvx{position:absolute;top:6px;right:8px;border:0;background:none;font-size:16px;cursor:pointer;color:inherit}
   .notehost{background:var(--surface);border:1px solid var(--line);border-radius:12px;overflow:hidden;margin-bottom:12px}.notehost[hidden]{display:none}
   .nvbar{display:flex;gap:8px;align-items:center;padding:8px 12px;border-bottom:1px solid var(--line);flex-wrap:wrap}
   .nvbar h2{margin:0;font-size:16px;flex:1;min-width:10em}
@@ -3939,6 +3940,7 @@
   <div class="wrap" id="teachView" style="max-width:none">
     <div class="bar"><span class="app"><?= appName ?></span><span class="role <?= role.cls ?>"><?= role.name ?></span><span class="muted small">バージョン <?= appVersion ?></span><span class="muted small" style="margin-left:auto"><?= data.me.email ?></span></div>
     <div id="tnav"></div>
+    <div class="newver" id="newVer" hidden></div>
     <div class="subtabs" id="subtabs" hidden></div>
     <div id="main"><div class="panel muted">読み込んでいます…</div></div>
     <div class="panel" id="linksPanel"><h3>画面のURL（ブックマーク用）</h3><div class="bar" id="links"></div></div>
@@ -3946,6 +3948,25 @@
   </div>
 <script>
   var INIT_TAB = <?!= JSON.stringify(data.tab || '') ?>;
+  /* 新しい版のお知らせ：公開している版の情報を読み、今の版より新しければ授業の画面の上に出す（失敗したら何も出さない。✕で閉じると、次の版まで出さない） */
+  (function () {
+    var url = <?!= JSON.stringify(versionUrl || '') ?>, cur = <?!= JSON.stringify(appVersion) ?>;
+    function newer(a, b) { var x = String(a).split('.').map(Number), y = String(b).split('.').map(Number); for (var i = 0; i < 3; i++) { if ((x[i] || 0) !== (y[i] || 0)) return (x[i] || 0) > (y[i] || 0); } return false; }
+    if (!url || !window.fetch) return;
+    setTimeout(function () { // 開く速さに響かないよう、少したってから
+      fetch(url, { cache: 'no-store' }).then(function (r) { return r.json(); }).then(function (v) {
+        if (!v || !v.version || !newer(v.version, cur)) return;
+        try { if (localStorage.getItem('manabiba_newver_closed') === v.version) return; } catch (e) {}
+        var ch = (v.history || []).filter(function (h) { return h && h.version && newer(h.version, cur); });
+        var el = $('newVer'); if (!el) return;
+        el.innerHTML = '<button class="nvx" data-nvclose="' + esc(v.version) + '" title="次の版が出るまで出さない">✕</button><b>🆕 新しい版 ' + esc(v.version) + ' があります</b>（今の版：' + esc(cur) + '）' +
+          ch.map(function (c) { return '<div class="nvh"><b>版 ' + esc(c.version) + '</b>' + (c.date ? '（' + esc(c.date) + '）' : '') + '<ul>' + (c.notes || []).map(function (n) { return '<li>' + esc(n) + '</li>'; }).join('') + '</ul></div>'; }).join('') +
+          (v.url ? '<p><a class="btn small" href="' + esc(v.url) + '" target="_blank" rel="noopener">更新のしかたを見る</a></p>' : '');
+        el.hidden = false;
+        el.querySelector('[data-nvclose]').onclick = function () { el.hidden = true; try { localStorage.setItem('manabiba_newver_closed', v.version); } catch (e) {} };
+      }).catch(function () {});
+    }, 3000);
+  })();
   var PREP = ['units', 'mat', 'tpl', 'cls', 'words', 'links'];
   var EVALG = !!(NAV && NAV.group === 'eval');
   var T = { tab: ['start', 'toi', 'kmap', 'mat', 'hw', 'hwout', 'units', 'tpl', 'cls', 'words', 'links'].indexOf(INIT_TAB) >= 0 ? INIT_TAB : 'start', init: null, cls: null, unitId: '', goal: '', tplId: '', deadline: '', reflect: true, cands: [], job: null, thumbs: {}, set: null };

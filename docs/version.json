@@ -1,7 +1,14 @@
 {
-  "version": "0.5.0",
+  "version": "0.5.1",
   "url": "https://github.com/yoshifumi-tsubomoto/manabiba/blob/main/guide/03-koushin.md",
   "history": [
+    {
+      "version": "0.5.1",
+      "date": "2026-12-20",
+      "notes": [
+        "先生の授業の画面に、新しい版が出たときのお知らせを出す（✕で閉じると、次の版まで出さない）"
+      ]
+    },
     {
       "version": "0.5.0",
       "date": "2026-12-20",

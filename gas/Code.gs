@@ -15,7 +15,9 @@
  */
 
 const APP_NAME = 'マナビバ';
-const APP_VERSION = '0.5.0';
+const APP_VERSION = '0.5.1';
+// 新しい版のお知らせ：公開している版の情報（{ version, url, history: [{ version, date, notes }] }）。先生の画面が読んで、今の版より新しければ知らせる
+const VERSION_URL = 'https://yoshifumi-tsubomoto.github.io/manabiba/version.json';
 
 const TEACHER_PAGES = ['teach', 'board', 'eval', 'grade', 'setup', 'hw'];
 const EVAL_PAGES = ['eval', 'grade', 'hw'];
@@ -108,6 +110,7 @@ function page_(page, title, data) {
   t.data.page = page;
   t.appName = APP_NAME;
   t.appVersion = APP_VERSION;
+  t.versionUrl = VERSION_URL;
   t.role = role_(page, t.data);
   // 先生の画面の上に並べる行き先。評価用は完全に独立させ、教師用・教室・生徒の画面との間にリンクを置かない
   //（授業用のタブレットや映す画面から、評価・成績に入れないようにするため）
