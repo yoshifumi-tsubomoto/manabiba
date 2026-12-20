@@ -1,0 +1,233 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>課題の地図｜マナビバ 体験版</title>
+</head>
+<body style="margin:0">
+<div id="mnb-demo-bar" style="position:sticky;top:0;z-index:99999;display:flex;gap:12px;align-items:center;flex-wrap:wrap;padding:8px 16px;background:#1b2a32;color:#fff;font:14px/1.5 sans-serif"><b>マナビバ 体験版</b><span style="opacity:.85">試作の画面です。見本のデータで動き、保存はされません。実際の v0.5.0 とは違うところがあります。</span><a href="./" style="color:#9fd8ec;margin-left:auto">← 体験版の一覧</a></div>
+<meta name="claude:search" content="マナビバの試作画面。演示実験で生徒が書いた気づきを付箋でKJ法のように分け、まとまりから小課題を作り、中心課題と小課題を地図の形で並べる。一斉授業では今日の課題を選んで授業の記録とつなげ、個別探究では班が小課題を選ぶ。生徒の画面での見え方もある。">
+<meta name="claude:viewport-fit-sides" content="cover">
+<style>
+/* VOICE everyday (classroom tool)
+   IDEA the class's inquiry drawn as a map: one central question at the top, branches to sub-questions, each fed by sticky notes
+   PICTURE the map itself: central card, connector lines, sub-question cards with progress, lessons and groups
+   COLOUR white ground, ink, マナビバ teal, status colours (grey / amber / green), note yellow
+   TYPE BIZ UDPGothic (the app's face)
+   LAYOUT laptop: tabs, then the map full width with a side panel; phone: map stacks vertically */
+:root{color-scheme:light dark;--bg:light-dark(#ffffff,#12171a);--ink:light-dark(#1b2a32,#e6edf0);--sub:light-dark(#5b6b73,#9fb1ba);--line:light-dark(#dbe4e8,#2a363c);--pane:light-dark(#f4f7f8,#1a2125);--pri:light-dark(#1d6a86,#5fb3cf);--note:light-dark(#fff7cc,#3a3520);--todo:#8c9aa1;--doing:#e0a100;--done:#2f9e6b}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 "BIZ UDPGothic","Hiragino Sans","Noto Sans JP",sans-serif;overflow-x:clip}
+button{font:inherit;color:inherit;cursor:pointer}
+.top{display:flex;flex-wrap:wrap;align-items:center;gap:10px;padding:10px max(3vw,16px,env(safe-area-inset-left,0px));border-bottom:1px solid var(--line)}
+.top h1{font-size:18px;margin:0;color:var(--pri)}
+.unit{color:var(--sub);font-size:14px}
+.seg{display:inline-flex;background:var(--pane);border-radius:999px;padding:3px;flex-wrap:wrap}
+.seg button{border:0;background:none;padding:6px 14px;border-radius:999px;font-size:14px}
+.seg button.on{background:var(--bg);box-shadow:0 1px 3px rgba(0,0,0,.15);font-weight:700}
+.sp{flex:1}
+.wrap{padding:14px max(3vw,16px,env(safe-area-inset-left,0px)) 24px}
+.btn{border:1px solid var(--line);background:var(--bg);border-radius:8px;padding:7px 12px;font-size:14px}
+.btn.pri{background:var(--pri);border-color:var(--pri);color:#fff}
+.btn.small{padding:4px 9px;font-size:13px}
+.lead{color:var(--sub);margin:0 0 12px;font-size:14px}
+/* KJ */
+.kj{display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:12px}
+.grp{background:var(--pane);border-radius:12px;padding:10px;display:flex;flex-direction:column;gap:6px}
+.grp h3{margin:0;font-size:15px;display:flex;gap:6px;align-items:baseline}.grp h3 small{color:var(--sub);font-weight:400}
+.grp.used{outline:2px solid var(--pri)}
+.st{background:var(--note);border-radius:4px;padding:6px 8px;font-size:14px;box-shadow:0 1px 2px rgba(0,0,0,.12)}
+.grp .btn{align-self:flex-start;margin-top:4px}
+.usedtag{font-size:12px;color:var(--pri);font-weight:700}
+/* map */
+.mapwrap{display:grid;grid-template-columns:minmax(0,1fr) 340px;gap:16px;align-items:start}
+.map{position:relative;padding:8px 0 16px}
+.map svg{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
+.center{position:relative;margin:0 auto 46px;max-width:560px;background:var(--pri);color:#fff;border-radius:16px;padding:16px 20px;text-align:center;box-shadow:0 6px 18px rgba(29,106,134,.25)}
+.center small{display:block;opacity:.8;font-size:12px}
+.center [contenteditable]{font-size:clamp(18px,2.2vw,24px);font-weight:700;outline:none}
+.subs{position:relative;display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:14px}
+.sub{position:relative;background:var(--bg);border:2px solid var(--line);border-top:8px solid var(--sc);border-radius:14px;padding:10px 12px;display:flex;flex-direction:column;gap:8px}
+.sub.today{box-shadow:0 0 0 3px var(--pri)}
+.sub .ttl{font-weight:700;font-size:16px;outline:none}
+.sub .meta{display:flex;flex-wrap:wrap;gap:6px;align-items:center;font-size:12px;color:var(--sub)}
+.stat{border:0;border-radius:999px;padding:2px 10px;font-size:12px;color:#fff;background:var(--sc)}
+.chips{display:flex;flex-wrap:wrap;gap:4px}
+.chip{font-size:12px;border:1px solid var(--line);border-radius:999px;padding:1px 8px;background:var(--pane)}
+.chip.les{border-color:var(--pri);color:var(--pri)}
+.chip.grp2{background:light-dark(#e8f3f7,#1d3440)}
+.srcs{display:none;flex-direction:column;gap:4px}.sub.open .srcs{display:flex}
+.sub .acts{display:flex;flex-wrap:wrap;gap:6px}
+.addsub{border:2px dashed var(--line);border-radius:14px;background:none;color:var(--sub);min-height:120px}
+.side{background:var(--pane);border-radius:12px;padding:12px;display:flex;flex-direction:column;gap:10px;position:sticky;top:8px}
+.side h4{margin:0;font-size:15px}
+.tl{display:flex;flex-direction:column;gap:6px;margin:0;padding:0;list-style:none}
+.tl li{display:grid;grid-template-columns:42px 40px minmax(0,1fr);gap:6px;font-size:14px;align-items:baseline;padding:4px 0;border-bottom:1px solid var(--line)}
+.tl li b{color:var(--sub);font-size:12px;white-space:nowrap}
+.kk{font-size:11px;font-weight:700;border-radius:6px;padding:1px 0;text-align:center;white-space:nowrap}
+.kk.k-rec{background:var(--line);color:var(--sub)}
+.kk.k-today{background:var(--pri);color:#fff}
+.kk.k-plan{border:1px dashed var(--sub);color:var(--sub)}
+.tl li.k-rec .lt{color:var(--sub)}
+.tl li.k-today .lt{font-weight:700;color:var(--pri)}
+.tl li.k-plan .lt [contenteditable]{outline:none;border-bottom:1px dotted var(--sub)}
+.linked{font-size:11px;color:var(--pri);border:1px solid var(--pri);border-radius:999px;padding:0 5px;white-space:nowrap}
+.pops{display:flex;flex-wrap:wrap;gap:4px;margin-top:4px}
+.chip.les.k-rec{border-color:var(--line);color:var(--sub)}
+.chip.les.k-today{background:var(--pri);border-color:var(--pri);color:#fff}
+.chip.les.k-plan{border-style:dashed}
+.legend{display:flex;flex-wrap:wrap;gap:10px;font-size:12px;color:var(--sub)}
+.legend i{display:inline-block;width:10px;height:10px;border-radius:50%;margin-right:4px;vertical-align:-1px}
+/* student */
+.phone{max-width:380px;margin:0 auto;border:1px solid var(--line);border-radius:22px;padding:14px;background:var(--pane);display:flex;flex-direction:column;gap:10px}
+.phone .center{margin:0;padding:12px}
+.phone .center [contenteditable]{font-size:17px}
+.mini{display:flex;flex-direction:column;gap:6px}
+.mini .sub{padding:8px 10px}
+.mini .sub .ttl{font-size:14px}
+.pick{border:2px solid var(--pri);background:var(--bg);color:var(--pri);border-radius:10px;padding:6px;font-weight:700}
+.pick.on{background:var(--pri);color:#fff}
+.today-box{background:var(--bg);border:2px solid var(--pri);border-radius:12px;padding:10px}
+.today-box small{color:var(--pri);font-weight:700}
+.sample{color:var(--sub);font-size:12px}
+@media(max-width:900px){.mapwrap{grid-template-columns:minmax(0,1fr)}.side{position:static}}
+</style>
+
+<div class="top">
+  <h1>マナビバ</h1><span class="unit">2年 化学変化 ・ 2年A</span>
+  <div class="seg" id="tabs"><button data-t="kj">① 気づきを分ける</button><button data-t="map" class="on">② 課題の地図</button><button data-t="stu">生徒の画面</button></div>
+  <span class="sp"></span>
+  <div class="seg" id="mode"><button data-m="all" class="on">一斉授業</button><button data-m="ind">個別探究</button></div>
+</div>
+<div class="wrap" id="app"></div>
+<p class="sample wrap">気づき・班・授業の記録はすべて試作用の例です。</p>
+
+<script>
+{
+const ST = [['todo', 'まだ', 'var(--todo)'], ['doing', '取り組み中', 'var(--doing)'], ['done', 'わかった', 'var(--done)']];
+const G = [
+  { name: '出てきた気体', notes: ['石灰水が白くにごった', '泡がポコポコ出ていた', 'ガラス管から何か出ていた', '二酸化炭素だと思う'] },
+  { name: '試験管の口の液体', notes: ['試験管の口に水みたいなのがついた', '口のところがくもった', '試験管の口を下げていた（なぜ？）'] },
+  { name: '残った白い粉', notes: ['白い粉が残った', '残った粉は前より固そう', '色は変わっていないように見える'] },
+  { name: '加熱のしかた', notes: ['火を消す前にガラス管を抜いていた', 'ゆっくり加熱していた'] },
+  { name: 'ほかの考え（1人ずつ）', notes: ['ホットケーキがふくらむのと関係ある？', 'においはしなかった'] }];
+const S = {
+  t: 'map', m: 'all', center: '炭酸水素ナトリウムを加熱すると、何ができるのだろう？', pick: 0,
+  subs: [
+    { t: '出てきた気体は何だろう？', g: 0, st: 'done', grp: ['1班', '4班'] },
+    { t: '試験管の口についた液体は何だろう？', g: 1, st: 'done', grp: ['2班', '5班'] },
+    { t: '残った白い固体は、もとの物質と同じだろうか？', g: 2, st: 'doing', grp: ['3班', '6班'] }],
+  // 授業の流れ：k＝rec（記録：開始した授業）・today（今日）・plan（授業の予定）。sub＝つながっている小課題（-1 はなし）
+  lessons: [
+    { k: 'rec', t: '演示実験・気づきを出し合う・課題を決める', sub: -1 },
+    { k: 'rec', t: '', sub: 0 }, { k: 'rec', t: '', sub: 1 },
+    { k: 'today', t: '', sub: 2 },
+    { k: 'plan', t: '加熱前と後で、物質はどう変わったのだろう？', sub: -1 },
+    { k: 'plan', t: 'まとめ：中心課題への答えを書く', sub: -1 }]
+};
+const $ = id => document.getElementById(id);
+const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
+const stOf = k => ST.find(x => x[0] === k);
+
+function kjView() {
+  return '<p class="lead">演示実験のあとに送った問い「気づいたことは？」の答えです。似ている気づきが自動で寄っています。まとまりを動かして整えたら、「小課題にする」で課題の地図に入れます。</p><div class="kj">' +
+    G.map((g, i) => { const used = S.subs.some(s => s.g === i);
+      return '<div class="grp' + (used ? ' used' : '') + '"><h3>' + esc(g.name) + '<small>' + g.notes.length + '件</small></h3>' + g.notes.map(n => '<div class="st">' + esc(n) + '</div>').join('') +
+        (used ? '<span class="usedtag">✓ 小課題にしました</span>' : '<button class="btn small" data-mk="' + i + '">このまとまりから小課題にする</button>') + '</div>'; }).join('') + '</div>';
+}
+const KL = { rec: '記録', today: '今日', plan: '予定' };
+const todayIdx = () => S.lessons.findIndex(l => l.k === 'today');
+const lesText = l => l.sub >= 0 ? S.subs[l.sub].t : l.t;
+function flowHtml() {
+  return '<ol class="tl">' + S.lessons.map((l, i) => '<li class="k-' + l.k + '"><b>第' + (i + 1) + '時</b><span class="kk k-' + l.k + '">' + KL[l.k] + '</span>' +
+    '<span class="lt">' + (l.k === 'plan' && l.sub < 0 ? '<span contenteditable="true" data-plantext="' + i + '">' + esc(l.t) + '</span>' : esc(lesText(l))) +
+      (l.sub >= 0 ? ' <small class="linked">小課題</small>' : '') +
+      (l.k === 'plan' ? '<span class="pops"><button class="btn small" data-start="' + i + '"' + (todayIdx() >= 0 && i !== todayIdx() + 1 ? ' disabled title="今日の次の予定から始められます"' : '') + '>この予定で始める</button>' +
+        (i > todayIdx() + 1 ? '<button class="btn small" data-up="' + i + '" title="上へ">▲</button>' : '') + '<button class="btn small" data-del="' + i + '" title="消す">×</button></span>' : '') +
+      (l.k === 'today' ? '<span class="pops"><button class="btn small" data-next="1">次の日にする（試作だけ）</button></span>' : '') + '</span></li>').join('') +
+    '</ol><button class="btn small" data-addplan="1">＋ 予定を足す</button>';
+}
+function subCard(s, i) {
+  const st = stOf(s.st), g = G[s.g];
+  return '<div class="sub' + (S.m === 'all' && todayIdx() >= 0 && S.lessons[todayIdx()].sub === i ? ' today' : '') + '" style="--sc:' + st[2] + '" data-sub="' + i + '">' +
+    '<div class="ttl" contenteditable="true" data-ed="' + i + '">' + esc(s.t) + '</div>' +
+    '<div class="meta"><button class="stat" data-st="' + i + '" title="押すと変わる">' + st[1] + '</button>' +
+      (g ? '<button class="chip" data-src="' + i + '">気づき ' + g.notes.length + '件 ▾</button>' : '') + '</div>' +
+    (g ? '<div class="srcs">' + g.notes.map(n => '<div class="st">' + esc(n) + '</div>').join('') + '</div>' : '') +
+    (S.m === 'all'
+      ? (() => { const L = S.lessons.map((l, n) => [l, n]).filter(x => x[0].sub === i), ti = todayIdx(), isT = ti >= 0 && S.lessons[ti].sub === i, inPlan = L.some(x => x[0].k === 'plan');
+        return '<div class="chips">' + (L.length ? L.map(x => '<span class="chip les k-' + x[0].k + '">第' + (x[1] + 1) + '時 ' + KL[x[0].k] + '</span>').join('') : '<span class="chip">まだ授業で扱っていない</span>') + '</div>' +
+          '<div class="acts">' + (isT ? '<b style="color:var(--pri);font-size:13px">★ 今日の課題</b>' : '<button class="btn small" data-today="' + i + '">今日の課題にする</button>') +
+          (inPlan || isT ? '' : '<button class="btn small" data-plan="' + i + '">予定に入れる</button>') + '</div>'; })()
+      : '<div class="chips">' + (s.grp.length ? s.grp.map(x => '<span class="chip grp2">' + x + '</span>').join('') : '<span class="chip">まだどの班も選んでいない</span>') + '</div>' +
+        '<div class="meta">ノートのページ ' + (s.grp.length * 3 + (s.st === 'done' ? 4 : 1)) + '枚がつながっています</div>') +
+    '</div>';
+}
+function mapView() {
+  const n = S.subs.length, done = S.subs.filter(s => s.st === 'done').length;
+  const side = S.m === 'all'
+    ? '<h4>授業の流れ</h4>' + flowHtml() +
+      '<p class="lead" style="margin:0"><b>記録</b>は「授業」の画面で開始した授業（自動で並ぶ・直せない）、<b>今日</b>は今の時間、<b>予定</b>は授業の予定（入れかえ・書き直しができる）です。小課題の「今日の課題にする」「予定に入れる」でも入ります。</p>'
+    : '<h4>個別探究</h4><p class="lead" style="margin:0">班ごとに取り組む小課題を選びます（生徒の画面で選ぶ・先生が割り当てる、どちらでも）。書いたノートのページは、選んだ小課題につながります。</p>' +
+      '<button class="btn">班に割り当てる</button><button class="btn">まとめの時間：中心課題への答えを問いで集める</button>';
+  return '<div class="mapwrap"><div><div class="legend">' + ST.map(s => '<span><i style="background:' + s[2] + '"></i>' + s[1] + '</span>').join('') + '<span>・小課題 ' + n + 'つのうち ' + done + 'つ わかった</span></div>' +
+    '<div class="map" id="map"><svg id="lines"></svg><div class="center" id="ctr"><small>中心課題</small><div contenteditable="true" data-center>' + esc(S.center) + '</div></div>' +
+    '<div class="subs">' + S.subs.map(subCard).join('') + '<button class="addsub" data-add>＋ 小課題を足す</button></div></div></div>' +
+    '<aside class="side">' + side + '</aside></div>';
+}
+function stuView() {
+  const s = S.subs;
+  return '<div class="phone"><div class="center"><small>この単元の中心課題</small><div>' + esc(S.center) + '</div></div>' +
+    (S.m === 'all'
+      ? '<div class="today-box"><small>今日の課題' + (todayIdx() >= 0 ? '（第' + (todayIdx() + 1) + '時）' : '') + '</small><div><b>' + esc(todayIdx() >= 0 ? lesText(S.lessons[todayIdx()]) : '（先生が決めます）') + '</b></div></div>'
+      : '<div class="today-box"><small>わたしの班（3班）が取り組む小課題</small><div class="mini">' + s.map((x, i) => '<button class="pick' + (S.pick === i ? ' on' : '') + '" data-pick="' + i + '">' + esc(x.t) + '</button>').join('') + '</div></div>') +
+    '<div class="mini">' + s.map((x, i) => { const st = stOf(x.st); return '<div class="sub' + (S.m === 'all' && todayIdx() >= 0 && S.lessons[todayIdx()].sub === i ? ' today' : '') + '" style="--sc:' + st[2] + '"><div class="ttl">' + esc(x.t) + '</div><div class="meta"><span class="stat">' + st[1] + '</span></div></div>'; }).join('') + '</div></div>';
+}
+function drawLines() {
+  const m = $('map'), svg = $('lines'), c = $('ctr'); if (!m || !svg || !c) return;
+  const R = m.getBoundingClientRect(), C = c.getBoundingClientRect(), x0 = C.left + C.width / 2 - R.left, y0 = C.bottom - R.top;
+  svg.innerHTML = [...m.querySelectorAll('.subs .sub')].map(el => {
+    const B = el.getBoundingClientRect(), x1 = B.left + B.width / 2 - R.left, y1 = B.top - R.top, my = (y0 + y1) / 2;
+    const col = getComputedStyle(el).getPropertyValue('--sc') || '#888';
+    return '<path d="M' + x0 + ' ' + y0 + ' C' + x0 + ' ' + my + ' ' + x1 + ' ' + my + ' ' + x1 + ' ' + y1 + '" fill="none" stroke="' + col + '" stroke-width="3" stroke-linecap="round" opacity=".7"/>';
+  }).join('');
+}
+function render() {
+  $('app').innerHTML = S.t === 'kj' ? kjView() : S.t === 'map' ? mapView() : stuView();
+  requestAnimationFrame(drawLines);
+}
+const ro = new ResizeObserver(() => drawLines()); ro.observe(document.body);
+document.addEventListener('click', e => {
+  const b = e.target.closest('button'); if (!b) return; const d = b.dataset;
+  if (d.t) { S.t = d.t; document.querySelectorAll('#tabs button').forEach(x => x.classList.toggle('on', x === b)); }
+  else if (d.m) { S.m = d.m; document.querySelectorAll('#mode button').forEach(x => x.classList.toggle('on', x === b)); }
+  else if (d.mk !== undefined) { const g = G[+d.mk]; S.subs.push({ t: g.name + 'は何だろう？', g: +d.mk, st: 'todo', les: [], grp: [] }); S.t = 'map'; document.querySelectorAll('#tabs button').forEach(x => x.classList.toggle('on', x.dataset.t === 'map')); }
+  else if (d.st !== undefined) { const s = S.subs[+d.st], k = ST.findIndex(x => x[0] === s.st); s.st = ST[(k + 1) % 3][0]; }
+  else if (d.src !== undefined) { b.closest('.sub').classList.toggle('open'); drawLines(); return; }
+  else if (d.today !== undefined) { const ti = todayIdx(); if (ti >= 0) S.lessons[ti].sub = +d.today; else S.lessons.splice(S.lessons.findIndex(l => l.k === 'plan') < 0 ? S.lessons.length : S.lessons.findIndex(l => l.k === 'plan'), 0, { k: 'today', t: '', sub: +d.today }); S.lessons = S.lessons.filter((l, n) => !(l.k === 'plan' && l.sub === +d.today)); if (S.subs[+d.today].st === 'todo') S.subs[+d.today].st = 'doing'; }
+  else if (d.plan !== undefined) S.lessons.push({ k: 'plan', t: '', sub: +d.plan });
+  else if (d.start !== undefined) { const i = +d.start, ti = todayIdx(); if (ti >= 0) S.lessons[ti].k = 'rec'; S.lessons[i].k = 'today'; const sb = S.lessons[i].sub; if (sb >= 0 && S.subs[sb].st === 'todo') S.subs[sb].st = 'doing'; }
+  else if (d.next !== undefined) { const ti = todayIdx(); S.lessons[ti].k = 'rec'; }
+  else if (d.up !== undefined) { const i = +d.up; S.lessons.splice(i - 1, 0, S.lessons.splice(i, 1)[0]); }
+  else if (d.del !== undefined) S.lessons.splice(+d.del, 1);
+  else if (d.addplan !== undefined) S.lessons.push({ k: 'plan', t: '新しい予定', sub: -1 });
+  else if (d.add !== undefined) S.subs.push({ t: '新しい小課題', g: -1, st: 'todo', les: [], grp: [] });
+  else if (d.pick !== undefined) S.pick = +d.pick;
+  else return;
+  render();
+});
+document.addEventListener('focusout', e => {
+  const t = e.target; if (t.dataset.ed !== undefined) S.subs[+t.dataset.ed].t = t.textContent.trim() || S.subs[+t.dataset.ed].t;
+  if (t.dataset.center !== undefined) S.center = t.textContent.trim() || S.center;
+  if (t.dataset.plantext !== undefined) S.lessons[+t.dataset.plantext].t = t.textContent.trim() || S.lessons[+t.dataset.plantext].t;
+});
+document.addEventListener('keydown', e => { if (e.key === 'Enter' && e.target.isContentEditable) { e.preventDefault(); e.target.blur(); } });
+render();
+}
+</script>
+
+</body>
+</html>

@@ -1,0 +1,179 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>ノート｜マナビバ 体験版</title>
+</head>
+<body style="margin:0">
+<div id="mnb-demo-bar" style="position:sticky;top:0;z-index:99999;display:flex;gap:12px;align-items:center;flex-wrap:wrap;padding:8px 16px;background:#1b2a32;color:#fff;font:14px/1.5 sans-serif"><b>マナビバ 体験版</b><span style="opacity:.85">試作の画面です。見本のデータで動き、保存はされません。実際の v0.5.0 とは違うところがあります。</span><a href="./" style="color:#9fd8ec;margin-left:auto">← 体験版の一覧</a></div>
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link href="https://fonts.googleapis.com/css2?family=BIZ+UDPGothic:wght@400;700&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light;
+--bg:#e9eef0;--surface:#fff;--surface2:#eaf0f2;--ink:#1b2a32;--muted:#5b6b75;--line:#d5dee3;
+--accent:#1d6a86;--accent-ink:#fff;--accent-soft:#dcedf3;--warn:#a06c06;--warn-soft:#f8ecd3}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#11181c;--surface:#192227;--surface2:#212c32;--ink:#e2eaee;--muted:#93a3ad;--line:#2c3a42;--accent:#5db1d1;--accent-ink:#0d1a20;--accent-soft:#1d3440;--warn:#e2ad45;--warn-soft:#3a2e14}}
+:root[data-theme="dark"]{--bg:#11181c;--surface:#192227;--surface2:#212c32;--ink:#e2eaee;--muted:#93a3ad;--line:#2c3a42;--accent:#5db1d1;--accent-ink:#0d1a20;--accent-soft:#1d3440;--warn:#e2ad45;--warn-soft:#3a2e14}
+*{box-sizing:border-box;min-width:0}
+html,body{margin:0;height:100%}
+body{background:var(--bg);color:var(--ink);font:14px/1.5 "BIZ UDPGothic","Hiragino Sans","Noto Sans JP",system-ui,sans-serif;overflow:hidden}
+button{font:inherit;color:inherit}
+/* 画面いっぱい：上の帯・左の道具・まん中のノート・右のコメント・下の写真 */
+.app{display:grid;height:100dvh;grid-template-columns:64px minmax(0,1fr) var(--rw,300px);grid-template-rows:48px minmax(0,1fr) auto;grid-template-areas:"top top top" "tools note side" "tools shelf side"}
+.app.noside{--rw:0px}.app.noside .side{display:none}
+.top{grid-area:top;display:flex;align-items:center;gap:8px;padding:0 10px;background:var(--surface);border-bottom:1px solid var(--line)}
+.top .app-name{font-weight:700;color:var(--accent)}
+.tabs{display:flex;gap:2px;background:var(--surface2);border-radius:999px;padding:3px}
+.tabs button{border:0;background:none;border-radius:999px;padding:4px 14px;cursor:pointer;font-weight:700;color:var(--muted)}
+.tabs button[aria-pressed=true]{background:var(--surface);color:var(--accent);box-shadow:0 1px 3px rgba(0,0,0,.12)}
+.nextchip{background:var(--accent);color:var(--accent-ink);border-radius:999px;padding:4px 12px;font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.sp{flex:1}
+.tb{border:1px solid var(--line);background:var(--surface);border-radius:8px;padding:5px 10px;cursor:pointer;white-space:nowrap}
+.tb.pri{background:var(--accent);border-color:var(--accent);color:var(--accent-ink);font-weight:700}
+.pg{display:flex;align-items:center;gap:4px;color:var(--muted)}
+.tools{grid-area:tools;background:var(--surface);border-right:1px solid var(--line);display:flex;flex-direction:column;align-items:center;gap:4px;padding:8px 0;overflow-y:auto}
+.tool{width:48px;height:48px;border:1px solid transparent;border-radius:10px;background:none;cursor:pointer;display:flex;flex-direction:column;align-items:center;justify-content:center;font-size:18px;line-height:1.1}
+.tool small{font-size:10px;color:var(--muted)}
+.tool[aria-pressed=true]{background:var(--accent-soft);border-color:var(--accent)}
+.tool .dot{width:18px;height:18px;border-radius:50%}
+.sep{width:36px;height:1px;background:var(--line);margin:4px 0}
+.note{grid-area:note;display:flex;align-items:center;justify-content:center;padding:10px;overflow:hidden}
+.page{position:relative;background:#fffdf7;border-radius:4px;box-shadow:0 2px 12px rgba(0,0,0,.15);aspect-ratio:16/9;width:100%;max-height:100%;touch-action:none;
+  background-image:repeating-linear-gradient(transparent 0 31px,#e7ecef 31px 32px)}
+@supports (aspect-ratio:1){.page{height:auto}}
+.page canvas{position:absolute;inset:0;width:100%;height:100%}
+.page .ttl{position:absolute;left:3%;top:3%;font-size:clamp(12px,1.8vw,20px);font-weight:700;color:#1b2a32}
+.obj{position:absolute;border:2px solid transparent;cursor:move}
+.obj.sel{border-color:var(--accent)}
+.obj .hd{position:absolute;right:-8px;bottom:-8px;width:16px;height:16px;border-radius:50%;background:#fff;border:2px solid var(--accent);cursor:nwse-resize;display:none}
+.obj.sel .hd{display:block}
+.obj.photo{background:repeating-linear-gradient(135deg,#f4d9a8 0 10px,#f8e7c6 10px 20px)}
+.obj.video{background:#26343b;color:#fff;display:flex;align-items:center;justify-content:center;font-size:28px}
+.obj.text{min-width:60px;padding:4px 6px;font-size:clamp(12px,1.6vw,18px);color:#1b2a32;background:rgba(255,255,255,.6);cursor:text;outline:none}
+.obj.text:empty::before{content:"ここに書く";color:#9aa}
+.side{grid-area:side;background:var(--surface);border-left:1px solid var(--line);display:flex;flex-direction:column;min-height:0}
+.side h3{margin:0;font-size:14px;padding:10px 12px;border-bottom:1px solid var(--line);display:flex;gap:6px;align-items:baseline}
+.list{flex:1;overflow-y:auto;padding:10px 12px;display:flex;flex-direction:column;gap:8px}
+.cm{border-left:3px solid var(--line);padding-left:8px}.cm.me{border-left-color:var(--accent)}
+.cm .w{font-size:12px;color:var(--muted)}
+.cin{display:flex;gap:6px;padding:8px;border-top:1px solid var(--line)}
+.cin input{flex:1;font:inherit;font-size:15px;border:1px solid var(--line);border-radius:999px;padding:6px 12px;background:var(--surface);color:var(--ink)}
+.shelf{grid-area:shelf;background:var(--surface);border-top:1px solid var(--line);padding:6px 10px;display:flex;gap:8px;align-items:center;overflow-x:auto}
+.shelf.min .tile{display:none}
+.shelf b{white-space:nowrap}
+.tile{flex:none;width:96px;height:60px;border-radius:6px;border:2px solid var(--line);position:relative;cursor:pointer;background:repeating-linear-gradient(135deg,#f4d9a8 0 8px,#f8e7c6 8px 16px);padding:0}
+.tile.v{background:#26343b;color:#fff;font-size:18px}
+.tile span{position:absolute;left:0;right:0;bottom:0;font-size:11px;background:rgba(255,255,255,.85);color:#1b2a32;text-align:left;padding:0 4px}
+.tile.on{border-color:var(--accent);box-shadow:0 0 0 2px var(--accent)}
+.hint{position:fixed;left:50%;bottom:90px;transform:translateX(-50%);background:var(--ink);color:var(--bg);padding:8px 14px;border-radius:10px;font-size:13px;opacity:0;transition:opacity .2s;pointer-events:none}
+.hint.on{opacity:1}
+@media (max-width:1000px){.nextchip{display:none}.tabs button{white-space:nowrap;padding:4px 10px}}
+/* 縦長（タブレットを縦に持つ）：コメントはノートの下 */
+@media (orientation:portrait){
+ .app{grid-template-columns:56px minmax(0,1fr);grid-template-rows:48px auto minmax(0,1fr) auto;grid-template-areas:"top top" "tools note" "tools side" "tools shelf"}
+ .app.noside .side{display:none}.app.noside{grid-template-rows:48px minmax(0,1fr) 0 auto}
+ .note{align-items:flex-start}
+ .side{border-left:0;border-top:1px solid var(--line)}
+}
+@media (max-width:560px){.app{grid-template-columns:48px minmax(0,1fr)}.tool{width:40px;height:40px;font-size:16px}.tool small{display:none}.top{gap:4px;padding:0 6px}.top .app-name{display:none}#slideBtn{display:none}.tabs button{font-size:12px;padding:4px 8px}.pg .tb:last-child{display:none}.tb{padding:4px 8px}}
+</style>
+
+<div class="app" id="app">
+ <div class="top">
+  <span class="app-name">マナビバ</span>
+  <div class="tabs"><button data-tab="me" aria-pressed="true">自分のノート</button><button data-tab="grp" aria-pressed="false">1班のノート</button></div>
+  <span class="nextchip" id="next">次にすること：結果を写真で残そう</span>
+  <span class="sp"></span>
+  <span class="pg"><button class="tb">‹</button><span id="pgn" style="white-space:nowrap">1 / 2</span><button class="tb">›</button><button class="tb" title="ページを足す">＋</button></span>
+  <button class="tb" id="sideBtn" title="コメントを出す・隠す">💬 <span id="cmN">4</span></button>
+  <button class="tb" id="slideBtn">スライドで開く</button>
+  <button class="tb pri">完了</button>
+ </div>
+ <div class="tools" id="tools">
+  <button class="tool" data-tool="pen" data-c="#1b1b1b" aria-pressed="true"><span class="dot" style="background:#1b1b1b"></span><small>黒</small></button>
+  <button class="tool" data-tool="pen" data-c="#d23a3a"><span class="dot" style="background:#d23a3a"></span><small>赤</small></button>
+  <button class="tool" data-tool="pen" data-c="#1f5fbf"><span class="dot" style="background:#1f5fbf"></span><small>青</small></button>
+  <button class="tool" data-tool="eraser">⌫<small>消す</small></button>
+  <button class="tool" data-tool="select">⬚<small>選ぶ</small></button>
+  <button class="tool" data-tool="text">T<small>文字</small></button>
+  <div class="sep"></div>
+  <button class="tool" data-act="photo">📸<small>撮る</small></button>
+  <button class="tool" data-act="video">🎥<small>撮る</small></button>
+  <button class="tool" data-act="file">📁<small>ファイル</small></button>
+  <div class="sep"></div>
+  <button class="tool" data-act="undo">↶<small>戻す</small></button>
+ </div>
+ <div class="note"><div class="page" id="page"><canvas id="cv"></canvas><div class="ttl" id="ttl">12/13 第5時　鉄と硫黄を加熱すると</div></div></div>
+ <div class="side">
+  <h3 id="sideTtl">コメント <span style="font-weight:400;color:var(--muted);font-size:12px">先生とクラスの流れ</span></h3>
+  <div class="list" id="list"></div>
+  <div class="cin"><input id="cin" placeholder="コメントを書く"><button class="tb pri" id="send">送る</button></div>
+ </div>
+ <div class="shelf" id="shelf">
+  <b>班で共有</b>
+  <button class="tile" data-k="photo"><span>青木</span></button>
+  <button class="tile v" data-k="video">▶<span>石田</span></button>
+  <button class="tile" data-k="photo"><span>あなた</span></button>
+  <button class="tile" data-k="photo"><span>上野</span></button>
+  <span class="sp"></span><span style="color:var(--muted);font-size:12px;white-space:nowrap">押すとノートに置く</span>
+ </div>
+</div>
+<div class="hint" id="hint"></div>
+
+<script>
+(function(){
+const $=id=>document.getElementById(id), app=$('app'), page=$('page'), cv=$('cv');
+const S={tab:'me',tool:'pen',color:'#1b1b1b',lines:{me:[],grp:[]},objs:{me:[],grp:[]},sel:null,
+ cm:{me:[['先生','磁石につくか、もう一度確かめよう'],['あなた','加熱後はつかなかった']],grp:[['青木','磁石を近づけても動かない'],['石田','黒くなってる'],['上野','においがちがう'],['あなた','写真を貼ったよ']]}};
+const hint=t=>{const h=$('hint');h.textContent=t;h.classList.add('on');clearTimeout(h.t);h.t=setTimeout(()=>h.classList.remove('on'),1800)};
+function fit(){const r=page.getBoundingClientRect();cv.width=r.width*2;cv.height=r.height*2;draw()}
+function draw(){const c=cv.getContext('2d'),k=cv.width/1000;c.setTransform(1,0,0,1,0,0);c.clearRect(0,0,cv.width,cv.height);c.lineCap=c.lineJoin='round';
+ S.lines[S.tab].forEach(l=>{c.strokeStyle=l.c;c.lineWidth=3*k;c.beginPath();l.p.forEach((q,i)=>i?c.lineTo(q[0]*k,q[1]*k*1):c.moveTo(q[0]*k,q[1]*k));c.stroke()})}
+function pt(e){const r=page.getBoundingClientRect();return [(e.clientX-r.left)/r.width*1000,(e.clientY-r.top)/r.width*1000]}
+function renderObjs(){page.querySelectorAll('.obj').forEach(o=>o.remove());
+ S.objs[S.tab].forEach((o,i)=>{const d=document.createElement('div');d.className='obj '+o.k+(S.sel===i?' sel':'');d.dataset.i=i;
+  Object.assign(d.style,{left:o.x/10+'%',top:o.y/5.625+'%',width:o.k==='text'?'auto':o.w/10+'%',height:o.k==='text'?'auto':o.h/5.625+'%'});
+  if(o.k==='video')d.textContent='▶';if(o.k==='text'){d.contentEditable='true';d.textContent=o.t||'';d.oninput=()=>o.t=d.textContent}
+  const h=document.createElement('span');h.className='hd';h.dataset.rz=i;d.appendChild(h);page.appendChild(d)})}
+function renderSide(){const L=S.cm[S.tab];$('list').innerHTML=L.map(x=>`<div class="cm ${x[0]==='あなた'?'me':''}"><div class="w">${x[0]}</div>${x[1].replace(/</g,'&lt;')}</div>`).join('');$('list').scrollTop=1e9;$('cmN').textContent=L.length;
+ $('sideTtl').firstChild.textContent=S.tab==='grp'?'班メモ ':'コメント ';$('ttl').textContent=S.tab==='grp'?'1班のノート　加熱前と加熱後をくらべる':'12/13 第5時　鉄と硫黄を加熱すると';$('pgn').textContent=S.tab==='grp'?'3 / 3':'1 / 2'}
+function render(){document.querySelectorAll('[data-tab]').forEach(b=>b.setAttribute('aria-pressed',b.dataset.tab===S.tab));
+ document.querySelectorAll('[data-tool]').forEach(b=>b.setAttribute('aria-pressed',b.dataset.tool===S.tool&&(S.tool!=='pen'||b.dataset.c===S.color)));draw();renderObjs();renderSide()}
+let act=null;
+page.addEventListener('pointerdown',e=>{
+ const rz=e.target.closest('[data-rz]'),ob=e.target.closest('.obj');const p=pt(e);
+ if(rz){const o=S.objs[S.tab][+rz.dataset.rz];act={k:'rz',o,p0:p,w0:o.w,h0:o.h};page.setPointerCapture(e.pointerId);e.preventDefault();return}
+ if(ob&&!(ob.classList.contains('text')&&S.sel===+ob.dataset.i)){const i=+ob.dataset.i,o=S.objs[S.tab][i];S.sel=i;renderObjs();act={k:'mv',o,p0:p,x0:o.x,y0:o.y,moved:false};page.setPointerCapture(e.pointerId);e.preventDefault();return}
+ if(ob)return;
+ if(S.sel!=null){S.sel=null;renderObjs();if(S.tool!=='text')return}
+ if(S.tool==='text'){S.objs[S.tab].push({k:'text',x:p[0],y:p[1],t:''});S.sel=S.objs[S.tab].length-1;renderObjs();const d=page.querySelector('.obj.sel');d&&d.focus();S.tool='pen';render();const d2=page.querySelector('.obj.sel');d2&&d2.focus();return}
+ if(S.tool==='eraser'){act={k:'er'};erase(p);page.setPointerCapture(e.pointerId);return}
+ if(S.tool==='pen'){act={k:'dr',l:{c:S.color,p:[p]}};S.lines[S.tab].push(act.l);page.setPointerCapture(e.pointerId)}
+});
+page.addEventListener('pointermove',e=>{if(!act)return;const p=pt(e);
+ if(act.k==='dr'){act.l.p.push(p);draw()}
+ else if(act.k==='er')erase(p);
+ else if(act.k==='mv'){act.o.x=act.x0+p[0]-act.p0[0];act.o.y=act.y0+(p[1]-act.p0[1]);act.moved=true;renderObjs()}
+ else if(act.k==='rz'){const k=Math.max(.3,(p[0]-act.o.x)/(act.p0[0]-act.o.x||1));act.o.w=act.w0*k;act.o.h=act.h0*k;renderObjs()}});
+page.addEventListener('pointerup',()=>{act=null});
+function erase(p){const L=S.lines[S.tab];for(let i=L.length-1;i>=0;i--)if(L[i].p.some(q=>Math.hypot(q[0]-p[0],q[1]-p[1])<14)){L.splice(i,1)}draw()}
+function place(k){const o=S.objs[S.tab];o.push({k,x:560+o.length*20,y:120+o.length*30,w:280,h:k==='video'?158:210});S.sel=o.length-1;renderObjs();hint('置きました。そのまま動かす・右下の丸で大きさを変える')}
+document.addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;const d=b.dataset;
+ if(d.tab){S.tab=d.tab;S.sel=null;render();return}
+ if(d.tool){S.tool=d.tool;if(d.c)S.color=d.c;if(d.tool==='text')hint('ノートの書きたいところを押してください');render();return}
+ if(d.act==='photo'){place('photo');return}if(d.act==='video'){place('video');return}if(d.act==='file'){place('photo');return}
+ if(d.act==='undo'){S.lines[S.tab].pop();draw();return}
+ if(d.k){place(d.k);return}
+ if(b.id==='sideBtn'){if(innerWidth<=820)app.classList.toggle('sideopen');else app.classList.toggle('noside');setTimeout(fit,50);return}
+ if(b.id==='send'){const v=$('cin').value.trim();if(v){S.cm[S.tab].push(['あなた',v]);$('cin').value='';renderSide()}return}});
+$('cin').addEventListener('keydown',e=>{if(e.key==='Enter'&&!e.isComposing)$('send').click()});
+new ResizeObserver(fit).observe(page);
+S.objs.grp.push({k:'photo',x:560,y:120,w:300,h:225});
+render();
+})();
+</script>
+
+</body>
+</html>

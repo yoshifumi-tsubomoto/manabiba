@@ -1,0 +1,369 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>問いかけ｜マナビバ 体験版</title>
+</head>
+<body style="margin:0">
+<div id="mnb-demo-bar" style="position:sticky;top:0;z-index:99999;display:flex;gap:12px;align-items:center;flex-wrap:wrap;padding:8px 16px;background:#1b2a32;color:#fff;font:14px/1.5 sans-serif"><b>マナビバ 体験版</b><span style="opacity:.85">試作の画面です。見本のデータで動き、保存はされません。実際の v0.5.0 とは違うところがあります。</span><a href="./" style="color:#9fd8ec;margin-left:auto">← 体験版の一覧</a></div>
+<meta name="claude:search" content="マナビバの試作画面。先生が問いかけを送り、生徒が選択肢と理由で予想を答え、選択肢ごとの列に付箋が積まれて人数と理由のまとまりが一目でわかる。先生の画面では名前と指名の順、座席表を見られ、映す画面では名前を隠す。文字の問いでは付箋を自動で寄せてAIでまとめる様子も見られる。">
+<meta name="claude:viewport-fit-sides" content="cover">
+<style>
+/* VOICE everyday (classroom tool)
+   IDEA a classroom board where sticky notes stack into columns, one per choice
+   PICTURE the four choice columns themselves: their height is the bar chart, the notes are the reasons
+   COLOUR white ground, ink, マナビバ teal for controls, four choice colours for the notes
+   TYPE BIZ UDPGothic throughout (the app's face)
+   LAYOUT laptop: question bar, columns wide, call-order rail at right; phone: question, columns scroll sideways, rail below */
+:root{color-scheme:light dark;--bg:light-dark(#ffffff,#12171a);--ink:light-dark(#1b2a32,#e6edf0);--sub:light-dark(#5b6b73,#9fb1ba);--line:light-dark(#dbe4e8,#2a363c);--pane:light-dark(#f4f7f8,#1a2125);--pri:light-dark(#1d6a86,#5fb3cf);--a:#2f6fd0;--i:#e07b24;--u:#2f9e6b;--e:#8a6fbf;--note:light-dark(#fffdf3,#1f272b)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 "BIZ UDPGothic","Hiragino Sans","Noto Sans JP",sans-serif;overflow-x:clip}
+button{font:inherit;color:inherit;cursor:pointer}
+.top{display:flex;flex-wrap:wrap;align-items:center;gap:10px;padding:10px max(3vw,16px,env(safe-area-inset-left,0px));border-bottom:1px solid var(--line)}
+.top h1{font-size:18px;margin:0;color:var(--pri)}
+.seg{display:inline-flex;background:var(--pane);border-radius:999px;padding:3px}
+.seg button{border:0;background:none;padding:6px 14px;border-radius:999px;font-size:14px}
+.seg button.on{background:var(--bg);box-shadow:0 1px 3px rgba(0,0,0,.15);font-weight:700}
+.sp{flex:1}
+.wrap{padding:14px max(3vw,16px,env(safe-area-inset-left,0px)) 24px}
+.qbar{display:flex;flex-wrap:wrap;gap:12px;align-items:center;margin-bottom:12px}
+.qbar .q{font-size:clamp(18px,2.2vw,24px);font-weight:700;flex:1 1 360px}
+.qbar .meta{color:var(--sub);font-size:14px;white-space:nowrap}
+.btn{border:1px solid var(--line);background:var(--bg);border-radius:8px;padding:7px 12px;font-size:14px}
+.btn.pri{background:var(--pri);border-color:var(--pri);color:#fff}
+.btn.on{outline:2px solid var(--pri)}
+.main{display:grid;grid-template-columns:minmax(0,1fr) 250px;gap:14px}
+.cols{display:grid;grid-template-columns:repeat(4,minmax(200px,1fr));gap:10px;overflow-x:auto;padding-bottom:6px}
+.col{background:var(--pane);border-radius:12px;padding:8px;display:flex;flex-direction:column;gap:6px;border-top:6px solid var(--c)}
+.col h3{margin:0;display:flex;align-items:baseline;gap:8px;font-size:17px}
+.col h3 b{font-size:26px;color:var(--c)}
+.col h3 small{color:var(--sub);font-weight:400}
+.bar{height:8px;border-radius:4px;background:color-mix(in srgb,var(--c) 25%,transparent)}
+.bar i{display:block;height:100%;border-radius:4px;background:var(--c)}
+.grp{border:1px dashed color-mix(in srgb,var(--c) 45%,var(--line));border-radius:10px;padding:6px;display:flex;flex-direction:column;gap:5px}
+.grp>span{font-size:12px;color:var(--sub)}
+.note{background:var(--note);border:1px solid var(--line);border-left:5px solid var(--c);border-radius:8px;padding:6px 26px 6px 8px;font-size:14px;text-align:left;width:100%;position:relative}
+.note .who{font-weight:700;margin-right:6px}
+.tag{display:inline-block;font-size:11px;padding:0 6px;border-radius:999px;background:color-mix(in srgb,var(--c) 15%,transparent);color:var(--ink);margin-left:4px;white-space:nowrap}
+.tag.none{background:light-dark(#fde2e2,#4a2626)}
+.chg{font-size:12px;font-weight:700;color:var(--c);margin-left:4px;white-space:nowrap}
+.star{position:absolute;right:4px;top:2px;border:0;background:none;font-size:17px;color:#c9a200;padding:2px 4px}
+.rail{background:var(--pane);border-radius:12px;padding:10px;align-self:start;position:sticky;top:8px}
+.rail h4{margin:0 0 6px;font-size:15px}
+.rail ol{margin:0;padding-left:20px;display:flex;flex-direction:column;gap:6px}
+.rail li{font-size:14px}
+.rail li i{font-style:normal;font-weight:700;color:var(--c)}
+.rail p{color:var(--sub);font-size:13px;margin:6px 0 0}
+.seats{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:8px;max-width:900px}
+.seat{border-radius:10px;padding:8px 4px;text-align:center;color:#fff;background:var(--c);font-size:13px;border:0}
+.seat b{display:block;font-size:20px}
+.seat.no{background:var(--line);color:var(--sub)}
+.front{max-width:900px;text-align:center;color:var(--sub);font-size:13px;border:1px solid var(--line);border-radius:8px;padding:3px;margin-bottom:8px}
+.pop{position:fixed;inset:0;background:rgba(0,0,0,.35);display:grid;place-items:center;padding:16px;z-index:9}
+.pop .card{background:var(--bg);border-radius:14px;padding:18px;max-width:420px;width:100%;border-top:8px solid var(--c)}
+.pop .card h2{margin:0 0 4px;font-size:22px}
+.pop .card p{font-size:17px;margin:8px 0}
+.phone{max-width:380px;margin:0 auto;border:1px solid var(--line);border-radius:22px;padding:16px;background:var(--pane)}
+.ask{background:var(--bg);border:2px solid var(--pri);border-radius:12px;padding:12px}
+.ask .from{font-size:12px;color:var(--pri);font-weight:700}
+.chs{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin:10px 0}
+.ch{border:2px solid var(--c);background:var(--bg);border-radius:10px;padding:10px 6px;font-size:15px}
+.ch.on{background:var(--c);color:#fff}
+.kinds{display:flex;flex-wrap:wrap;gap:6px;margin:6px 0 10px}
+.kind{border:1px solid var(--line);background:var(--bg);border-radius:999px;padding:4px 10px;font-size:13px}
+.kind.on{background:var(--pri);border-color:var(--pri);color:#fff}
+textarea{width:100%;font:16px/1.5 inherit;border:1px solid var(--line);border-radius:8px;padding:8px;background:var(--bg);color:var(--ink);min-height:70px}
+.lbl{font-size:13px;color:var(--sub);margin-top:4px}
+.done{text-align:center;padding:16px 0;color:var(--pri);font-weight:700}
+.board{display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:10px}
+.cl{background:var(--pane);border-radius:12px;padding:8px;display:flex;flex-direction:column;gap:6px}
+.cl h3{margin:0;font-size:15px}
+.cl h3 small{color:var(--sub);font-weight:400;display:block;font-size:12px}
+.cl.minor{outline:2px dashed var(--e)}
+[data-drag]{cursor:grab;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}
+.ghost{position:fixed;left:0;top:0;z-index:20;pointer-events:none;opacity:.92;box-shadow:0 10px 24px rgba(0,0,0,.25);margin:0}
+.dragging{opacity:.3}
+.over{outline:3px solid var(--pri);outline-offset:2px}
+.newg{border:1px dashed var(--line);border-radius:10px;padding:8px;text-align:center;color:var(--sub);font-size:13px}
+.rail li{background:var(--bg);border-radius:8px;padding:4px 6px;list-style-position:inside;margin-left:-20px}
+.gname{outline:none;border-bottom:1px dotted var(--sub)}
+#toast{position:fixed;left:50%;bottom:24px;transform:translateX(-50%);background:var(--ink);color:var(--bg);padding:10px 16px;border-radius:10px;z-index:30;font-size:14px;max-width:90vw}
+.mk{display:grid;grid-template-columns:240px minmax(0,1fr) 340px;gap:16px;align-items:start}
+.plan{background:var(--pane);border-radius:12px;padding:10px;display:flex;flex-direction:column;gap:8px}
+.plan h4{margin:0;font-size:15px}
+.pq{border:1px solid var(--line);background:var(--bg);border-radius:10px;padding:8px;text-align:left;font-size:14px}
+.pq small{display:block;color:var(--sub);font-size:12px}
+.pq.on{outline:2px solid var(--pri)}
+.ed textarea,.opt input{width:100%;font:16px/1.5 inherit;border:1px solid var(--line);border-radius:8px;padding:8px;background:var(--bg);color:var(--ink)}
+.opt{display:grid;grid-template-columns:40px minmax(0,1fr) 44px;gap:6px;align-items:center;margin-bottom:6px}
+.sw{width:36px;height:36px;border-radius:50%;border:0;background:var(--c);color:#fff;font-weight:700;font-size:16px}
+.pal{display:flex;flex-wrap:wrap;gap:8px;margin:-2px 0 8px 46px}
+.dot2{width:30px;height:30px;border-radius:50%;border:2px solid var(--bg);background:var(--c);box-shadow:0 0 0 1px var(--line)}
+.dot2[aria-pressed=true]{box-shadow:0 0 0 3px var(--ink)}
+.opt b{font-size:18px;text-align:center}
+.ck{display:flex;gap:8px;align-items:center;margin-top:8px;font-size:14px}
+.ck input{width:18px;height:18px}
+.send{display:flex;gap:8px;justify-content:flex-end;margin-top:14px}
+.ch{text-align:left}
+@media(max-width:1100px){.mk{grid-template-columns:minmax(0,1fr) 340px}.plan{grid-column:1/-1;flex-direction:row;flex-wrap:wrap}.pq{flex:1 1 200px}}
+@media(max-width:760px){.mk{grid-template-columns:minmax(0,1fr)}}
+.sample{color:var(--sub);font-size:12px;margin-top:14px}
+@media(max-width:860px){.main{grid-template-columns:minmax(0,1fr)}.rail{position:static}}
+@media(max-width:600px){.cols{grid-template-columns:repeat(4,minmax(180px,78vw))}.seats{gap:5px}.seat b{font-size:16px}}
+</style>
+
+<div class="top">
+  <h1>マナビバ</h1>
+  <div class="seg" id="view">
+    <button data-v="m">問いを作る</button><button data-v="t" class="on">先生の画面</button><button data-v="p">映す画面</button><button data-v="s">生徒の画面</button>
+  </div>
+  <span class="sp"></span>
+  <div class="seg" id="qk">
+    <button data-q="yoso" class="on">予想（選ぶ）</button><button data-q="kizuki">気づき（文字）</button>
+  </div>
+</div>
+<div class="wrap" id="app"></div>
+<p class="sample wrap">名前と答えはすべて試作用の架空のものです。</p>
+
+<script>
+{
+const CH = [
+  { k: 'ア', t: '重くなる', c: 'var(--a)' }, { k: 'イ', t: '軽くなる', c: 'var(--i)' },
+  { k: 'ウ', t: '変わらない', c: 'var(--u)' }, { k: 'エ', t: 'わからない', c: 'var(--e)' }];
+const KIND = ['経験', '習ったこと', '実験', 'その他'];
+const NAMES = '青木 石田 上野 江口 大野 加藤 木村 工藤 小林 斉藤 清水 杉山 関 高田 千葉 土屋 中野 西村 野口 橋本 東 藤田 堀 前田 松本 三浦 村上 森 安田 山口 吉田 和田 秋山 岡本 川口 坂本'.split(' ');
+// [選択肢, 根拠, 理由, まとまり, 2回目]
+const R = [
+  [0,1,'鉄が酸素と結びつくから',0,0],[0,1,'酸化すると酸素の分だけ増える',0,0],[0,1,'酸素がくっつくので重くなる',0,0],[0,0,'さびた釘は重くなった気がする',1,0],[0,0,'鉄がさびると増える感じ',1,0],[0,3,'なんとなく',2,0],[0,2,'前の実験で銅が重くなった',0,0],[0,1,'酸素と化合する',0,0],[0,0,'黒くなって固まるから',1,0],
+  [1,0,'紙や木は燃えると灰になって減る',0,0],[1,0,'燃やすと小さくなる',0,1],[1,0,'炭は燃えると軽くなる',0,0],[1,0,'煙が出ていくから',1,0],[1,0,'けむりになって出ていく',1,0],[1,3,'燃えるとなくなる',0,0],[1,0,'ろうそくは短くなる',0,1],[1,3,'なんとなく',2,1],[1,0,'灰は軽い',0,0],[1,0,'たき火の後は少ない',0,0],[1,0,'ガスになって出る',1,0],[1,3,'',2,0],[1,0,'燃えカスは軽い',0,1],[1,0,'線香も短くなる',0,0],[1,0,'もやすと減る',0,0],[1,3,'へると思う',2,0],[1,0,'灰になるから',0,0],
+  [2,1,'物はなくならないと習った',0,0],[2,1,'原子の数は変わらない',0,0],[2,3,'鉄は燃えにくいから',1,0],[2,1,'質量は保存される',0,0],[2,3,'形が変わるだけ',1,0],[2,1,'閉じた容器なら変わらない',0,0],
+  [3,3,'',0,0],[3,3,'見たことがない',0,0],[3,3,'どちらもありそう',0,0]];
+const GROUPS = [
+  ['酸素と結びつく', 'さびと同じ感じ', '理由なし・なんとなく'],
+  ['燃えると灰になって減る', '煙・ガスになって出ていく', '理由なし・なんとなく'],
+  ['物はなくならない', '形が変わるだけ'],
+  ['わからない']];
+const NOTES = R.map((r, i) => ({ id: i, name: NAMES[i], ch: r[0], kind: r[1], why: r[2], g: r[3], ch2: r[4] ? 0 : r[0] }));
+const KZ = [
+  ['泡がたくさん出た',0],['泡が出るときシュワシュワ音がした',0],['泡は上にのぼっていった',0],['試験管があたたかくなった',1],['さわると少し熱い',1],
+  ['においがツンとした',2],['プールのにおいに似ていた',2],['線香の火が大きくなった',3],['線香を入れるとぱっと明るくなった',3],['マッチの火も強くなった',3],
+  ['液の色は変わらなかった',4],['二酸化マンガンは減っていない気がする',5],['黒い粉が底に残ったまま',5],['オキシドールが少し減った',4]];
+const KZL = [['泡が出た','音・動き'],['あたたかくなった','温度'],['におい','におい'],['火が強くなった','酸素？'],['液のようす','色・量'],['黒い粉が残る','少数だけど大事かも']];
+const LET = 'アイウエオカ';
+const PLAN = [
+  { text: 'スチールウールを燃やすと、燃やす前と比べて重さはどうなる？', type: 'pick', ch: ['重くなる', '軽くなる', '変わらない', 'わからない'], kind: true, need: false, when: '導入' },
+  { text: 'オキシドールに二酸化マンガンを入れたとき、気づいたことは？', type: 'text', ch: [], kind: false, need: false, when: '実験の後' },
+  { text: '今日の実験の結果を、ノートのページで見せてください', type: 'note', ch: [], kind: false, need: false, when: 'まとめ' }];
+const PAL = [['#2f6fd0', '青'], ['#e07b24', '橙'], ['#2f9e6b', '緑'], ['#8a6fbf', '紫'], ['#d23a3a', '赤'], ['#c9a200', '黄'], ['#0e9aa7', '水色'], ['#6b7b83', '灰']];
+const MK = { i: 0, text: PLAN[0].text, type: 'pick', ch: PLAN[0].ch.slice(), col: PAL.slice(0, 6).map(x => x[0]), pal: -1, kind: true, need: false, names: false, again: false };
+const S = { v: 't', q: 'yoso', round: 1, seat: false, names: true, star: [3, 20, 27], pop: null, ai: false, sent: false, pick: -1, kind: -1, why: '' };
+const $ = id => document.getElementById(id);
+const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
+const chOf = n => S.round === 2 ? n.ch2 : n.ch;
+const teacher = () => S.v === 't';
+
+function noteHtml(n) {
+  const c = CH[chOf(n)], moved = S.round === 2 && n.ch2 !== n.ch;
+  const kind = n.why ? '<span class="tag">' + KIND[n.kind] + '</span>' : '<span class="tag none">理由なし</span>';
+  return '<button class="note" data-n="' + n.id + '"' + (S.v !== 's' ? ' data-drag="n:' + n.id + '"' : '') + ' style="--c:' + c.c + '">' +
+    (teacher() && S.names ? '<span class="who">' + esc(n.name) + '</span>' : '') +
+    esc(n.why || '（理由なし）') + kind + (moved ? '<span class="chg">' + CH[n.ch].k + '→' + c.k + '</span>' : '') +
+    (teacher() ? '<span class="star" data-star="' + n.id + '">' + (S.star.includes(n.id) ? '★' : '☆') + '</span>' : '') + '</button>';
+}
+function colsHtml() {
+  const max = Math.max(...CH.map((c, i) => NOTES.filter(n => chOf(n) === i).length));
+  return '<div class="cols">' + CH.map((c, i) => {
+    const L = NOTES.filter(n => chOf(n) === i);
+    const moved = n => S.round === 2 && n.ch2 !== n.ch;
+    const grp = (g, M, gi) => M.length ? '<div class="grp" style="--c:' + c.c + '"' + (gi >= 0 ? ' data-drop="g:' + i + ':' + gi + '"' : '') + '><span>' + (gi >= 0 && teacher() ? '<span class="gname" contenteditable="true" data-gname="' + i + ':' + gi + '">' + esc(g) + '</span>' : esc(g)) + '（' + M.length + '）</span>' + M.map(noteHtml).join('') + '</div>' : '';
+    const gs = grp('話し合いで考えを変えた', L.filter(moved), -1) + GROUPS[i].map((g, gi) => grp(g, L.filter(n => !moved(n) && n.g === gi), gi)).join('') +
+      '<div class="newg" data-drop="ng:' + i + '">＋ ここに置くと新しいまとまり</div>';
+    return '<div class="col" style="--c:' + c.c + '"><h3><b>' + c.k + '</b>' + esc(c.t) + '<small>' + L.length + '人</small></h3>' +
+      '<div class="bar"><i style="width:' + (L.length / max * 100) + '%"></i></div>' + gs + '</div>';
+  }).join('') + '</div>';
+}
+function seatsHtml() {
+  return '<div class="front">黒板・教卓</div><div class="seats">' + NOTES.map(n => {
+    const c = CH[chOf(n)];
+    return '<button class="seat" data-n="' + n.id + '" style="--c:' + c.c + '"><b>' + (S.round === 2 && n.ch2 !== n.ch ? CH[n.ch].k + '→' : '') + c.k + '</b>' + esc(n.name) + (S.star.includes(n.id) ? ' ★' : '') + '</button>';
+  }).join('') + '<div class="seat no">（空き）</div></div>';
+}
+function railHtml() {
+  return '<aside class="rail"><h4>指名する順</h4><ol>' + S.star.map((id, k) => {
+    const n = NOTES[id], c = CH[chOf(n)];
+    return '<li style="--c:' + c.c + '" data-drag="r:' + k + '" data-drop="r:' + k + '"><i>' + c.k + '</i> ' + esc(n.name) + '<br><small>' + esc(n.why || '理由なし') + '</small></li>';
+  }).join('') + '</ol><div class="newg" data-drop="r:end">ここに付箋を置くと、指名の順に入る</div><p>☆を押すか、付箋をここへドラッグすると並びます。順番はドラッグで入れかえられます。</p></aside>';
+}
+function yosoView() {
+  const head = '<div class="qbar"><div class="q">スチールウールを燃やすと、燃やす前と比べて重さはどうなる？</div>' +
+    '<span class="meta">' + (S.round === 2 ? '2回目（話し合いの後）' : '1回目') + '・35人中35人</span>' +
+    (teacher() ? '<button class="btn' + (S.seat ? '' : ' on') + '" data-seat="0">列</button><button class="btn' + (S.seat ? ' on' : '') + '" data-seat="1">座席表</button>' +
+      '<button class="btn" data-names>' + (S.names ? '名前を隠す' : '名前を出す') + '</button>' : '') +
+    '<button class="btn pri" data-round>' + (S.round === 1 ? 'もう一度選ぶ（2回目）を見る' : '1回目に戻る') + '</button></div>';
+  const body = teacher() && S.seat ? seatsHtml() : colsHtml();
+  return head + (teacher() ? '<div class="main"><div>' + body + '</div>' + railHtml() + '</div>' : body);
+}
+function kizukiView() {
+  const head = '<div class="qbar"><div class="q">オキシドールに二酸化マンガンを入れたとき、気づいたことは？</div><span class="meta">14人が答えました</span>' +
+    '<button class="btn pri" data-ai>' + (S.ai ? '自動で寄せた形に戻す' : 'AIでまとめる') + '</button></div>';
+  const cls = KZL.map((l, i) => {
+    const M = KZ.map((k, j) => ({ j: j, t: k[0], g: k[1], name: NAMES[j] })).filter(k => k.g === i);
+    const minor = M.length <= 2 && S.ai && i === 5;
+    return '<div class="cl' + (minor ? ' minor' : '') + '" data-drop="c:' + i + '"><h3>' + (S.ai ? esc(l[0]) + '<small>' + esc(l[1]) + '・' + M.length + '人</small>' : '似ている気づき（' + M.length + '）') + '</h3>' +
+      M.map(k => '<div class="note" data-drag="k:' + k.j + '" style="--c:var(--pri)">' + (teacher() && S.names ? '<span class="who">' + esc(k.name) + '</span>' : '') + esc(k.t) + '</div>').join('') + '</div>';
+  }).join('');
+  return head + '<div class="board">' + cls + (S.v !== 's' ? '<div class="newg" data-drop="nc">＋ ここに置くと新しいまとまり</div>' : '') + '</div>' +
+    (S.ai ? '<p class="lbl">AIには文だけを送り、名前は送りません。点線の枠は1〜2人だけの考えです（少数だけど大事かも）。</p>' : '<p class="lbl">似た言葉を使っている気づきを、端末の中で自動で寄せています（AIは使っていません）。付箋は動かして直せます。</p>');
+}
+function studentView() {
+  if (S.q === 'kizuki') return '<div class="phone"><div class="ask"><div class="from">先生からの問い</div><b>オキシドールに二酸化マンガンを入れたとき、気づいたことは？</b>' +
+    '<textarea placeholder="気づいたことを書く"></textarea><button class="btn pri" style="width:100%;margin-top:8px">送る</button></div></div>';
+  if (S.sent) return '<div class="phone"><div class="ask"><div class="from">先生からの問い</div><b>スチールウールを燃やすと、重さはどうなる？</b>' +
+    '<div class="done">送りました</div><b style="color:' + CH[S.pick].c + '">' + CH[S.pick].k + ' ' + CH[S.pick].t + '</b>' + noteHtml({ id: -1, name: '', ch: S.pick, ch2: S.pick, kind: S.kind, why: S.why }) +
+    '<button class="btn" style="width:100%;margin-top:8px" data-again>直す</button></div></div>';
+  return '<div class="phone"><div class="ask"><div class="from">先生からの問い</div><b>スチールウールを燃やすと、燃やす前と比べて重さはどうなる？</b>' +
+    '<div class="chs">' + CH.map((c, i) => '<button class="ch' + (S.pick === i ? ' on' : '') + '" data-pick="' + i + '" style="--c:' + c.c + '"><b>' + c.k + '</b> ' + c.t + '</button>').join('') + '</div>' +
+    '<div class="lbl">何をもとに考えた？</div><div class="kinds">' + KIND.map((k, i) => '<button class="kind' + (S.kind === i ? ' on' : '') + '" data-kind="' + i + '">' + k + '</button>').join('') + '</div>' +
+    '<div class="lbl">理由</div><textarea id="why" placeholder="そう考えた理由を書く（書かなくても送れます）">' + esc(S.why) + '</textarea>' +
+    '<button class="btn pri" style="width:100%;margin-top:8px" data-send' + (S.pick < 0 ? ' disabled' : '') + '>送る</button></div></div>';
+}
+function popHtml() {
+  if (S.pop == null) return '';
+  const n = NOTES[S.pop], c = CH[chOf(n)];
+  return '<div class="pop" data-close><div class="card" style="--c:' + c.c + '"><h2>' + esc(n.name) + '</h2>' +
+    '<div><b style="color:' + c.c + '">' + c.k + ' ' + c.t + '</b>' + (n.why ? '<span class="tag">' + KIND[n.kind] + '</span>' : '<span class="tag none">理由なし</span>') + '</div>' +
+    '<p>' + esc(n.why || '（理由は書いていません）') + '</p>' + (n.ch2 !== n.ch ? '<p class="lbl">話し合いの後：' + CH[n.ch].k + ' → ' + CH[n.ch2].k + '</p>' : '') +
+    '<button class="btn pri" data-star="' + n.id + '">' + (S.star.includes(n.id) ? '指名の順から外す' : '☆ 指名の順に入れる') + '</button> <button class="btn" data-close>閉じる</button></div></div>';
+}
+function mkPreview() {
+  const C = MK.col;
+  let h = '<div class="ask"><div class="from">先生からの問い</div><b>' + esc(MK.text || '（問いを書いてください）') + '</b>';
+  if (MK.type === 'pick') h += '<div class="chs">' + MK.ch.map((c, i) => '<div class="ch" style="--c:' + C[i] + '"><b>' + LET[i] + '</b> ' + esc(c) + '</div>').join('') + '</div>' +
+    (MK.kind ? '<div class="lbl">何をもとに考えた？</div><div class="kinds">' + KIND.map(k => '<span class="kind">' + k + '</span>').join('') + '</div>' : '') +
+    '<div class="lbl">理由' + (MK.need ? '（必ず書く）' : '') + '</div><textarea disabled placeholder="そう考えた理由を書く"></textarea>';
+  else if (MK.type === 'text') h += '<textarea disabled placeholder="気づいたことを書く"></textarea>';
+  else h += '<div class="kinds"><span class="kind">今のノートのページで答える</span><span class="kind">📸 撮って答える</span></div>';
+  return h + '<button class="btn pri" style="width:100%;margin-top:8px" disabled>送る</button></div>';
+}
+function makeView() {
+  const tp = (v, l) => '<button class="kind' + (MK.type === v ? ' on' : '') + '" data-mtype="' + v + '">' + l + '</button>';
+  const chk = (k, l) => '<label class="ck"><input type="checkbox" data-mck="' + k + '"' + (MK[k] ? ' checked' : '') + '> ' + l + '</label>';
+  return '<div class="mk"><aside class="plan"><h4>授業の予定の問い</h4>' + PLAN.map((q, i) =>
+      '<button class="pq' + (MK.i === i ? ' on' : '') + '" data-plan="' + i + '"><small>' + esc(q.when) + '・' + ({ pick: '選ぶ', text: '文字', note: 'ノート' })[q.type] + '</small>' + esc(q.text) + '</button>').join('') +
+      '<button class="btn" data-plan="new" style="width:100%">＋ 新しい問い</button></aside>' +
+    '<section class="ed"><div class="lbl">問い</div><textarea id="mtext" rows="2">' + esc(MK.text) + '</textarea>' +
+      '<div class="lbl">答え方</div><div class="kinds">' + tp('pick', '選ぶ（予想など）') + tp('text', '文字') + tp('note', 'ノートで答える') + '</div>' +
+      (MK.type === 'pick' ? '<div class="lbl">選択肢</div>' + MK.ch.map((c, i) => '<div class="opt"><button class="sw" data-mpal="' + i + '" style="--c:' + MK.col[i] + '" title="色を選ぶ">' + LET[i] + '</button><input data-mch="' + i + '" value="' + esc(c) + '" placeholder="選択肢を書く（書かなければ記号だけ）"><button class="btn" data-mdel="' + i + '" title="この選択肢を消す"' + (MK.ch.length <= 2 ? ' disabled' : '') + '>−</button></div>' +
+        (MK.pal === i ? '<div class="pal">' + PAL.map(c => '<button class="dot2" data-mset="' + i + ':' + c[0] + '" title="' + c[1] + '" style="--c:' + c[0] + '"' + (MK.col[i] === c[0] ? ' aria-pressed="true"' : '') + '></button>').join('') + '</div>' : '')).join('') +
+        '<p class="lbl">記号の左の丸を押すと色を選べます。「熱い＝赤・冷たい＝青」のように意味に合わせると、映したときにわかりやすくなります。色だけでなく記号（ア・イ…）も必ず出すので、色が見分けにくい人にも伝わります。</p>' +
+        (MK.ch.length < 6 ? '<button class="btn" data-madd>＋ 選択肢を足す</button>' : '') +
+        '<div class="kinds" style="margin-top:8px"><span class="lbl">よく使う形：</span><button class="kind" data-mtpl="0">重くなる・軽くなる・変わらない・わからない</button><button class="kind" data-mtpl="1">はい・いいえ</button><button class="kind" data-mtpl="2">ア〜エ（文字なし）</button></div>' +
+        chk('kind', '根拠の種類（経験・習ったこと・実験・その他）を選ばせる') + chk('need', '理由を必ず書かせる') + chk('again', '前に送った問いの「もう一度選ぶ」（2回目）として送る') : '') +
+      chk('names', '映す画面に名前を出す') +
+      '<div class="send"><button class="btn" data-msave>予定に入れる</button><button class="btn pri" data-msend>今すぐ送る</button></div></section>' +
+    '<section><div class="lbl">生徒の画面での見え方</div><div class="phone" id="pv">' + mkPreview() + '</div></section></div>';
+}
+function render() {
+  if (S.v === 'm') { $('app').innerHTML = makeView(); return; }
+  $('app').innerHTML = (S.v === 's' ? studentView() : S.q === 'yoso' ? yosoView() : kizukiView()) + (teacher() ? popHtml() : '');
+}
+document.addEventListener('click', e => {
+  if (noClick) return;
+  const b = e.target.closest('[data-star]') || e.target.closest('button,[data-close]'); if (!b) return;
+  const d = b.dataset;
+  if (d.v) { S.v = d.v; S.pop = null; document.querySelectorAll('#view button').forEach(x => x.classList.toggle('on', x === b)); }
+  else if (d.q) { S.q = d.q; document.querySelectorAll('#qk button').forEach(x => x.classList.toggle('on', x === b)); }
+  else if (d.star !== undefined) { const id = +d.star, k = S.star.indexOf(id); if (k >= 0) S.star.splice(k, 1); else S.star.push(id); }
+  else if (d.n !== undefined && teacher()) S.pop = +d.n;
+  else if (d.close !== undefined) { if (e.target === b || b.tagName === 'BUTTON') S.pop = null; else return; }
+  else if (d.seat !== undefined) S.seat = d.seat === '1';
+  else if (d.names !== undefined) S.names = !S.names;
+  else if (d.round !== undefined) S.round = S.round === 1 ? 2 : 1;
+  else if (d.ai !== undefined) S.ai = !S.ai;
+  else if (d.pick !== undefined) S.pick = +d.pick;
+  else if (d.kind !== undefined) S.kind = +d.kind;
+  else if (d.send !== undefined) { S.why = ($('why') || {}).value || ''; if (S.kind < 0) S.kind = 3; S.sent = true; }
+  else if (d.again !== undefined) S.sent = false;
+  else if (d.plan !== undefined) { if (d.plan === 'new') Object.assign(MK, { i: -1, text: '', type: 'pick', ch: ['', '', ''], kind: true, need: false, again: false }); else { const q = PLAN[+d.plan]; Object.assign(MK, { i: +d.plan, text: q.text, type: q.type, ch: q.ch.slice(), kind: q.kind, need: q.need }); } }
+  else if (d.mtype) MK.type = d.mtype;
+  else if (d.mpal !== undefined) MK.pal = MK.pal === +d.mpal ? -1 : +d.mpal;
+  else if (d.mset) { const [i, c] = d.mset.split(':'); const j = MK.col.indexOf(c); if (j >= 0 && j !== +i) MK.col[j] = MK.col[+i]; MK.col[+i] = c; MK.pal = -1; } // 同じ色が2つにならないよう、入れかえる
+  else if (d.madd !== undefined) MK.ch.push('');
+  else if (d.mdel !== undefined) { MK.ch.splice(+d.mdel, 1); const c = MK.col.splice(+d.mdel, 1)[0]; MK.col.push(c); MK.pal = -1; }
+  else if (d.mtpl !== undefined) MK.ch = [['重くなる', '軽くなる', '変わらない', 'わからない'], ['はい', 'いいえ'], ['', '', '', '']][+d.mtpl].slice();
+  else if (d.msave !== undefined) { if (!MK.text.trim()) { toast('問いを書いてください'); return; } const q = { text: MK.text, type: MK.type, ch: MK.ch.slice(), kind: MK.kind, need: MK.need, when: '追加' }; if (MK.i >= 0) PLAN[MK.i] = Object.assign(PLAN[MK.i], q, { when: PLAN[MK.i].when }); else { PLAN.push(q); MK.i = PLAN.length - 1; } toast('授業の予定に入れました'); }
+  else if (d.msend !== undefined) { if (!MK.text.trim()) { toast('問いを書いてください'); return; } if (MK.type === 'pick') CH.forEach((c, i) => { if (MK.col[i]) c.c = MK.col[i]; if (MK.ch[i]) c.t = MK.ch[i]; }); // 試作：色と選択肢の言葉だけ、答えの画面に写す
+    toast('送りました。生徒の画面の上に5秒以内に出ます（試作なので、答えは例のままです）'); S.v = 't'; document.querySelectorAll('#view button').forEach(x => x.classList.toggle('on', x.dataset.v === 't')); S.q = MK.type === 'text' ? 'kizuki' : 'yoso'; document.querySelectorAll('#qk button').forEach(x => x.classList.toggle('on', x.dataset.q === S.q)); }
+  else return;
+  render();
+});
+document.addEventListener('input', e => {
+  const t = e.target;
+  if (t.id === 'why') S.why = t.value;
+  if (t.id === 'mtext') MK.text = t.value;
+  if (t.dataset.mch !== undefined) MK.ch[+t.dataset.mch] = t.value;
+  if (t.dataset.mck) MK[t.dataset.mck] = t.checked;
+  if (S.v === 'm' && $('pv')) $('pv').innerHTML = mkPreview(); // 書いているところはそのまま、見え方だけ新しくする
+});
+document.addEventListener('focusout', e => { const g = e.target.dataset && e.target.dataset.gname; if (g) { const [c, i] = g.split(':').map(Number); GROUPS[c][i] = e.target.textContent.trim() || GROUPS[c][i]; } });
+/* ---- ドラッグ：マウスはそのまま、タッチは少し長押ししてから ---- */
+let D = null, noClick = false;
+function toast(t) { let el = $('toast'); if (!el) { el = document.createElement('div'); el.id = 'toast'; document.body.appendChild(el); } el.textContent = t; el.hidden = false; clearTimeout(el._t); el._t = setTimeout(() => { el.hidden = true; }, 2600); }
+function zoneAt(x, y) { const el = document.elementFromPoint(x, y); return el && el.closest('[data-drop]'); }
+function dStart(x, y) {
+  const r = D.it.getBoundingClientRect(), g = D.it.cloneNode(true);
+  g.classList.add('ghost'); g.style.width = r.width + 'px'; document.body.appendChild(g);
+  D.g = g; D.dx = x - r.left; D.dy = y - r.top; D.on = true; D.it.classList.add('dragging'); dMove(x, y);
+  if (navigator.vibrate) navigator.vibrate(10);
+}
+function dMove(x, y) {
+  D.g.style.transform = 'translate(' + (x - D.dx) + 'px,' + (y - D.dy) + 'px)';
+  const z = zoneAt(x, y); if (D.z !== z) { if (D.z) D.z.classList.remove('over'); if (z) z.classList.add('over'); D.z = z; }
+}
+function dEnd(drop) {
+  clearTimeout(D.timer);
+  if (D.on) { D.g.remove(); D.it.classList.remove('dragging'); if (D.z) D.z.classList.remove('over'); noClick = true; setTimeout(() => { noClick = false; }, 0); if (drop && D.z) dropOn(D.key, D.z.dataset.drop); }
+  D = null;
+}
+function dropOn(key, to) {
+  const [kk, ks] = key.split(':'), id = +ks, t = to.split(':');
+  if (kk === 'n') {
+    const n = NOTES[id];
+    if (t[0] === 'r') { if (!S.star.includes(id)) S.star.splice(t[1] === 'end' ? S.star.length : +t[1], 0, id); }
+    else {
+      const col = +t[1];
+      if (col !== chOf(n)) { toast('選んだ答えは生徒のものなので、ほかの列には動かせません'); render(); return; }
+      if (S.round === 2 && n.ch2 !== n.ch) { toast('考えを変えた人は、ここにまとめて出します'); render(); return; }
+      if (t[0] === 'ng') { GROUPS[col].push('新しいまとまり'); n.g = GROUPS[col].length - 1; } else n.g = +t[2];
+    }
+  } else if (kk === 'k') {
+    if (to === 'nc') { KZL.push(['新しいまとまり', '先生が作ったまとまり']); KZ[id][1] = KZL.length - 1; } else if (t[0] === 'c') KZ[id][1] = +t[1];
+  } else if (kk === 'r' && t[0] === 'r') {
+    const v = S.star.splice(id, 1)[0], at = t[1] === 'end' ? S.star.length : +t[1];
+    S.star.splice(at > id && t[1] !== 'end' ? at - 1 : at, 0, v);
+  }
+  render();
+}
+document.addEventListener('pointerdown', e => {
+  const it = e.target.closest('[data-drag]'); if (!it || e.button > 0 || e.target.closest('[data-star],[contenteditable]')) return;
+  D = { it: it, key: it.dataset.drag, x: e.clientX, y: e.clientY, on: false, touch: e.pointerType !== 'mouse' };
+  if (D.touch) { const d0 = D; D.timer = setTimeout(() => { if (D === d0 && !D.on) dStart(D.x, D.y); }, 250); }
+});
+document.addEventListener('pointermove', e => {
+  if (!D) return;
+  if (!D.on) { if (Math.hypot(e.clientX - D.x, e.clientY - D.y) > 8) { if (D.touch) dEnd(false); else dStart(e.clientX, e.clientY); } return; }
+  dMove(e.clientX, e.clientY);
+});
+document.addEventListener('pointerup', () => { if (D) dEnd(true); });
+document.addEventListener('pointercancel', () => { if (D) dEnd(false); });
+document.addEventListener('touchmove', e => { if (D && D.on) e.preventDefault(); }, { passive: false });
+document.addEventListener('contextmenu', e => { if (e.target.closest('[data-drag]')) e.preventDefault(); });
+render();
+}
+</script>
+
+</body>
+</html>
