@@ -61,6 +61,14 @@
    * 内容はこの端末のこの人の分だけに保存する（アカウントごとに分ける）。保存できない端末では、ふつうに待つ。
    * boot(名前, サーバー関数, 最初に出す処理, 新しい内容が前回と違ったときの処理) */
   var MYNAME = <?!= JSON.stringify((data.me && data.me.student && data.me.student.name) || '') ?>;
+  // 先生が「生徒として見る」で開いたとき（見るだけ。書き込む操作はサーバーで止める）
+  var VIEWONLY = <?!= JSON.stringify(!!(data.me && data.me.student && data.me.student.viewOnly)) ?>;
+  if (VIEWONLY) document.addEventListener('DOMContentLoaded', function () {
+    var d = document.createElement('div'); d.className = 'viewbar';
+    d.innerHTML = '👁 <b>' + MYNAME.replace(/[&<>"']/g, '') + ' さんの画面を見ています（見るだけ）</b><span>書き込む・提出するなどの操作はできません。</span><button class="btn small" id="vaEnd">見るのをやめる</button>';
+    document.body.insertBefore(d, document.body.firstChild); document.body.classList.add('viewonly');
+    document.getElementById('vaEnd').onclick = function () { google.script.run.withSuccessHandler(function () { d.innerHTML = '見るのをやめました。このタブを閉じてください。'; try { window.close(); } catch (e) {} }).api_viewAsEnd(); };
+  });
   var LSKEY = 'mnb1:' + <?!= JSON.stringify((data.me && data.me.email) || '') ?> + ':';
   function lsGet(k) { try { var v = localStorage.getItem(LSKEY + k); return v ? JSON.parse(v) : null; } catch (e) { return null; } }
   function lsPut(k, o) { try { localStorage.setItem(LSKEY + k, JSON.stringify(o)); } catch (e) {} }
@@ -547,6 +555,8 @@
   .nudgebox{background:var(--ng-soft);color:var(--ng);border:1px solid var(--ng);border-radius:12px;padding:10px 14px;margin-bottom:12px;display:flex;flex-direction:column;gap:6px}.nudgebox .row{display:flex;align-items:center;gap:8px;flex-wrap:wrap}.nudgebox .row b{color:var(--ng)}
   .hthumb.nosample{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;cursor:default;border-style:dashed;color:var(--muted);text-align:center}.hthumb.nosample img{opacity:.55;height:96px;width:auto}
   .plans{display:flex;flex-direction:column;gap:6px;margin-top:6px}
+  .vapick{position:relative}.vamenu{position:absolute;top:100%;left:0;z-index:40;background:var(--surface);border:1px solid var(--line);border-radius:10px;box-shadow:0 8px 24px rgba(0,0,0,.15);padding:6px;max-height:60vh;overflow:auto;min-width:200px;display:flex;flex-direction:column}.vamenu a{padding:4px 8px;border-radius:6px;color:var(--ink);text-decoration:none;white-space:nowrap}.vamenu a:hover{background:var(--accent-soft)}
+  .viewbar{position:sticky;top:0;z-index:90;display:flex;gap:10px;align-items:center;flex-wrap:wrap;background:#5b3fa0;color:#fff;padding:8px 16px}.viewbar span{opacity:.85;font-size:13px}.viewbar .btn{margin-left:auto}
   .qboxbar{margin:6px 0;flex-wrap:wrap}.qboxbar input{flex:1;min-width:240px}.obsb{margin-top:4px}.obsbsel{font-size:12px;max-width:110px}
   .cchips{display:flex;gap:4px;flex-wrap:wrap;margin-top:4px}.cchip{border:1px solid var(--line);background:var(--surface);border-radius:999px;padding:1px 8px;font-size:12px;cursor:pointer;color:var(--ink)}.cchip:hover{border-color:var(--accent)}.cchip.off{opacity:.45}
   .cbwrap{position:fixed;inset:0;z-index:55;background:rgba(10,15,18,.55);display:flex;align-items:flex-start;justify-content:center;padding:24px 12px;overflow:auto}
@@ -1023,6 +1033,15 @@
       </div>
     </div>
 
+    <!-- 4. 確認用の生徒 -->
+    <div class="panel" id="p4">
+      <div class="step"><b class="num">4</b><h2>確認用の生徒（なくてもよい）</h2></div>
+      <p class="small muted">先生のアカウントで、生徒の画面（ホーム・ノート・提出・問いかけ）を試せます。名簿には入れないので、提出の人数・評価・未提出の一覧・一斉に配る相手には数えません。ほかのアプリの名簿にも出ません。初めて開いたときに、その日の授業のページを確認用の生徒にだけ配ります。</p>
+      <div class="form"><label for="ckEmail">先生のアドレス</label><input id="ckEmail" type="email" placeholder="（読み込んでいます…）">
+        <label for="ckCls">クラス</label><select id="ckCls"></select></div>
+      <div class="bar"><button class="btn pri" id="btnChecker">保存する</button><button class="btn" id="btnCheckerOff">使わない</button><span id="ckRes" class="small"></span></div>
+    </div>
+
     <!-- 3. 画面 -->
     <div class="panel" id="p3">
       <div class="step"><b class="num">3</b><h2>画面を開く</h2></div>
@@ -1047,6 +1066,13 @@
       .then(function () { b.disabled = false; });
   };
 
+  function ckShow(r) {
+    $('ckEmail').value = r.email || r.me || ''; $('ckCls').innerHTML = '<option value="">クラスを選ぶ</option>' + r.classes.map(function (c) { return '<option' + (c === r.cls ? ' selected' : '') + '>' + esc(c) + '</option>'; }).join('');
+    $('ckRes').innerHTML = r.email ? '使っています：' + esc(r.email) + ' が ' + esc(r.cls) + ' の「確認用」の生徒になります。<a href="' + esc(r.url) + '" target="_blank">生徒の画面を開く ↗</a>' : '<span class="muted">今は使っていません。</span>';
+  }
+  call('api_getChecker').then(ckShow).catch(function () { $('p4').hidden = true; }); // セットアップの前は出さない
+  $('btnChecker').onclick = function () { var b = this; b.disabled = true; call('api_setChecker', { email: $('ckEmail').value, cls: $('ckCls').value }).then(ckShow).catch(function (e) { $('ckRes').innerHTML = '<span class="ng">' + esc(e.message) + '</span>'; }).then(function () { b.disabled = false; }); };
+  $('btnCheckerOff').onclick = function () { call('api_setChecker', {}).then(ckShow).catch(function (e) { toast(e.message); }); };
   $('btnOpen').onclick = function () {
     var b = this; b.disabled = true; $('fileName').textContent = '開いています…';
     call('api_previewRoster', $('src').value.trim(), '').then(function (r) {
@@ -4113,7 +4139,7 @@
     if (!d.templates.some(function (t) { return t.kind === 'ページ'; }) || !d.units.length) {
       return '<div class="panel"><h2>授業を作る前に</h2><p>' + (!d.units.length ? '「準備」→「単元」で単元を作ってください。' : '') + (!d.templates.some(function (t) { return t.kind === 'ページ'; }) ? '「準備」→「テンプレート」で、ページの形を登録してください。' : '') + '</p></div>';
     }
-    var h = T.cls ? '<div class="clsbar"><span class="muted small">クラス</span>' + d.classes.map(function (c) { return '<button class="chip ' + (T.cls === c.cls ? 'on' : '') + '" data-cls="' + esc(c.cls) + '">' + esc(c.cls) + '</button>'; }).join('') + gaBar() + '</div>' : '<div class="panel"><div class="bar"><h2>クラスを選ぶ</h2><button class="btn small" data-tab="cls" style="margin-left:auto">担当クラスを選ぶ（準備）</button></div><div class="cards">' + d.classes.map(function (c) {
+    var h = T.cls ? '<div class="clsbar"><span class="muted small">クラス</span>' + d.classes.map(function (c) { return '<button class="chip ' + (T.cls === c.cls ? 'on' : '') + '" data-cls="' + esc(c.cls) + '">' + esc(c.cls) + '</button>'; }).join('') + viewAsBtn() + gaBar() + '</div>' : '<div class="panel"><div class="bar"><h2>クラスを選ぶ</h2><button class="btn small" data-tab="cls" style="margin-left:auto">担当クラスを選ぶ（準備）</button></div><div class="cards">' + d.classes.map(function (c) {
       return '<button class="card ' + (T.cls === c.cls ? 'on' : '') + '" data-cls="' + esc(c.cls) + '"><b>' + esc(c.cls) + '</b><span class="small muted">' + c.count + '人' +
         (c.last ? ' ・ 前回 第' + c.last.n + '時（' + esc(c.last.dateText) + '）' : ' ・ まだ授業の記録なし') + '</span>' + (c.last && c.last.goal ? '<span class="small">' + esc(c.last.goal) + '</span>' : '') + '</button>';
     }).join('') + '</div></div>';
@@ -4139,6 +4165,19 @@
     h += histPanel(c, draftList(c, DR, form), (started ? '' : nextBar(c, false)) + leadPanel(c));
     return h;
   }
+  /* 生徒として見る（見るだけ）：クラスの生徒を選ぶと、その生徒のホームを新しいタブで開く */
+  function viewAsBtn() {
+    var V = T.va && T.va.cls === T.cls ? T.va : null;
+    return '<span class="vapick"><button class="btn small" data-vaopen="1" title="生徒を1人選んで、その生徒のホームを見るだけのモードで開きます">👁 生徒の画面を見る</button>' +
+      (T.vaOpen ? '<div class="vamenu">' + (!V ? '<span class="muted small">読み込んでいます…</span>' : V.students.map(function (x) { return '<a href="' + esc(V.url + encodeURIComponent(x.email)) + '" target="_blank" rel="noopener" data-vago="1">' + esc(x.no + ' ' + x.name) + '</a>'; }).join('')) + '</div>' : '') + '</span>';
+  }
+  document.addEventListener('click', function (e) {
+    var b = e.target.closest('[data-vaopen],[data-vago]');
+    if (!b) { if (T.vaOpen && !e.target.closest('.vamenu')) { T.vaOpen = false; render(); } return; }
+    if (b.dataset.vago) { T.vaOpen = false; setTimeout(render, 0); return; }
+    T.vaOpen = !T.vaOpen; render();
+    if (T.vaOpen && !(T.va && T.va.cls === T.cls)) { var cls = T.cls; call('api_viewAsList', cls).then(function (r) { r.cls = cls; T.va = r; render(); }).catch(function (err) { T.vaOpen = false; render(); toast(err.message); }); }
+  });
   /* いちばん上：次にやることを1つだけ */
   function nextBar(c, started) {
     var n = (c.last ? c.last.n : 0) + 1, t = tplById(T.tplId);

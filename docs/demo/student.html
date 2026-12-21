@@ -85,6 +85,14 @@
    * 内容はこの端末のこの人の分だけに保存する（アカウントごとに分ける）。保存できない端末では、ふつうに待つ。
    * boot(名前, サーバー関数, 最初に出す処理, 新しい内容が前回と違ったときの処理) */
   var MYNAME = "青木 ゆい";
+  // 先生が「生徒として見る」で開いたとき（見るだけ。書き込む操作はサーバーで止める）
+  var VIEWONLY = false;
+  if (VIEWONLY) document.addEventListener('DOMContentLoaded', function () {
+    var d = document.createElement('div'); d.className = 'viewbar';
+    d.innerHTML = '👁 <b>' + MYNAME.replace(/[&<>"']/g, '') + ' さんの画面を見ています（見るだけ）</b><span>書き込む・提出するなどの操作はできません。</span><button class="btn small" id="vaEnd">見るのをやめる</button>';
+    document.body.insertBefore(d, document.body.firstChild); document.body.classList.add('viewonly');
+    document.getElementById('vaEnd').onclick = function () { google.script.run.withSuccessHandler(function () { d.innerHTML = '見るのをやめました。このタブを閉じてください。'; try { window.close(); } catch (e) {} }).api_viewAsEnd(); };
+  });
   var LSKEY = 'mnb1:' + "s01@example.invalid" + ':';
   function lsGet(k) { try { var v = localStorage.getItem(LSKEY + k); return v ? JSON.parse(v) : null; } catch (e) { return null; } }
   function lsPut(k, o) { try { localStorage.setItem(LSKEY + k, JSON.stringify(o)); } catch (e) {} }
@@ -571,6 +579,8 @@
   .nudgebox{background:var(--ng-soft);color:var(--ng);border:1px solid var(--ng);border-radius:12px;padding:10px 14px;margin-bottom:12px;display:flex;flex-direction:column;gap:6px}.nudgebox .row{display:flex;align-items:center;gap:8px;flex-wrap:wrap}.nudgebox .row b{color:var(--ng)}
   .hthumb.nosample{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;cursor:default;border-style:dashed;color:var(--muted);text-align:center}.hthumb.nosample img{opacity:.55;height:96px;width:auto}
   .plans{display:flex;flex-direction:column;gap:6px;margin-top:6px}
+  .vapick{position:relative}.vamenu{position:absolute;top:100%;left:0;z-index:40;background:var(--surface);border:1px solid var(--line);border-radius:10px;box-shadow:0 8px 24px rgba(0,0,0,.15);padding:6px;max-height:60vh;overflow:auto;min-width:200px;display:flex;flex-direction:column}.vamenu a{padding:4px 8px;border-radius:6px;color:var(--ink);text-decoration:none;white-space:nowrap}.vamenu a:hover{background:var(--accent-soft)}
+  .viewbar{position:sticky;top:0;z-index:90;display:flex;gap:10px;align-items:center;flex-wrap:wrap;background:#5b3fa0;color:#fff;padding:8px 16px}.viewbar span{opacity:.85;font-size:13px}.viewbar .btn{margin-left:auto}
   .qboxbar{margin:6px 0;flex-wrap:wrap}.qboxbar input{flex:1;min-width:240px}.obsb{margin-top:4px}.obsbsel{font-size:12px;max-width:110px}
   .cchips{display:flex;gap:4px;flex-wrap:wrap;margin-top:4px}.cchip{border:1px solid var(--line);background:var(--surface);border-radius:999px;padding:1px 8px;font-size:12px;cursor:pointer;color:var(--ink)}.cchip:hover{border-color:var(--accent)}.cchip.off{opacity:.45}
   .cbwrap{position:fixed;inset:0;z-index:55;background:rgba(10,15,18,.55);display:flex;align-items:flex-start;justify-content:center;padding:24px 12px;overflow:auto}
@@ -1022,7 +1032,7 @@
     <div class="panel" id="galPanel" hidden></div>
     <div class="panel" id="hwPanel" hidden></div>
     <div class="panel"><div class="bar"><h2>これまでの授業</h2><button class="btn small" data-nlist="1" style="margin-left:auto">📚 ノートの一覧（全部の単元）</button></div><div id="past"></div></div>
-    <p class="small muted">マナビバ ― 学びのログが集まる場所　バージョン 0.5.5</p>
+    <p class="small muted">マナビバ ― 学びのログが集まる場所　バージョン 0.5.6</p>
   </div>
   <input type="file" id="photoInput" accept="image/*" multiple hidden>
   <input type="file" id="videoInput" accept="video/*" hidden>
