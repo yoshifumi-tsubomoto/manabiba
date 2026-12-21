@@ -15,7 +15,7 @@
  */
 
 const APP_NAME = 'マナビバ';
-const APP_VERSION = '0.5.9';
+const APP_VERSION = '0.5.10';
 // 新しい版のお知らせ：公開している版の情報（{ version, url, history: [{ version, date, notes }] }）。先生の画面が読んで、今の版より新しければ知らせる
 const VERSION_URL = 'https://yoshifumi-tsubomoto.github.io/manabiba/version.json';
 
@@ -5672,7 +5672,32 @@ function aiCards_(id) {
     .map(function (a) { const k = a['根拠'] === '' ? -1 : Number(a['根拠']); return { id: a['答えID'], t: String(a['理由']).trim().slice(0, 200), k: KIND[k] || '' }; });
   if (cards.length < 3) throw new Error('付箋が3枚以上になってから使ってください。');
   if (cards.length > 400) throw new Error('付箋が多すぎます（400枚まで）。');
-  return { C: C, q: q, cards: cards, user: '問い：' + q.text + '\n\n付箋（' + cards.length + '枚）：\n' + cards.map(function (c, i) { return (i + 1) + '. ' + (c.k ? '［' + c.k + '］' : '') + c.t; }).join('\n') };
+  const mask = nameMasker_(), masked = [];
+  let hits = 0;
+  cards.forEach(function (c, i) { const m = mask(c.t); if (m.n) { hits += m.n; c.t = m.t; masked.push({ n: i + 1, t: m.t }); } });
+  return { C: C, q: q, cards: cards, hits: hits, masked: masked, user: '問い：' + q.text + '\n\n付箋（' + cards.length + '枚）：\n' + cards.map(function (c, i) { return (i + 1) + '. ' + (c.k ? '［' + c.k + '］' : '') + c.t; }).join('\n') };
+}
+/** AI に渡す文から、名簿の名前を「○○」に消す関数を作る（付箋そのものは変えない）。
+ *  消すもの：フルネーム（空白あり・なし）／名字か下の名前＋さん・くん・君・ちゃん・様／2字以上の名字だけ。
+ *  名字が1字のとき（森・林など）と下の名前だけのとき（大地・光など）は、理科の言葉を消さないよう、さん・くんなどが付いたときだけ消す。
+ *  ひらがな・カタカナで書いた名前、あだ名は消せない。 */
+function nameMasker_() {
+  const full = {}, part = {}, sur = {};
+  loadRoster_().forEach(function (s) {
+    const p = String(s.name || '').trim().split(/[\s\u3000]+/).filter(String); if (!p.length) return;
+    if (p.length > 1 || p[0].length >= 3) full[p.join('')] = 1; // 空白のない1〜2字の名前は、理科の言葉と重なりやすいので消さない
+    if (p.length > 1) { full[p.join(' ')] = 1; full[p.join('\u3000')] = 1; part[p[0]] = 1; part[p[p.length - 1]] = 1; if (p[0].length >= 2) sur[p[0]] = 1; }
+  });
+  const re = function (o, tail) {
+    const k = Object.keys(o).filter(function (x) { return x.length; }).sort(function (a, b) { return b.length - a.length; });
+    return k.length ? new RegExp('(' + k.map(function (x) { return x.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'); }).join('|') + ')' + (tail || ''), 'g') : null;
+  };
+  const rs = [[re(full), '○○'], [re(part, '(さん|くん|君|ちゃん|様|さま)'), '○○$2'], [re(sur), '○○']].filter(function (x) { return x[0]; });
+  return function (t) {
+    let n = 0;
+    rs.forEach(function (r) { t = t.replace(r[0], function () { n++; return r[1] === '○○' ? '○○' : '○○' + arguments[2]; }); });
+    return { t: t, n: n };
+  };
 }
 /** 先生（Claude API）：気づきの付箋を AI で箱に分ける。返す：{ boxes:[{ t, sum }], assign:{ 答えID: 箱の番号 } } */
 function api_toiAiGroup(id) {
@@ -5680,11 +5705,11 @@ function api_toiAiGroup(id) {
   const A = aiCards_(id); if (A.C.method !== 'claude') throw new Error('AIの方法が Gemini になっています。');
   return aiGroupsToBoxes_(aiCall_(AI_GROUP_SYS, A.user, AI_GROUP_SCHEMA), A.cards);
 }
-/** 先生（Gemini）：Gemini のチャットに貼る頼み方の文（付箋の文だけ。名前は入れない）。返す：{ prompt, n } */
+/** 先生：AI に渡す文（付箋の文と種類だけ。名簿の名前は○○に消す）。Gemini はこれを貼る。Claude API は送る前の確かめに使う。返す：{ prompt, n, hits, masked, method } */
 function api_toiAiPrompt(id) {
   requireTeacher_();
   const A = aiCards_(id);
-  return { n: A.cards.length, prompt: AI_GROUP_SYS + '\n\n答えは、次の形の JSON だけを書いてください（説明は書かない）。最後の行に「--- おわり ---」と書いてください。\n' +
+  return { n: A.cards.length, hits: A.hits, masked: A.masked.slice(0, 30), method: A.C.method, prompt: AI_GROUP_SYS + '\n\n答えは、次の形の JSON だけを書いてください（説明は書かない）。最後の行に「--- おわり ---」と書いてください。\n' +
     '{"groups":[{"name":"箱の名前","summary":"1行のまとめ","minority":false,"items":[付箋の番号, …]}]}\n\n' + A.user };
 }
 /** 先生（Gemini）：Gemini の答えを貼り戻す。返す：api_toiAiGroup と同じ形 */

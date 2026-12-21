@@ -611,7 +611,7 @@
   .helppanel{position:fixed;right:16px;bottom:16px;z-index:60;width:280px;max-height:60vh;overflow:auto;background:#fff7ef;color:#3a2a10;border:2px solid #c2671b;border-radius:12px;box-shadow:0 8px 24px rgba(0,0,0,.25);padding:8px 10px}.helppanel .hph{display:flex;gap:8px;align-items:baseline;margin-bottom:4px}.helppanel .hph .lnk3{margin-left:auto;font-size:12px}.helppanel .hpr{display:flex;gap:6px;align-items:center;justify-content:space-between;border-top:1px solid #f0d9c2;padding:5px 0}
   .vapick{position:relative}.vamenu{position:absolute;top:100%;left:0;z-index:40;background:var(--surface);border:1px solid var(--line);border-radius:10px;box-shadow:0 8px 24px rgba(0,0,0,.15);padding:6px;max-height:60vh;overflow:auto;min-width:200px;display:flex;flex-direction:column}.vamenu a{padding:4px 8px;border-radius:6px;color:var(--ink);text-decoration:none;white-space:nowrap}.vamenu a:hover{background:var(--accent-soft)}
   .viewbar{position:sticky;top:0;z-index:90;display:flex;gap:10px;align-items:center;flex-wrap:wrap;background:#5b3fa0;color:#fff;padding:8px 16px}.viewbar span{opacity:.85;font-size:13px}.viewbar .btn{margin-left:auto}
-  .qbsum{font-size:12px;color:var(--muted);margin:-4px 0 6px}.qaibox{max-width:640px}.qaibox ol{padding-left:1.4em}
+  .qbsum{font-size:12px;color:var(--muted);margin:-4px 0 6px}.qaibox{max-width:640px}.qaimask{background:var(--soft,#f3f4f6);border-radius:6px;padding:6px 10px;margin:6px 0;max-height:200px;overflow:auto}.qaimask ul{margin:4px 0 0;padding-left:1.2em}.qaimask mark{background:#ffe58a;color:inherit;padding:0 2px}.qaibox ol{padding-left:1.4em}
   .qboxbar{margin:6px 0;flex-wrap:wrap}.qboxbar input{flex:1;min-width:240px}.obsb{margin-top:4px}.obsbsel{font-size:12px;max-width:110px}
   .cchips{display:flex;gap:4px;flex-wrap:wrap;margin-top:4px}.cchip{border:1px solid var(--line);background:var(--surface);border-radius:999px;padding:1px 8px;font-size:12px;cursor:pointer;color:var(--ink)}.cchip:hover{border-color:var(--accent)}.cchip.off{opacity:.45}
   .cbwrap{position:fixed;inset:0;z-index:55;background:rgba(10,15,18,.55);display:flex;align-items:flex-start;justify-content:center;padding:24px 12px;overflow:auto}
@@ -5180,24 +5180,29 @@
   }
   function tqAiPop() {
     var A = TQ.ai; if (!A) return '';
-    return '<div class="toimodal" data-tqaiclose="1"><div class="toimodal-in qaibox"><b>🤖 Gemini で分ける</b>' +
-      (A.prompt ? '<ol class="small"><li>「頼み方をコピー」を押す（付箋 ' + A.n + ' 枚の文だけ。名前は入っていません）</li><li>「Gemini を開く」で学校のアカウントの Gemini を開き、貼り付けて（Ctrl+V）送る</li><li>答えの最後に「--- おわり ---」が出たら、答えをコピーして、下に貼る</li></ol>' +
+    var cl = A.method === 'claude', esc = function (t) { return String(t).replace(/[&<>"]/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]; }); };
+    var mk = !A.prompt ? '' : A.hits ? '<div class="small qaimask"><b>名前を ' + A.hits + ' か所「○○」にしました</b>（AI に渡す文だけ。付箋はそのまま）<ul>' +
+        A.masked.map(function (m) { return '<li>' + m.n + '. ' + esc(m.t).replace(/○○/g, '<mark>○○</mark>') + '</li>'; }).join('') + (A.hits && A.masked.length >= 30 ? '<li>…</li>' : '') + '</ul></div>'
+      : '<p class="small muted">名簿の名前は見つかりませんでした。ひらがなの名前やあだ名は消せないので、気になるときは付箋を確かめてください。</p>';
+    return '<div class="toimodal" data-tqaiclose="1"><div class="toimodal-in qaibox"><b>🤖 ' + (cl ? 'AI' : 'Gemini') + ' で分ける</b>' +
+      (!A.prompt ? '<p class="muted">渡す文を作っています…</p>' : cl ?
+        '<p class="small">付箋 ' + A.n + ' 枚の文と種類だけを、Claude API に送ります。名前は送りません。</p>' + mk +
+        '<div class="bar"><button class="btn pri" data-tqaisend="1">送って分ける</button><button class="btn" data-tqaiclose="1">やめる</button></div>'
+        : mk + '<ol class="small"><li>「頼み方をコピー」を押す（付箋 ' + A.n + ' 枚の文と種類だけ。名前は入っていません）</li><li>「Gemini を開く」で学校のアカウントの Gemini を開き、貼り付けて（Ctrl+V）送る</li><li>答えの最後に「--- おわり ---」が出たら、答えをコピーして、下に貼る</li></ol>' +
         '<div class="bar"><button class="btn" data-tqaicopy="1">頼み方をコピー</button><a class="btn" href="https://gemini.google.com/app" target="_blank" rel="noopener">Gemini を開く ↗</a></div>' +
-        '<textarea id="tqAiAns" rows="6" style="width:100%" placeholder="Gemini の答えを、ここに貼る"></textarea><div class="bar"><button class="btn pri" data-tqaiload="1">答えを読み込む</button><button class="btn" data-tqaiclose="1">やめる</button></div>'
-        : '<p class="muted">頼み方を作っています…</p>') + '</div></div>';
+        '<textarea id="tqAiAns" rows="6" style="width:100%" placeholder="Gemini の答えを、ここに貼る"></textarea><div class="bar"><button class="btn pri" data-tqaiload="1">答えを読み込む</button><button class="btn" data-tqaiclose="1">やめる</button></div>') + '</div></div>';
   }
   document.addEventListener('click', function (e) {
-    var b = e.target.closest && e.target.closest('[data-tqai],[data-tqaicopy],[data-tqaiload],[data-tqaiclose]'); if (!b || !TQ.data) return;
+    var b = e.target.closest && e.target.closest('[data-tqai],[data-tqaisend],[data-tqaicopy],[data-tqaiload],[data-tqaiclose]'); if (!b || !TQ.data) return;
     var d = b.dataset, q = TQ.data.q;
     if (d.tqaiclose) { if (b.classList.contains('toimodal') && e.target !== b) return; TQ.ai = null; tqRender(); return; }
     if (d.tqai) {
       if ((q.ch || []).length && !confirm('今の箱を、AI が作った箱に置きかえます。よいですか？')) return;
-      if (TQ.init.ai.method === 'claude') {
-        b.disabled = true; b.textContent = 'AIが分けています…';
-        call('api_toiAiGroup', q.id).then(tqAiApply).catch(function (err) { toast(err.message); tqRender(); });
-      } else { TQ.ai = { n: 0, prompt: '' }; tqRender(); call('api_toiAiPrompt', q.id).then(function (r) { if (TQ.ai) { TQ.ai = r; tqRender(); } }).catch(function (err) { TQ.ai = null; tqRender(); toast(err.message); }); }
+      TQ.ai = { n: 0, prompt: '', method: TQ.init.ai.method }; tqRender();
+      call('api_toiAiPrompt', q.id).then(function (r) { if (TQ.ai) { TQ.ai = r; tqRender(); } }).catch(function (err) { TQ.ai = null; tqRender(); toast(err.message); });
       return;
     }
+    if (d.tqaisend) { b.disabled = true; b.textContent = 'AIが分けています…'; call('api_toiAiGroup', q.id).then(tqAiApply).catch(function (err) { b.disabled = false; b.textContent = '送って分ける'; toast(err.message); }); return; }
     if (d.tqaicopy) { var t = TQ.ai.prompt; (navigator.clipboard ? navigator.clipboard.writeText(t) : Promise.reject()).then(function () { toast('コピーしました。Gemini に貼り付けてください'); }, function () { var ta = $('tqAiAns'); ta.value = t; ta.select(); document.execCommand('copy'); ta.value = ''; toast('コピーしました'); }); return; }
     if (d.tqaiload) { var v = ($('tqAiAns') || {}).value || ''; if (!v.trim()) { toast('Gemini の答えを貼ってください'); return; } b.disabled = true; call('api_toiAiApply', q.id, v).then(tqAiApply).catch(function (err) { b.disabled = false; toast(err.message); }); }
   });
@@ -5251,7 +5256,7 @@
         (q.type === 'obs' ? '<button class="btn small pri" data-tqscene="1" title="演示の場面が変わるところで押す。このあと出た気づきは、その場面に入ります">＋ 場面を足す</button>' +
           '<button class="btn small' + (tqOv(q) === 'box' ? ' on' : '') + '" data-tqov="box">箱ごと</button><button class="btn small' + (tqOv(q) === 'scene' ? ' on' : '') + '" data-tqov="scene">場面ごと</button>' +
           (!(q.ch || []).length ? '<button class="btn small' + (tqOv(q) === 'sim' ? ' on' : '') + '" data-tqov="sim" title="文字の重なりで分け方の候補を出します（箱がないときだけ）">分け方の候補</button>' : '') +
-          (TQ.init && TQ.init.ai && TQ.init.ai.on ? '<button class="btn small pri" data-tqai="1" title="付箋の文と種類だけを AI に渡して、箱に分けます（名前は渡しません）">🤖 AIで分ける</button>' : '') : '') +
+          (TQ.init && TQ.init.ai && TQ.init.ai.on ? '<button class="btn small pri" data-tqai="1" title="付箋の文と種類だけを AI に渡して、箱に分けます（名前は渡しません。文の中の名簿の名前は○○にします）">🤖 AIで分ける</button>' : '') : '') +
         (q.type === 'pick' || q.type === 'text' ? '<button class="btn small' + (TQ.seat ? '' : ' on') + '" data-tqseat="0">' + (q.type === 'pick' ? '列' : '付箋') + '</button><button class="btn small' + (TQ.seat ? ' on' : '') + '" data-tqseat="1">座席</button>' : '') +
         '<button class="btn small" data-tqnames="1">' + (TQ.names ? '名前を隠す' : '名前を出す') + '</button><button class="btn small" data-tqproj="1">映す</button>' +
         (open ? '<button class="btn small" data-tqclose="1">受付をやめる</button>' : '') +
