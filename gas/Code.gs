@@ -15,7 +15,7 @@
  */
 
 const APP_NAME = 'マナビバ';
-const APP_VERSION = '0.5.12';
+const APP_VERSION = '0.5.13';
 // 新しい版のお知らせ：公開している版の情報（{ version, url, history: [{ version, date, notes }] }）。先生の画面が読んで、今の版より新しければ知らせる
 const VERSION_URL = 'https://yoshifumi-tsubomoto.github.io/manabiba/version.json';
 
@@ -5823,6 +5823,19 @@ function api_toiClose(id) {
   withLock_(function () { updateOnly_('問い', ['問いID'], { '問いID': id, '状態': '終了' }); });
   const c = CacheService.getScriptCache(), k = toiCacheKey_(String(r['クラス'])), cur = c.get(k);
   if (cur && JSON.parse(cur).id === id) c.remove(k);
+  return true;
+}
+/** 先生：受付を終えた問いを、もう一度受け付ける（出た答え・付箋はそのまま。同じクラスで受付中の別の問いは終える） */
+function api_toiReopen(id) {
+  requireTeacher_();
+  const r = readTable_('問い').filter(function (x) { return x['問いID'] === id; })[0]; if (!r) throw new Error('問いが見つかりません。');
+  const cls = String(r['クラス']);
+  withLock_(function () {
+    readTable_('問い').forEach(function (x) { if (String(x['クラス']) === cls && x['状態'] === '受付中' && x['問いID'] !== id) updateOnly_('問い', ['問いID'], { '問いID': x['問いID'], '状態': '終了' }); });
+    updateOnly_('問い', ['問いID'], { '問いID': id, '状態': '受付中' });
+  });
+  const q = toiRow_(Object.assign({}, r, { '状態': '受付中' }));
+  CacheService.getScriptCache().put(toiCacheKey_(cls), JSON.stringify(toiPublic_(q)), 21600);
   return true;
 }
 /** 先生：答えを読む。返す：{ q, answers:[{ id, email, no, name, ch, kind, why, note, at, prevCh }], total } */

@@ -1,7 +1,14 @@
 {
-  "version": "0.5.12",
+  "version": "0.5.13",
   "url": "https://github.com/yoshifumi-tsubomoto/manabiba/blob/main/guide/03-koushin.md",
   "history": [
+    {
+      "version": "0.5.13",
+      "date": "2026-12-21",
+      "notes": [
+        "問いかけ：受付を終えた問いに「受付を再開」ボタンを付けました。出た答えや付箋はそのままで、生徒の画面に問いがまた出ます（同じクラスで受付中の別の問いは終わります）"
+      ]
+    },
     {
       "version": "0.5.12",
       "date": "2026-12-21",

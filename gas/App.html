@@ -5265,7 +5265,7 @@
           (TQ.init && TQ.init.ai && TQ.init.ai.on ? '<button class="btn small pri" data-tqai="1" title="付箋の文と種類だけを AI に渡して、箱に分けます（名前は渡しません。文の中の名簿の名前は○○にします）">🤖 AIで分ける</button>' : '') : '') +
         (q.type === 'pick' || q.type === 'text' ? '<button class="btn small' + (TQ.seat ? '' : ' on') + '" data-tqseat="0">' + (q.type === 'pick' ? '列' : '付箋') + '</button><button class="btn small' + (TQ.seat ? ' on' : '') + '" data-tqseat="1">座席</button>' : '') +
         '<button class="btn small" data-tqnames="1">' + (TQ.names ? '名前を隠す' : '名前を出す') + '</button><button class="btn small" data-tqproj="1">映す</button>' +
-        (open ? '<button class="btn small" data-tqclose="1">受付をやめる</button>' : '') +
+        (open ? '<button class="btn small" data-tqclose="1">受付をやめる</button>' : '<button class="btn small" data-tqreopen="1" title="生徒がまた答えを出せるようにします（出た答えはそのまま）">受付を再開</button>') +
         (q.type === 'pick' ? '<button class="btn small pri" data-tqagain="1">もう一度選ぶ（2回目）を送る</button>' : '')) + '</div>';
     if (q.type === 'obs') { // 種類でしぼる
       var cnt = function (k) { return d.answers.filter(function (a) { return String(tqObsKey(a)) === k; }).length; }, kf = TQ.kf || 'all';
@@ -5384,6 +5384,7 @@
       return;
     }
     if (d.tqclose) { b.disabled = true; call('api_toiClose', TQ.id).then(function () { TQ.data.q.state = '終了'; TQ.init.open = ''; tqLoad(); toast('受付をやめました'); }).catch(function (err) { b.disabled = false; toast(err.message); }); return; }
+    if (d.tqreopen) { b.disabled = true; call('api_toiReopen', TQ.id).then(function () { TQ.data.q.state = '受付中'; TQ.init.open = TQ.id; tqLoad(); toast('受付を再開しました。生徒の画面に問いがまた出ます'); }).catch(function (err) { b.disabled = false; toast(err.message); }); return; }
     if (d.tqagain) { var q0 = TQ.data.q; tqSend(tqFromQ(q0), q0.id); return; }
     if (d.tqplan) { var q = TQ.init.plans.filter(function (x) { return x.id === d.tqplan; })[0]; if (q) { TQ.mk = tqFromQ(q); TQ.pal = -1; tqRender(); } return; }
     if (d.tqnew) { TQ.mk = tqNewMk(); TQ.pal = -1; tqRender(); return; }
