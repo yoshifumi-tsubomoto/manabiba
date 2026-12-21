@@ -1053,7 +1053,7 @@
           <label class="small"><input type="radio" name="aiM" value="gemini"> Gemini（学校のアカウントのチャットに、手で渡す）… 追加の費用はかかりません</label><br>
           <label class="small"><input type="radio" name="aiM" value="claude"> Claude API（自動で分ける）… API キーが必要。使った分だけ、キーの持ち主に請求されます</label></div></div>
         <div id="aiClaude" hidden><div class="form">
-          <label for="aiModel">モデル</label><select id="aiModel"><option value="claude-opus-5-5">Claude Opus 5.5（おすすめ）</option><option value="claude-sonnet-5-5">Claude Sonnet 5.5</option><option value="claude-haiku-5-5">Claude Haiku 5.5（安い）</option></select>
+          <label for="aiModel">モデル</label><select id="aiModel"><option value="claude-haiku-5-5">Claude Haiku 5.5（おすすめ・いちばん安い。1回 約0.2円）</option><option value="claude-sonnet-5-5">Claude Sonnet 5.5（分け方の質を上げたいとき。1回 約3円）</option><option value="claude-opus-5-5">Claude Opus 5.5（いちばん賢い。1回 約6円）</option></select>
           <label for="aiCap">1か月の利用額の上限</label><div><input id="aiCap" type="number" min="0" style="width:120px"> 円（0 は上限なし。1ドル＝150円の目安で、このマナビバで使った分を数えます）<span id="aiUsed" class="small muted"></span></div>
           <label for="aiKey">API キー</label><div><input id="aiKey" type="password" autocomplete="off" placeholder="sk-ant-…（入れたときだけ変わります）" style="width:100%"><div class="small muted" id="aiKeyNote"></div></div>
         </div><p class="small muted">キーはこのマナビバ（Apps Script）のプロパティにだけ置き、シートにも画面にも出しません。Claude Console で、データを学習に使う設定をオンにしていないことも確かめてください。</p></div>
