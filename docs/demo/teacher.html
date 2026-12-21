@@ -635,7 +635,7 @@
   .helppanel{position:fixed;right:16px;bottom:16px;z-index:60;width:280px;max-height:60vh;overflow:auto;background:#fff7ef;color:#3a2a10;border:2px solid #c2671b;border-radius:12px;box-shadow:0 8px 24px rgba(0,0,0,.25);padding:8px 10px}.helppanel .hph{display:flex;gap:8px;align-items:baseline;margin-bottom:4px}.helppanel .hph .lnk3{margin-left:auto;font-size:12px}.helppanel .hpr{display:flex;gap:6px;align-items:center;justify-content:space-between;border-top:1px solid #f0d9c2;padding:5px 0}
   .vapick{position:relative}.vamenu{position:absolute;top:100%;left:0;z-index:40;background:var(--surface);border:1px solid var(--line);border-radius:10px;box-shadow:0 8px 24px rgba(0,0,0,.15);padding:6px;max-height:60vh;overflow:auto;min-width:200px;display:flex;flex-direction:column}.vamenu a{padding:4px 8px;border-radius:6px;color:var(--ink);text-decoration:none;white-space:nowrap}.vamenu a:hover{background:var(--accent-soft)}
   .viewbar{position:sticky;top:0;z-index:90;display:flex;gap:10px;align-items:center;flex-wrap:wrap;background:#5b3fa0;color:#fff;padding:8px 16px}.viewbar span{opacity:.85;font-size:13px}.viewbar .btn{margin-left:auto}
-  .qbsum{font-size:12px;color:var(--muted);margin:-4px 0 6px}.qaibox{max-width:640px}.qaimask{background:var(--soft,#f3f4f6);border-radius:6px;padding:6px 10px;margin:6px 0;max-height:200px;overflow:auto}.qaimask ul{margin:4px 0 0;padding-left:1.2em}.qaimask mark{background:#ffe58a;color:inherit;padding:0 2px}.qaibox ol{padding-left:1.4em}
+  .qbsum{font-size:12px;color:var(--muted);margin:-4px 0 6px}.qaibox{max-width:640px}.qaimask{background:var(--soft,#f3f4f6);border-radius:6px;padding:6px 10px;margin:6px 0;max-height:200px;overflow:auto}.qaimask ul{margin:4px 0 0;padding-left:1.2em}.qaimask mark{background:#ffe58a;color:inherit;padding:0 2px}.qaisus{background:#fff4e5;border:1px solid #f0b46a;border-radius:6px;padding:6px 10px;margin:6px 0;max-height:200px;overflow:auto}.qaisus ul{margin:4px 0 0;padding-left:1.2em}.qaisus mark{background:#ffc27a;color:inherit;padding:0 2px}.qaibox ol{padding-left:1.4em}
   .qboxbar{margin:6px 0;flex-wrap:wrap}.qboxbar input{flex:1;min-width:240px}.obsb{margin-top:4px}.obsbsel{font-size:12px;max-width:110px}
   .cchips{display:flex;gap:4px;flex-wrap:wrap;margin-top:4px}.cchip{border:1px solid var(--line);background:var(--surface);border-radius:999px;padding:1px 8px;font-size:12px;cursor:pointer;color:var(--ink)}.cchip:hover{border-color:var(--accent)}.cchip.off{opacity:.45}
   .cbwrap{position:fixed;inset:0;z-index:55;background:rgba(10,15,18,.55);display:flex;align-items:flex-start;justify-content:center;padding:24px 12px;overflow:auto}
@@ -1075,7 +1075,7 @@
 
 
   <div class="wrap" id="teachView" style="max-width:none">
-    <div class="bar"><span class="app">マナビバ</span><span class="role r-t">教師用</span><span class="muted small">バージョン 0.5.10</span><span class="muted small" style="margin-left:auto">sensei@example.invalid</span></div>
+    <div class="bar"><span class="app">マナビバ</span><span class="role r-t">教師用</span><span class="muted small">バージョン 0.5.11</span><span class="muted small" style="margin-left:auto">sensei@example.invalid</span></div>
     <div id="tnav"></div>
     <div class="newver" id="newVer" hidden></div>
     <div class="subtabs" id="subtabs" hidden></div>
@@ -1087,7 +1087,7 @@
   var INIT_TAB = "";
   /* 新しい版のお知らせ：公開している版の情報を読み、今の版より新しければ授業の画面の上に出す（失敗したら何も出さない。✕で閉じると、次の版まで出さない） */
   (function () {
-    var url = '', cur = "0.5.10";
+    var url = '', cur = "0.5.11";
     function newer(a, b) { var x = String(a).split('.').map(Number), y = String(b).split('.').map(Number); for (var i = 0; i < 3; i++) { if ((x[i] || 0) !== (y[i] || 0)) return (x[i] || 0) > (y[i] || 0); } return false; }
     if (!url || !window.fetch) return;
     setTimeout(function () { // 開く速さに響かないよう、少したってから
@@ -2061,6 +2061,9 @@
     var mk = !A.prompt ? '' : A.hits ? '<div class="small qaimask"><b>名前を ' + A.hits + ' か所「○○」にしました</b>（AI に渡す文だけ。付箋はそのまま）<ul>' +
         A.masked.map(function (m) { return '<li>' + m.n + '. ' + esc(m.t).replace(/○○/g, '<mark>○○</mark>') + '</li>'; }).join('') + (A.hits && A.masked.length >= 30 ? '<li>…</li>' : '') + '</ul></div>'
       : '<p class="small muted">名簿の名前は見つかりませんでした。ひらがなの名前やあだ名は消せないので、気になるときは付箋を確かめてください。</p>';
+    var sus = A.prompt && A.sus && A.sus.length ? '<div class="small qaisus"><b>⚠ 名前かもしれないところが ' + A.sus.length + ' 枚あります</b>（名簿にないので消していません。名前なら、書いた生徒に直してもらってから送ってください）<ul>' +
+        A.sus.map(function (m) { var h = esc(m.t); m.w.forEach(function (w) { h = h.split(esc(w)).join('<mark>' + esc(w) + '</mark>'); }); return '<li>' + m.n + '. ' + h + '</li>'; }).join('') + '</ul></div>' : '';
+    mk = sus + mk;
     return '<div class="toimodal" data-tqaiclose="1"><div class="toimodal-in qaibox"><b>🤖 ' + (cl ? 'AI' : 'Gemini') + ' で分ける</b>' +
       (!A.prompt ? '<p class="muted">渡す文を作っています…</p>' : cl ?
         '<p class="small">付箋 ' + A.n + ' 枚の文と種類だけを、Claude API に送ります。名前は送りません。</p>' + mk +

@@ -15,7 +15,7 @@
  */
 
 const APP_NAME = 'マナビバ';
-const APP_VERSION = '0.5.10';
+const APP_VERSION = '0.5.11';
 // 新しい版のお知らせ：公開している版の情報（{ version, url, history: [{ version, date, notes }] }）。先生の画面が読んで、今の版より新しければ知らせる
 const VERSION_URL = 'https://yoshifumi-tsubomoto.github.io/manabiba/version.json';
 
@@ -5672,10 +5672,13 @@ function aiCards_(id) {
     .map(function (a) { const k = a['根拠'] === '' ? -1 : Number(a['根拠']); return { id: a['答えID'], t: String(a['理由']).trim().slice(0, 200), k: KIND[k] || '' }; });
   if (cards.length < 3) throw new Error('付箋が3枚以上になってから使ってください。');
   if (cards.length > 400) throw new Error('付箋が多すぎます（400枚まで）。');
-  const mask = nameMasker_(), masked = [];
+  const mask = nameMasker_(), masked = [], sus = [];
   let hits = 0;
-  cards.forEach(function (c, i) { const m = mask(c.t); if (m.n) { hits += m.n; c.t = m.t; masked.push({ n: i + 1, t: m.t }); } });
-  return { C: C, q: q, cards: cards, hits: hits, masked: masked, user: '問い：' + q.text + '\n\n付箋（' + cards.length + '枚）：\n' + cards.map(function (c, i) { return (i + 1) + '. ' + (c.k ? '［' + c.k + '］' : '') + c.t; }).join('\n') };
+  cards.forEach(function (c, i) {
+    const m = mask(c.t); if (m.n) { hits += m.n; c.t = m.t; masked.push({ n: i + 1, t: m.t }); }
+    const w = maybeNames_(c.t); if (w.length) sus.push({ n: i + 1, t: c.t, w: w });
+  });
+  return { C: C, q: q, cards: cards, hits: hits, masked: masked, sus: sus, user: '問い：' + q.text + '\n\n付箋（' + cards.length + '枚）：\n' + cards.map(function (c, i) { return (i + 1) + '. ' + (c.k ? '［' + c.k + '］' : '') + c.t; }).join('\n') };
 }
 /** AI に渡す文から、名簿の名前を「○○」に消す関数を作る（付箋そのものは変えない）。
  *  消すもの：フルネーム（空白あり・なし）／名字か下の名前＋さん・くん・君・ちゃん・様／2字以上の名字だけ。
@@ -5699,6 +5702,19 @@ function nameMasker_() {
     return { t: t, n: n };
   };
 }
+/** 名簿にない名前かもしれないところ（「たっくんが」「ゆいちゃん」など、さん・くん・君・ちゃんの前の言葉）。消さずに印を付けて、先生に見せるだけ */
+const NOT_NAME_ = ['母', '父', 'かあ', 'とう', '兄', '姉', 'にい', 'ねえ', '赤', 'あか', 'じい', 'ばあ', 'おじ', 'おば', '皆', 'みな', 'みんな', '客', 'きゃく', '員', '先生', '医者', '者', '屋', '○'];
+function maybeNames_(t) {
+  const out = [], re = /([ぁ-んァ-ヶー一-龥々]{1,4})(さん|くん|君|ちゃん)/g;
+  let m;
+  while ((m = re.exec(t))) {
+    const sc = function (c) { return /[ぁ-ん]/.test(c) ? 1 : /[ァ-ヶー]/.test(c) ? 2 : 3; }; // ひらがな・カタカナ・漢字のどれか
+    let w = m[1], i = w.length - 1; const k = sc(w[i]); while (i > 0 && sc(w[i - 1]) === k) i--; w = w.slice(i); // 「昨日たっくん」→「たっくん」
+    if (NOT_NAME_.some(function (x) { return w.slice(-x.length) === x; })) continue;
+    if (out.indexOf(w + m[2]) < 0) out.push(w + m[2]);
+  }
+  return out;
+}
 /** 先生（Claude API）：気づきの付箋を AI で箱に分ける。返す：{ boxes:[{ t, sum }], assign:{ 答えID: 箱の番号 } } */
 function api_toiAiGroup(id) {
   requireTeacher_();
@@ -5709,7 +5725,7 @@ function api_toiAiGroup(id) {
 function api_toiAiPrompt(id) {
   requireTeacher_();
   const A = aiCards_(id);
-  return { n: A.cards.length, hits: A.hits, masked: A.masked.slice(0, 30), method: A.C.method, prompt: AI_GROUP_SYS + '\n\n答えは、次の形の JSON だけを書いてください（説明は書かない）。最後の行に「--- おわり ---」と書いてください。\n' +
+  return { n: A.cards.length, hits: A.hits, masked: A.masked.slice(0, 30), sus: A.sus.slice(0, 30), method: A.C.method, prompt: AI_GROUP_SYS + '\n\n答えは、次の形の JSON だけを書いてください（説明は書かない）。最後の行に「--- おわり ---」と書いてください。\n' +
     '{"groups":[{"name":"箱の名前","summary":"1行のまとめ","minority":false,"items":[付箋の番号, …]}]}\n\n' + A.user };
 }
 /** 先生（Gemini）：Gemini の答えを貼り戻す。返す：api_toiAiGroup と同じ形 */
