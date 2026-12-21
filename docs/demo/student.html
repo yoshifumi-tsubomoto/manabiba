@@ -1012,7 +1012,9 @@
   .qtabs{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin:8px 0 12px}
   .qtop{margin-bottom:8px}.qtop select{max-width:100%}
   .qhead{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-bottom:10px}
-  .qhead .qtext{font-size:clamp(18px,2.2vw,24px);font-weight:700;flex:1 1 320px}
+  .qhead .qtext{font-size:clamp(15px,1.25vw,18px);font-weight:700;line-height:1.5;flex:1 1 100%;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;cursor:pointer}
+  .qhead .qtext.full{-webkit-line-clamp:unset;display:block}
+  .qhead .qtext.big{font-size:clamp(20px,2.4vw,30px);-webkit-line-clamp:unset;display:block;cursor:default}
   .qhead .btn.on{outline:2px solid var(--accent)}
   .qmain{display:grid;grid-template-columns:minmax(0,1fr) 250px;gap:14px}
   @media (max-width:860px){.qmain{grid-template-columns:minmax(0,1fr)}}
@@ -1087,7 +1089,7 @@
     <div class="panel" id="galPanel" hidden></div>
     <div class="panel" id="hwPanel" hidden></div>
     <div class="panel"><div class="bar"><h2>これまでの授業</h2><button class="btn small" data-nlist="1" style="margin-left:auto">📚 ノートの一覧（全部の単元）</button></div><div id="past"></div></div>
-    <p class="small muted">マナビバ ― 学びのログが集まる場所　バージョン 0.5.11</p>
+    <p class="small muted">マナビバ ― 学びのログが集まる場所　バージョン 0.5.12</p>
   </div>
   <input type="file" id="photoInput" accept="image/*" multiple hidden>
   <input type="file" id="videoInput" accept="video/*" hidden>

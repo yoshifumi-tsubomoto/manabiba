@@ -1012,7 +1012,9 @@
   .qtabs{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin:8px 0 12px}
   .qtop{margin-bottom:8px}.qtop select{max-width:100%}
   .qhead{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-bottom:10px}
-  .qhead .qtext{font-size:clamp(18px,2.2vw,24px);font-weight:700;flex:1 1 320px}
+  .qhead .qtext{font-size:clamp(15px,1.25vw,18px);font-weight:700;line-height:1.5;flex:1 1 100%;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;cursor:pointer}
+  .qhead .qtext.full{-webkit-line-clamp:unset;display:block}
+  .qhead .qtext.big{font-size:clamp(20px,2.4vw,30px);-webkit-line-clamp:unset;display:block;cursor:default}
   .qhead .btn.on{outline:2px solid var(--accent)}
   .qmain{display:grid;grid-template-columns:minmax(0,1fr) 250px;gap:14px}
   @media (max-width:860px){.qmain{grid-template-columns:minmax(0,1fr)}}
@@ -1075,7 +1077,7 @@
 
 
   <div class="wrap" id="teachView" style="max-width:none">
-    <div class="bar"><span class="app">マナビバ</span><span class="role r-t">教師用</span><span class="muted small">バージョン 0.5.11</span><span class="muted small" style="margin-left:auto">sensei@example.invalid</span></div>
+    <div class="bar"><span class="app">マナビバ</span><span class="role r-t">教師用</span><span class="muted small">バージョン 0.5.12</span><span class="muted small" style="margin-left:auto">sensei@example.invalid</span></div>
     <div id="tnav"></div>
     <div class="newver" id="newVer" hidden></div>
     <div class="subtabs" id="subtabs" hidden></div>
@@ -1087,7 +1089,7 @@
   var INIT_TAB = "hw";
   /* 新しい版のお知らせ：公開している版の情報を読み、今の版より新しければ授業の画面の上に出す（失敗したら何も出さない。✕で閉じると、次の版まで出さない） */
   (function () {
-    var url = '', cur = "0.5.11";
+    var url = '', cur = "0.5.12";
     function newer(a, b) { var x = String(a).split('.').map(Number), y = String(b).split('.').map(Number); for (var i = 0; i < 3; i++) { if ((x[i] || 0) !== (y[i] || 0)) return (x[i] || 0) > (y[i] || 0); } return false; }
     if (!url || !window.fetch) return;
     setTimeout(function () { // 開く速さに響かないよう、少したってから
@@ -2050,6 +2052,7 @@
       .catch(function (err) { b.disabled = false; toast(err.message); });
   });
   /* AIで分ける：Claude API は自動で、Gemini は頼み方をコピーしてチャットに貼り、答えを貼り戻す。結果は箱と、先生の並べ方（layout.bx）にする */
+  document.addEventListener('click', function (e) { var b = e.target.closest && e.target.closest('[data-tqqfull]'); if (!b || b.classList.contains('big')) return; TQ.qfull = !TQ.qfull; b.classList.toggle('full', TQ.qfull); });
   function tqAiApply(r) {
     var q = TQ.data.q, L = TQ.layout;
     L.bx = r.assign; L.bsum = {}; r.boxes.forEach(function (b) { if (b.sum) L.bsum[b.t] = b.sum; });
@@ -2131,7 +2134,7 @@
     if (!d || d.q.id !== TQ.id) return (TQ.proj ? '' : '<div class="qtop">' + hist + '</div>') + '<div class="panel muted">読み込んでいます…</div>';
     var q = d.q, open = q.state === '受付中', n = d.answers.length;
     var ppl = q.type === 'obs' ? d.answers.reduce(function (o, a) { o[a.email] = 1; return o; }, {}) : null;
-    var head = '<div class="qhead"><div class="qtext">' + esc(q.text) + '</div><span class="small muted">' + (q.prev ? '2回目・' : '') + (ppl ? n + '枚・' + Object.keys(ppl).length + '人 / ' + d.total + '人' : n + '人 / ' + d.total + '人') + (open ? '・受付中' : '・受付を終えました') + '</span>' +
+    var head = '<div class="qhead"><div class="qtext' + (TQ.proj ? ' big' : TQ.qfull ? ' full' : '') + '" data-tqqfull="1" title="押すと全文／2行にたたむ">' + esc(q.text) + '</div><span class="small muted">' + (q.prev ? '2回目・' : '') + (ppl ? n + '枚・' + Object.keys(ppl).length + '人 / ' + d.total + '人' : n + '人 / ' + d.total + '人') + (open ? '・受付中' : '・受付を終えました') + '</span>' +
       (TQ.proj ? '<button class="btn small" data-tqproj="0">映すのをやめる</button>' :
         (q.type === 'obs' ? '<button class="btn small pri" data-tqscene="1" title="演示の場面が変わるところで押す。このあと出た気づきは、その場面に入ります">＋ 場面を足す</button>' +
           '<button class="btn small' + (tqOv(q) === 'box' ? ' on' : '') + '" data-tqov="box">箱ごと</button><button class="btn small' + (tqOv(q) === 'scene' ? ' on' : '') + '" data-tqov="scene">場面ごと</button>' +

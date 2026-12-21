@@ -1,7 +1,15 @@
 {
-  "version": "0.5.11",
+  "version": "0.5.12",
   "url": "https://github.com/yoshifumi-tsubomoto/manabiba/blob/main/guide/03-koushin.md",
   "history": [
+    {
+      "version": "0.5.12",
+      "date": "2026-12-21",
+      "notes": [
+        "問いかけ（先生の画面）：問いの文を小さめの字で横いっぱいに出し、長いときは2行にたたみます。押すと全文が出ます。映すときは大きな字のまま全文を出します",
+        "体験版：2画面で、左に Google スライドの見本が開くようにしました"
+      ]
+    },
     {
       "version": "0.5.11",
       "date": "2026-12-21",
