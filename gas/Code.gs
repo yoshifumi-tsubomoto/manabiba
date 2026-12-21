@@ -15,7 +15,7 @@
  */
 
 const APP_NAME = 'マナビバ';
-const APP_VERSION = '0.5.8';
+const APP_VERSION = '0.5.9';
 // 新しい版のお知らせ：公開している版の情報（{ version, url, history: [{ version, date, notes }] }）。先生の画面が読んで、今の版より新しければ知らせる
 const VERSION_URL = 'https://yoshifumi-tsubomoto.github.io/manabiba/version.json';
 
@@ -299,7 +299,7 @@ function api_teacherLinks() {
  * シートはすべて1行目が見出し。読み書きは見出し名で行い、列の並びには依存しない。
  * ===================================================================== */
 
-const SCHEMA_VERSION = 29; // 29：「質問」シート（質問の流れ） // 28：「資料」シート（資料置き場） // 27：授業記録・授業の予定に「小課題ID」（課題の地図とつなぐ） // 26：「課題の地図」シート // 25：問いに「場面の列」、答えに「場面」（気づきを集める） // 24：座席表に「教室」（教室ごとの机の並び） // 23：班に「席」、「座席表」シート（理科室の班の机の並び） // 22：「問い」「答え」シート（問いかけ） // 21：「班の共有」シート // 20：「班」「班のスライド」「班メモ」シート // 19：授業記録に「点検」 // 18：「督促」シート // 17：「宿題の非表示」シート // 16：提出に「動画ID」 // 15：授業記録に「宿題の形」「宿題のページ」 // 14：「手書き」シート // 13：「授業の予定」シート // 12：「ものさし」シート、評価に「選択」、授業記録に「ものさし」 // 11：授業記録に「配る予定」 // 10：「書き込み」「スタンプ図形」シート  // 8：宿題に遅れ受付・遅れ減点 9：「ひとこと」シート（言葉のスタンプ）  // 2：テンプレートに「サムネイルID」「分類」 3：「お気に入り」「並び順」 4：単元に「教科」 5：「交流」シート 6：授業記録に「種類」（家庭学習） 7：宿題（授業記録に宿題ID・内容・返し方・段階・成績・観点）
+const SCHEMA_VERSION = 30; // 30：「実験」「実験データ」シート（班で実験データを入れ、クラスのグラフに重ねる） // 29：「質問」シート（質問の流れ） // 28：「資料」シート（資料置き場） // 27：授業記録・授業の予定に「小課題ID」（課題の地図とつなぐ） // 26：「課題の地図」シート // 25：問いに「場面の列」、答えに「場面」（気づきを集める） // 24：座席表に「教室」（教室ごとの机の並び） // 23：班に「席」、「座席表」シート（理科室の班の机の並び） // 22：「問い」「答え」シート（問いかけ） // 21：「班の共有」シート // 20：「班」「班のスライド」「班メモ」シート // 19：授業記録に「点検」 // 18：「督促」シート // 17：「宿題の非表示」シート // 16：提出に「動画ID」 // 15：授業記録に「宿題の形」「宿題のページ」 // 14：「手書き」シート // 13：「授業の予定」シート // 12：「ものさし」シート、評価に「選択」、授業記録に「ものさし」 // 11：授業記録に「配る予定」 // 10：「書き込み」「スタンプ図形」シート  // 8：宿題に遅れ受付・遅れ減点 9：「ひとこと」シート（言葉のスタンプ）  // 2：テンプレートに「サムネイルID」「分類」 3：「お気に入り」「並び順」 4：単元に「教科」 5：「交流」シート 6：授業記録に「種類」（家庭学習） 7：宿題（授業記録に宿題ID・内容・返し方・段階・成績・観点）
 
 /** シートの定義（実装設計書「データ：シートごとの列の定義」と合わせる） */
 const SHEETS = {
@@ -335,6 +335,8 @@ const SHEETS = {
   '課題の地図': ['クラス', '単元ID', '内容', '更新日時'],
   '資料': ['資料ID', '単元ID', '種類', '名前', 'ファイルID', 'URL', '小さな画像', '並び', '日時'],
   '質問': ['質問ID', '授業ID', 'クラス', 'メールアドレス', '文', '日時', 'わたしも', '状態'],
+  '実験': ['実験ID', 'クラス', '授業ID', '名前', '横軸', '横の単位', '縦軸', '縦の単位', '状態', '日時'],
+  '実験データ': ['実験ID', '班', 'データ', '更新した人', '日時'],
   '班のスライド': ['クラス', '単元ID', '班', 'ファイルID', '共有した人', '作成日'],
   '班メモ': ['メモID', 'クラス', '単元ID', '班', 'メールアドレス', '文面', '声', '日時'],
   '問い': ['問いID', 'クラス', '並び', '場面', '文', '答え方', '選択肢', '根拠', '理由必須', '名前', '前の問いID', '状態', '作成日時', '送った日時', 'まとめ', '場面の列'],
@@ -5819,6 +5821,61 @@ function api_toiLayout(id, layout) {
 /** 生徒：今の問い（キャッシュだけ読む。速い） */
 function toiNow_(me) { const v = CacheService.getScriptCache().get(toiCacheKey_(classLabel_(me.student))); return v ? JSON.parse(v) : null; }
 /** 生徒：5秒ごとに呼ぶ。返す：{ toi, memos（班メモ。want のときだけ） } */
+/* ===== 実験データ：先生が実験（横軸・縦軸と単位）を始めると、班ごとに測った値を入れ、クラスのグラフに重ねて見る =====
+ * 表「実験」「実験データ」（班ごとに1行。データは [[横, 縦], …] の JSON）。クラスで今している実験は、キャッシュ（expc_クラス）から読む（生徒は5秒ごと） */
+function expRow_(r) { return { id: r['実験ID'], cls: String(r['クラス']), lid: String(r['授業ID'] || ''), name: String(r['名前'] || ''), x: String(r['横軸'] || ''), xu: String(r['横の単位'] || ''), y: String(r['縦軸'] || ''), yu: String(r['縦の単位'] || ''), on: String(r['状態']) !== '終わり', at: r['日時'] instanceof Date ? r['日時'].getTime() : 0 }; }
+function expData_(id) { const D = {}; readTable_('実験データ').forEach(function (r) { if (r['実験ID'] !== id) return; try { D[String(r['班'])] = JSON.parse(r['データ'] || '[]'); } catch (e) {} }); return D; }
+function expNow_(cls) { // 今している実験（なければ null）
+  const c = CacheService.getScriptCache(), k = 'expc_' + cls, hit = c.get(k);
+  if (hit) return hit === '-' ? null : JSON.parse(hit);
+  const E = readTable_('実験').map(expRow_).filter(function (e) { return e.cls === cls && e.on; }).sort(function (a, b) { return b.at - a.at; })[0];
+  if (!E) { c.put(k, '-', 21600); return null; }
+  E.data = expData_(E.id); c.put(k, JSON.stringify(E), 21600); return E;
+}
+function expCache_(cls, E) { CacheService.getScriptCache().put('expc_' + cls, E ? JSON.stringify(E) : '-', 21600); }
+function expNum_(v) { const n = Number(String(v).replace(/[，,]/g, '.').trim()); return String(v).trim() !== '' && isFinite(n) ? Math.round(n * 1e6) / 1e6 : null; }
+/** 先生：実験を始める（クラスで1つ。前の実験は終える）。o：{ name, x, xu, y, yu } */
+function api_expStart(cls, o) {
+  requireTeacher_(); cls = String(cls); o = o || {};
+  const t = function (v, n) { return String(v || '').trim().slice(0, n); };
+  const E = { id: newId_('E'), cls: cls, lid: '', name: t(o.name, 40) || '実験', x: t(o.x, 20), xu: t(o.xu, 10), y: t(o.y, 20), yu: t(o.yu, 10), on: true, at: Date.now(), data: {} };
+  if (!E.x || !E.y) throw new Error('横軸と縦軸の名前を入れてください（例：電圧・電流）。');
+  const L = lessons_().filter(function (l) { return l.cls === cls && !l.hw && sameDay_(l.date, new Date()); }).sort(function (a, b) { return b.date - a.date; })[0]; if (L) E.lid = L.id;
+  withLock_(function () {
+    readTable_('実験').forEach(function (r) { if (String(r['クラス']) === cls && String(r['状態']) !== '終わり') updateOnly_('実験', ['実験ID'], { '実験ID': r['実験ID'], '状態': '終わり' }); });
+    appendRows_('実験', [{ '実験ID': E.id, 'クラス': cls, '授業ID': E.lid, '名前': E.name, '横軸': E.x, '横の単位': E.xu, '縦軸': E.y, '縦の単位': E.yu, '状態': '', '日時': new Date() }]);
+  });
+  expCache_(cls, E);
+  return api_expGet(cls);
+}
+/** 先生：実験を終える（生徒は入れられなくなる。データは残る） */
+function api_expEnd(cls) {
+  requireTeacher_(); cls = String(cls); const E = expNow_(cls);
+  if (E) withLock_(function () { updateOnly_('実験', ['実験ID'], { '実験ID': E.id, '状態': '終わり' }); });
+  expCache_(cls, null);
+  return api_expGet(cls);
+}
+/** 先生：今の実験と、班の一覧（入れていない班も出すため） */
+function api_expGet(cls) {
+  requireTeacher_(); cls = String(cls);
+  let groups = []; try { groups = groupsOf_(cls).groups.map(function (g) { return g.name; }); } catch (e) {}
+  return { exp: expNow_(cls), groups: groups };
+}
+/** 生徒：自分の班のデータを入れる（班のだれが入れてもよい）。rows：[[横, 縦], …]（30行まで） */
+function api_expSave(id, rows) {
+  const me = requireStudent_(), cls = classLabel_(me.student), E = expNow_(cls);
+  if (!E || E.id !== id) throw new Error('この実験は終わりました。');
+  const g = myGroup_(me); if (!g) throw new Error('班が決まっていないので、入れられません。');
+  const R = (Array.isArray(rows) ? rows : []).slice(0, 30).map(function (r) { return [expNum_(r && r[0]), expNum_(r && r[1])]; }).filter(function (r) { return r[0] !== null || r[1] !== null; });
+  const lock = LockService.getScriptLock(); if (!lock.tryLock(15000)) throw new Error('混み合っています。もう一度入れてください。');
+  try {
+    const row = { '実験ID': id, '班': g.name, 'データ': JSON.stringify(R), '更新した人': me.email, '日時': new Date() };
+    if (!updateOnly_('実験データ', ['実験ID', '班'], row)) appendRows_('実験データ', [row]);
+    const cur = expNow_(cls); if (cur && cur.id === id) { cur.data[g.name] = R; expCache_(cls, cur); }
+  } finally { lock.releaseLock(); }
+  bumpData_();
+  return R;
+}
 /* ===== 質問の流れ：授業中（その日の授業があるとき）に、生徒が質問を出せる。ほかの生徒は「わたしも」を押せる =====
  * 表「質問」に残す（あとで疑問から探究に使えるように）。読むのは速いように、クラスごとのキャッシュ（qs_クラス）から。
  * 生徒に見せる名前は、先生が「匿名」「氏名あり」を切り替える（ScriptProperties の qname_クラス）。先生には、いつも名前を出す */
@@ -5910,6 +5967,7 @@ function api_studentTick(wantMemos) {
   const me = requireStudent_(true), out = { toi: toiNow_(me), act: groupActive_(classLabel_(me.student)) };
   out.help = helpGet_(classLabel_(me.student)).some(function (x) { return x.e === me.email; });
   try { out.qs = qForStudent_(me); } catch (e) {}
+  try { out.exp = expNow_(classLabel_(me.student)); } catch (e) {}
   if (wantMemos) { const g = myGroup_(me); out.memos = g && g.unit ? groupMemos_(g, me) : []; }
   return out;
 }

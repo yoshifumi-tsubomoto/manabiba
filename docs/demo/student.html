@@ -85,6 +85,48 @@
    * 内容はこの端末のこの人の分だけに保存する（アカウントごとに分ける）。保存できない端末では、ふつうに待つ。
    * boot(名前, サーバー関数, 最初に出す処理, 新しい内容が前回と違ったときの処理) */
   var MYNAME = "青木 ゆい";
+  /* 実験データのグラフ（生徒・先生の両方で使う）。班ごとの折れ線と点。色は決まった順（くり返さない）、点の形と線の端の班名でも見分けられる。
+   * o：{ dark, mine（自分の班）, w, h } */
+  var EXP_C = { light: ['#257de0', '#f47230', '#00b894', '#f2a600', '#ee7fac', '#008a17', '#6a4ce2', '#ec4647'], dark: ['#338ced', '#e76624', '#00a888', '#d28e05', '#e24d8b', '#0aac23', '#9887ef', '#eb6263'] };
+  function expShape(i, x, y, c, sw) {
+    var r = 5, k = i % 4;
+    if (k === 0) return '<circle cx="' + x + '" cy="' + y + '" r="' + r + '" fill="' + c + '" stroke="' + sw + '" stroke-width="2"/>';
+    if (k === 1) return '<rect x="' + (x - r) + '" y="' + (y - r) + '" width="' + (2 * r) + '" height="' + (2 * r) + '" rx="1.5" fill="' + c + '" stroke="' + sw + '" stroke-width="2"/>';
+    if (k === 2) return '<path d="M' + x + ' ' + (y - r - 1) + 'L' + (x + r + 1) + ' ' + (y + r) + 'L' + (x - r - 1) + ' ' + (y + r) + 'Z" fill="' + c + '" stroke="' + sw + '" stroke-width="2"/>';
+    return '<path d="M' + x + ' ' + (y - r - 1) + 'L' + (x + r + 1) + ' ' + y + 'L' + x + ' ' + (y + r + 1) + 'L' + (x - r - 1) + ' ' + y + 'Z" fill="' + c + '" stroke="' + sw + '" stroke-width="2"/>';
+  }
+  function expStep(v) { if (!(v > 0)) return 1; var p = Math.pow(10, Math.floor(Math.log10(v))), m = v / p; return (m <= 1 ? 1 : m <= 2 ? 2 : m <= 2.5 ? 2.5 : m <= 5 ? 5 : 10) * p; }
+  function expAxis(lo, hi) { var st = expStep((hi - lo) / 5 || 1); return { min: Math.floor(lo / st) * st, max: Math.max(st, Math.ceil(hi / st) * st), step: st }; } // 目盛りは5つくらい。最大はデータのすぐ上
+  function expSvg(E, o) {
+    o = o || {}; var W = o.w || 640, Hh = o.h || 360, P = { l: 56, r: 90, t: 14, b: 46 }, pal = o.dark ? EXP_C.dark : EXP_C.light;
+    var ink = o.dark ? '#e6eef1' : '#1d2a30', sub = o.dark ? '#9fb0b7' : '#5b6b72', grid = o.dark ? '#2c3a40' : '#e3e9ec', surf = o.dark ? '#1a2328' : '#ffffff';
+    var names = Object.keys(E.data || {}).sort(function (a, b) { return a.localeCompare(b, 'ja', { numeric: true }); }), pts = [];
+    names.forEach(function (n) { (E.data[n] || []).forEach(function (r) { if (r[0] != null && r[1] != null) pts.push(r); }); });
+    var col = function (k) { return pts.map(function (r) { return r[k]; }).concat([0]); };
+    var AX = expAxis(Math.min.apply(null, col(0)), Math.max.apply(null, col(0)) * 1.04), AY = expAxis(Math.min.apply(null, col(1)), Math.max.apply(null, col(1)) * 1.04);
+    var xmin = AX.min, xmax = AX.max, ymin = AY.min, ymax = AY.max;
+    var X = function (v) { return P.l + (v - xmin) / (xmax - xmin) * (W - P.l - P.r); }, Y = function (v) { return Hh - P.b - (v - ymin) / (ymax - ymin) * (Hh - P.t - P.b); };
+    var fmt = function (v) { return String(Math.round(v * 1000) / 1000); };
+    var h = '<svg class="expsvg" viewBox="0 0 ' + W + ' ' + Hh + '" role="img" aria-label="' + esc(E.name + '：' + E.x + 'と' + E.y + 'のグラフ') + '" style="width:100%;height:auto;background:' + surf + '">';
+    for (var yv = ymin; yv <= ymax + 1e-9; yv += AY.step) h += '<line x1="' + P.l + '" x2="' + (W - P.r) + '" y1="' + Y(yv) + '" y2="' + Y(yv) + '" stroke="' + grid + '" stroke-width="1"/><text x="' + (P.l - 6) + '" y="' + (Y(yv) + 4) + '" text-anchor="end" font-size="11" fill="' + sub + '">' + fmt(yv) + '</text>';
+    for (var xv = xmin; xv <= xmax + 1e-9; xv += AX.step) h += '<text x="' + X(xv) + '" y="' + (Hh - P.b + 16) + '" text-anchor="middle" font-size="11" fill="' + sub + '">' + fmt(xv) + '</text>';
+    h += '<line x1="' + P.l + '" x2="' + P.l + '" y1="' + P.t + '" y2="' + (Hh - P.b) + '" stroke="' + sub + '"/><line x1="' + P.l + '" x2="' + (W - P.r) + '" y1="' + (Hh - P.b) + '" y2="' + (Hh - P.b) + '" stroke="' + sub + '"/>' +
+      '<text x="' + ((P.l + W - P.r) / 2) + '" y="' + (Hh - 8) + '" text-anchor="middle" font-size="13" fill="' + ink + '">' + esc(E.x) + (E.xu ? '〔' + esc(E.xu) + '〕' : '') + '</text>' +
+      '<text x="14" y="' + ((P.t + Hh - P.b) / 2) + '" text-anchor="middle" font-size="13" fill="' + ink + '" transform="rotate(-90 14 ' + ((P.t + Hh - P.b) / 2) + ')">' + esc(E.y) + (E.yu ? '〔' + esc(E.yu) + '〕' : '') + '</text>';
+    var ends = [];
+    names.forEach(function (n, gi) {
+      if (gi >= 8) return; // 9班め以降は色を作らない（表で見る）
+      var c = pal[gi], R = (E.data[n] || []).filter(function (r) { return r[0] != null && r[1] != null; }).slice().sort(function (a, b) { return a[0] - b[0]; }); if (!R.length) return;
+      var mine = o.mine && n === o.mine, faded = o.mine && !mine;
+      h += '<g opacity="' + (faded ? 0.55 : 1) + '"><polyline fill="none" stroke="' + c + '" stroke-width="' + (mine ? 3.5 : 2) + '" stroke-linejoin="round" points="' + R.map(function (r) { return X(r[0]) + ',' + Y(r[1]); }).join(' ') + '"/>' +
+        R.map(function (r) { return '<g>' + expShape(gi, X(r[0]), Y(r[1]), c, surf) + '<title>' + esc(n + '：' + E.x + ' ' + fmt(r[0]) + (E.xu || '') + '、' + E.y + ' ' + fmt(r[1]) + (E.yu || '')) + '</title></g>'; }).join('') + '</g>';
+      var last = R[R.length - 1]; ends.push({ n: n, y: Y(last[1]), x: X(last[0]), mine: mine });
+    });
+    ends.sort(function (a, b) { return a.y - b.y; }); for (var j = 1; j < ends.length; j++) if (ends[j].y - ends[j - 1].y < 14) ends[j].y = ends[j - 1].y + 14; // 班名が重ならないように
+    ends.forEach(function (e) { h += '<text x="' + (W - P.r + 8) + '" y="' + (e.y + 4) + '" font-size="12" font-weight="' + (e.mine ? 700 : 400) + '" fill="' + ink + '">' + esc(e.n) + (e.mine ? '（自分）' : '') + '</text>'; });
+    if (!pts.length) h += '<text x="' + ((P.l + W - P.r) / 2) + '" y="' + (Hh / 2) + '" text-anchor="middle" font-size="14" fill="' + sub + '">まだデータがありません</text>';
+    return h + '</svg>' + (names.length ? '<div class="explegend">' + names.slice(0, 8).map(function (n, gi) { return '<span><svg width="16" height="16" viewBox="0 0 16 16">' + expShape(gi, 8, 8, pal[gi], surf) + '</svg>' + esc(n) + '</span>'; }).join('') + (names.length > 8 ? '<span class="small">ほかの班は表で見てください</span>' : '') + '</div>' : '');
+  }
   // 先生が「生徒として見る」で開いたとき（見るだけ。書き込む操作はサーバーで止める）
   var VIEWONLY = false;
   if (VIEWONLY) document.addEventListener('DOMContentLoaded', function () {
@@ -579,6 +621,10 @@
   .nudgebox{background:var(--ng-soft);color:var(--ng);border:1px solid var(--ng);border-radius:12px;padding:10px 14px;margin-bottom:12px;display:flex;flex-direction:column;gap:6px}.nudgebox .row{display:flex;align-items:center;gap:8px;flex-wrap:wrap}.nudgebox .row b{color:var(--ng)}
   .hthumb.nosample{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;cursor:default;border-style:dashed;color:var(--muted);text-align:center}.hthumb.nosample img{opacity:.55;height:96px;width:auto}
   .plans{display:flex;flex-direction:column;gap:6px;margin-top:6px}
+  .exgrid{display:grid;grid-template-columns:minmax(0,260px) minmax(0,1fr);gap:14px;align-items:start}@media (max-width:760px){.exgrid{grid-template-columns:1fr}}body.side .exgrid{grid-template-columns:1fr}
+  .extab input{width:100%;font-size:16px;padding:4px 6px}.extab td,.extab th{padding:3px 4px}.explegend{display:flex;gap:12px;flex-wrap:wrap;font-size:13px;margin-top:4px}.explegend span{display:inline-flex;gap:4px;align-items:center}
+  .expform{max-width:560px;margin:10px 0}.expform .ef{display:flex;gap:10px;margin:8px 0}.expform label{display:flex;flex-direction:column;gap:2px;font-size:13px}.expform input{font-size:16px;padding:6px 8px;border-radius:8px;border:1px solid #3a4c55;background:#22303a;color:#fff}
+  .expwrap{background:#1a2328;border-radius:10px;padding:8px}.expcnt{display:flex;gap:10px;flex-wrap:wrap;margin:8px 0}.expcnt span{background:rgba(255,255,255,.08);border-radius:999px;padding:2px 10px}.expcnt span.none{opacity:.5}.extab2{color:inherit}
   .sidebar{background:var(--surface);border:2px solid var(--accent);border-radius:12px;padding:8px 10px}.sidebar .sbt{display:flex;gap:8px;align-items:baseline;flex-wrap:wrap}.sidebar .sbt .lnk3{margin-left:auto}.sidebar .sbb{display:flex;gap:6px;flex-wrap:wrap;margin:8px 0}
   body.side .wrap{max-width:520px !important;margin-left:auto}body.side #noteHost{display:none !important}body.side .helpbtn{left:auto;right:16px}body.side .panel{padding:10px}
   .qslist{display:flex;flex-direction:column;gap:6px;margin-top:8px}.qsitem{display:flex;gap:10px;align-items:center;justify-content:space-between;border-left:3px solid #e07b24;background:var(--surface);padding:6px 10px;border-radius:6px}.qsitem.done{opacity:.6}.qsitem .qst{flex:1}.qsitem .react{font-size:13px;padding:4px 10px}
@@ -1041,7 +1087,7 @@
     <div class="panel" id="galPanel" hidden></div>
     <div class="panel" id="hwPanel" hidden></div>
     <div class="panel"><div class="bar"><h2>これまでの授業</h2><button class="btn small" data-nlist="1" style="margin-left:auto">📚 ノートの一覧（全部の単元）</button></div><div id="past"></div></div>
-    <p class="small muted">マナビバ ― 学びのログが集まる場所　バージョン 0.5.8</p>
+    <p class="small muted">マナビバ ― 学びのログが集まる場所　バージョン 0.5.9</p>
   </div>
   <input type="file" id="photoInput" accept="image/*" multiple hidden>
   <input type="file" id="videoInput" accept="video/*" hidden>
@@ -1998,7 +2044,7 @@
     var wantMemos = !!(GP && GP.hasUnit);
     GMPOLL = true;
     call('api_studentTick', wantMemos).then(function (r) {
-      GMPOLL = false; toiSet(r.toi); if (r.act) gactApply(r.act); if (r.help !== undefined && !HELP.busy && HELP.on !== r.help) { HELP.on = r.help; helpRender(); } if (r.qs) qsSet(r.qs);
+      GMPOLL = false; toiSet(r.toi); if (r.act) gactApply(r.act); if (r.help !== undefined && !HELP.busy && HELP.on !== r.help) { HELP.on = r.help; helpRender(); } if (r.qs) qsSet(r.qs); if (r.exp !== undefined) exSet(r.exp);
       if (wantMemos && r.memos && JSON.stringify(r.memos) !== JSON.stringify(GP.memos)) { GP.memos = r.memos; renderMemos(); }
     }).catch(function () { GMPOLL = false; });
   }
@@ -2032,6 +2078,43 @@
     call('api_qMe2', id).then(function (v) { QS.busy = false; QS.v = v; qsRender(); }).catch(function (err) { QS.busy = false; toast(err.message); });
   });
   document.addEventListener('keydown', function (e) { if (e.target.id === 'qsIn' && e.key === 'Enter' && !e.isComposing && e.keyCode !== 229) { e.preventDefault(); qsAdd(); } });
+  /* 実験データ（生徒）：先生が実験を始めると出る。自分の班の値を入れ（班のだれが入れてもよい）、クラスのグラフに重ねて見る */
+  var EX = { e: null, rows: null, saveT: null, typing: false };
+  function exSet(e) {
+    if (EX.typing) return;
+    var c = JSON.stringify(e) !== JSON.stringify(EX.e); EX.e = e; if (!c) return;
+    var mine = GP && GP.name; EX.rows = e && mine && e.data[mine] ? e.data[mine].map(function (r) { return r.slice(); }) : (e && EX.rows && EX.id === e.id ? EX.rows : []); EX.id = e ? e.id : '';
+    exRender();
+  }
+  function exRender() {
+    var box = $('expBox'); if (!box) { var t = $('qsBox') || $('today'); if (!t) return; box = document.createElement('div'); box.id = 'expBox'; box.className = 'panel'; t.after(box); }
+    var E = EX.e; box.hidden = !E; if (!E) return;
+    var mine = GP && GP.name, R = EX.rows || []; while (R.length < 3) R.push([null, null]);
+    var cell = function (v, i, k) { return '<input inputmode="decimal" data-exr="' + i + '" data-exk="' + k + '" value="' + (v == null ? '' : v) + '">'; };
+    box.innerHTML = '<div class="bar"><h2>🧪 ' + esc(E.name) + '</h2><span class="small muted">' + (mine ? esc(mine) + 'のデータを入れると、クラスのグラフに重なります（班のだれが入れてもよい）' : '班が決まっていないので、グラフを見るだけです') + '</span></div>' +
+      '<div class="exgrid">' + (mine && !VIEWONLY ? '<div><table class="t extab"><tr><th>' + esc(E.x) + (E.xu ? '〔' + esc(E.xu) + '〕' : '') + '</th><th>' + esc(E.y) + (E.yu ? '〔' + esc(E.yu) + '〕' : '') + '</th><th></th></tr>' +
+        R.map(function (r, i) { return '<tr><td>' + cell(r[0], i, 0) + '</td><td>' + cell(r[1], i, 1) + '</td><td><button class="lnk3" data-exdel="' + i + '" title="この行を消す">×</button></td></tr>'; }).join('') + '</table>' +
+        '<button class="btn small" data-exadd="1">＋ 行を足す</button> <span class="small muted" id="exSave"></span></div>' : '') +
+      '<div>' + expSvg(E, { mine: mine, w: 560, h: 320 }) + '</div></div>';
+  }
+  function exSave() {
+    clearTimeout(EX.saveT); var id = EX.id, rows = (EX.rows || []).filter(function (r) { return r[0] != null || r[1] != null; });
+    EX.saveT = setTimeout(function () {
+      var el = $('exSave'); if (el) el.textContent = '保存中…';
+      call('api_expSave', id, rows).then(function (R) { EX.typing = false; if (EX.e && EX.e.id === id && GP && GP.name) { EX.e.data[GP.name] = R; } var el2 = $('exSave'); if (el2) el2.textContent = '✓ 保存しました'; var g = document.querySelector('#expBox .exgrid > div:last-child'); if (g && EX.e) g.innerHTML = expSvg(EX.e, { mine: GP && GP.name, w: 560, h: 320 }); })
+        .catch(function (err) { EX.typing = false; var el2 = $('exSave'); if (el2) el2.textContent = ''; toast(err.message); });
+    }, 700);
+  }
+  document.addEventListener('input', function (e) {
+    var t = e.target; if (!t.dataset || t.dataset.exr === undefined || !EX.rows) return;
+    var i = +t.dataset.exr, k = +t.dataset.exk, v = t.value.trim().replace(/[，,]/g, '.'); while (EX.rows.length <= i) EX.rows.push([null, null]);
+    EX.rows[i][k] = v === '' || isNaN(+v) ? null : +v; EX.typing = true; exSave();
+  });
+  document.addEventListener('click', function (e) {
+    var b = e.target.closest && e.target.closest('[data-exadd],[data-exdel]'); if (!b || !EX.rows) return;
+    if (b.dataset.exadd) EX.rows.push([null, null]); else { EX.rows.splice(+b.dataset.exdel, 1); EX.typing = true; exSave(); }
+    exRender();
+  });
   /* ヘルプ：左下の「🙋 先生を呼ぶ」。押すとすぐ「呼んでいます」になり、保存は裏で。先生が「対応した」を押すと消える */
   var HELP = { on: false, busy: false };
   function helpRender() {
