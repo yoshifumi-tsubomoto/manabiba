@@ -15,7 +15,7 @@
  */
 
 const APP_NAME = 'マナビバ';
-const APP_VERSION = '0.5.4';
+const APP_VERSION = '0.5.5';
 // 新しい版のお知らせ：公開している版の情報（{ version, url, history: [{ version, date, notes }] }）。先生の画面が読んで、今の版より新しければ知らせる
 const VERSION_URL = 'https://yoshifumi-tsubomoto.github.io/manabiba/version.json';
 
@@ -5477,12 +5477,35 @@ function toiRow_(r) {
 function toiClean_(q) { // 画面から来た問いをそろえる
   q = q || {};
   const type = TOI_TYPES.indexOf(q.type) >= 0 ? q.type : 'text';
-  const ch = type === 'pick' ? (Array.isArray(q.ch) ? q.ch : []).slice(0, 6).map(function (c) { return { t: String((c && c.t) || '').slice(0, 60), c: /^#[0-9a-f]{6}$/i.test(String(c && c.c)) ? String(c.c) : '' }; }) : [];
+  const ch = type === 'pick' ? (Array.isArray(q.ch) ? q.ch : []).slice(0, 6).map(function (c) { return { t: String((c && c.t) || '').slice(0, 60), c: /^#[0-9a-f]{6}$/i.test(String(c && c.c)) ? String(c.c) : '' }; })
+    : type === 'obs' ? toiBoxes_(q.ch) : []; // 気づきを集める：選択肢の列に「箱」（仕分けの名前）を入れる
   if (type === 'pick' && ch.length < 2) throw new Error('選択肢を2つ以上にしてください。');
   const text = String(q.text || '').trim().slice(0, 300); if (!text) throw new Error('問いを書いてください。');
   return { '文': text, '答え方': type, '選択肢': JSON.stringify(ch), '根拠': !!q.kind, '理由必須': !!q.need, '名前': !!q.names, '場面': String(q.when || '').slice(0, 20) };
 }
 function toiCacheKey_(cls) { return 'toi_' + cls; }
+/** 気づきの箱（仕分けの名前）をそろえる：8つまで・名前は20字まで・空と重なりは除く */
+function toiBoxes_(list) {
+  const seen = {};
+  return (Array.isArray(list) ? list : []).map(function (c) { return { t: String((c && c.t) || '').trim().slice(0, 20) }; })
+    .filter(function (c) { if (!c.t || seen[c.t]) return false; seen[c.t] = 1; return true; }).slice(0, 8);
+}
+/** 先生：送った「気づきを集める」の箱を変える（足す・名前を変える・消す・並べ替え）。生徒の画面にもすぐ出す。返す：箱の列 */
+function api_toiBoxes(id, list) {
+  requireTeacher_();
+  const r = readTable_('問い').filter(function (x) { return x['問いID'] === id; })[0]; if (!r) throw new Error('問いが見つかりません。');
+  const q = toiRow_(r); if (q.type !== 'obs') throw new Error('箱は「気づきを集める」の問いで使えます。');
+  const boxes = toiBoxes_(list), old = toiBoxes_(q.ch), names = boxes.map(function (x) { return x.t; });
+  withLock_(function () { updateOnly_('問い', ['問いID'], { '問いID': id, '選択肢': JSON.stringify(boxes) }); });
+  // 箱を消したり並べ替えたりしたときは、生徒が選んだ箱を名前でつなぎ直す（なくなった箱は「箱なし」）
+  readTable_('答え').forEach(function (a) {
+    if (a['問いID'] !== id || a['選択'] === '' || a['選択'] == null) return;
+    const o = old[Number(a['選択'])], ni = o ? names.indexOf(o.t) : -1, nv = ni >= 0 ? ni : '';
+    if (String(nv) !== String(a['選択'])) { const at = ansRowOf_(a['答えID']); if (at) ansSet_(at, { '選択': nv }); }
+  });
+  if (q.cls) { const c = CacheService.getScriptCache(), k = toiCacheKey_(q.cls), cur = c.get(k); if (cur) { const v = JSON.parse(cur); if (v.id === id) { v.ch = boxes; c.put(k, JSON.stringify(v), 21600); } } }
+  return boxes;
+}
 function toiPublic_(q) { return { id: q.id, text: q.text, type: q.type, ch: q.ch, kind: q.kind, need: q.need, again: !!q.prev, sc: (q.scenes || []).length }; }
 /** 先生：問いかけの画面を開く。返す：{ plans（授業の予定の問い）, sent（このクラスに送った問い・新しい順）, open（受付中の問いID） } */
 function api_toiInit(cls) {
@@ -5587,7 +5610,7 @@ function api_studentTick(wantMemos) {
 function api_toiMine(id) {
   const me = requireStudent_(), now = toiNow_(me);
   if (now && now.id === id && now.type === 'obs') return { cards: readTable_('答え').filter(function (x) { return x['問いID'] === id && String(x['メールアドレス']).toLowerCase() === me.email; })
-    .map(function (x) { return { id: x['答えID'], t: String(x['理由'] || ''), k: x['根拠'] === '' ? -1 : Number(x['根拠']) }; }) };
+    .map(function (x) { return { id: x['答えID'], t: String(x['理由'] || ''), k: x['根拠'] === '' ? -1 : Number(x['根拠']), b: x['選択'] === '' ? -1 : Number(x['選択']) }; }) };
   const a = readTable_('答え').filter(function (x) { return x['問いID'] === id && String(x['メールアドレス']).toLowerCase() === me.email; })[0];
   return a ? { ch: a['選択'] === '' ? -1 : Number(a['選択']), kind: a['根拠'] === '' ? -1 : Number(a['根拠']), why: String(a['理由'] || ''), note: !!a['ノート'] } : null;
 }
@@ -5632,10 +5655,11 @@ function api_toiObs(id, op) {
   if (now.type !== 'obs') throw new Error('この問いでは使えません。');
   op = op || {};
   const kind = function (k) { k = Number(k); return k >= 0 && k <= 2 ? k : ''; };
+  const box = function (b) { b = op.b === '' || op.b == null ? -1 : Number(op.b); return b >= 0 && b < (now.ch || []).length ? b : ''; }; // 箱（任意）
   // 35人が同時に何枚も出しても速いように：出すときは1行足すだけ（その間だけ順番待ち）、直す・消すときはその行だけ書く
   if (op.o === 'add') {
     const t = String(op.t || '').trim().slice(0, 200); if (!t) throw new Error('書いてから出してください。');
-    const row = { '答えID': newId_('A'), '問いID': id, 'メールアドレス': me.email, '理由': t, '根拠': kind(op.k), '日時': new Date(), '選択': '', 'ノート': '', '場面': now.sc ? now.sc - 1 : '' };
+    const row = { '答えID': newId_('A'), '問いID': id, 'メールアドレス': me.email, '理由': t, '根拠': kind(op.k), '日時': new Date(), '選択': box(), 'ノート': '', '場面': now.sc ? now.sc - 1 : '' };
     ansAppend_(row); return { id: row['答えID'] };
   }
   const at = ansRowOf_(String(op.aid || '')), cur = at ? ansGet_(at) : null;
@@ -5644,6 +5668,7 @@ function api_toiObs(id, op) {
   const up = {};
   if (op.t !== undefined) { const t2 = String(op.t || '').trim().slice(0, 200); if (!t2) throw new Error('空の付箋にはできません。消すときは × を押してください。'); up['理由'] = t2; }
   if (op.k !== undefined) up['根拠'] = kind(op.k);
+  if (op.b !== undefined) up['選択'] = box();
   ansSet_(at, up); return { id: op.aid };
 }
 /* 答えの表：同時にたくさん来ても速いよう、表全体を読む間は順番待ちをしない。行を足すときだけ短く順番待ちをし、直すときはその行だけ書く。消すときは行を詰めない（ほかの人の行がずれないように） */

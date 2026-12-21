@@ -571,6 +571,7 @@
   .nudgebox{background:var(--ng-soft);color:var(--ng);border:1px solid var(--ng);border-radius:12px;padding:10px 14px;margin-bottom:12px;display:flex;flex-direction:column;gap:6px}.nudgebox .row{display:flex;align-items:center;gap:8px;flex-wrap:wrap}.nudgebox .row b{color:var(--ng)}
   .hthumb.nosample{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;cursor:default;border-style:dashed;color:var(--muted);text-align:center}.hthumb.nosample img{opacity:.55;height:96px;width:auto}
   .plans{display:flex;flex-direction:column;gap:6px;margin-top:6px}
+  .qboxbar{margin:6px 0;flex-wrap:wrap}.qboxbar input{flex:1;min-width:240px}.obsb{margin-top:4px}.obsbsel{font-size:12px;max-width:110px}
   .cchips{display:flex;gap:4px;flex-wrap:wrap;margin-top:4px}.cchip{border:1px solid var(--line);background:var(--surface);border-radius:999px;padding:1px 8px;font-size:12px;cursor:pointer;color:var(--ink)}.cchip:hover{border-color:var(--accent)}.cchip.off{opacity:.45}
   .cbwrap{position:fixed;inset:0;z-index:55;background:rgba(10,15,18,.55);display:flex;align-items:flex-start;justify-content:center;padding:24px 12px;overflow:auto}
   .cbbox{background:var(--bg);border-radius:14px;width:min(1200px,100%);box-shadow:0 10px 40px rgba(0,0,0,.3)}.cbhd{display:flex;gap:10px;align-items:center;flex-wrap:wrap;padding:12px 14px;border-bottom:1px solid var(--line)}.cbbody{padding:14px}
@@ -1021,7 +1022,7 @@
     <div class="panel" id="galPanel" hidden></div>
     <div class="panel" id="hwPanel" hidden></div>
     <div class="panel"><div class="bar"><h2>これまでの授業</h2><button class="btn small" data-nlist="1" style="margin-left:auto">📚 ノートの一覧（全部の単元）</button></div><div id="past"></div></div>
-    <p class="small muted">マナビバ ― 学びのログが集まる場所　バージョン 0.5.4</p>
+    <p class="small muted">マナビバ ― 学びのログが集まる場所　バージョン 0.5.5</p>
   </div>
   <input type="file" id="photoInput" accept="image/*" multiple hidden>
   <input type="file" id="videoInput" accept="video/*" hidden>
@@ -2058,7 +2059,7 @@
     var oldId = SQ.q && SQ.q.id; SQ.q = q || null;
     if (!SQ.q) { if (oldId) { SQ.modal = false; toiRender(); } return; }
     if (SQ.q.id !== oldId) {
-      SQ.mine = null; SQ.edit = false; SQ.pick = -1; SQ.kind = -1; SQ.why = ''; SQ.mineFor = SQ.q.id; SQ.cards = []; SQ.ok = -1; SQ.otx = ''; SQ.oedit = '';
+      SQ.mine = null; SQ.edit = false; SQ.pick = -1; SQ.kind = -1; SQ.why = ''; SQ.mineFor = SQ.q.id; SQ.cards = []; SQ.ok = -1; SQ.ob = -1; SQ.otx = ''; SQ.oedit = '';
       toiRender();
       if (navigator.vibrate) try { navigator.vibrate(30); } catch (e) {}
       call('api_toiMine', SQ.q.id).then(function (m) { if (!SQ.q || SQ.mineFor !== SQ.q.id || !m) return; if (m.cards) { SQ.cards = m.cards.concat(SQ.cards.filter(function (c) { return !c.id || /^tmp/.test(c.id); })); } else SQ.mine = m; toiRender(); }).catch(function () {});
@@ -2069,10 +2070,12 @@
     var k0 = SQ.ok, ed = SQ.oedit;
     return h + '<div class="qkinds obsk">' + OBS_K.map(function (k, i) { return '<button class="qkind' + (k0 === i ? ' on' : '') + '" data-sqok="' + i + '" style="--c:' + k[2] + '" title="' + esc(k[3]) + '">' + k[0] + ' ' + k[1] + '</button>'; }).join('') +
       '<span class="small muted">' + (k0 >= 0 ? 'この種類で出します（もう一度押すと外す）' : '種類はあとからでも選べます') + '</span></div>' +
+      (SQ.q.ch && SQ.q.ch.length ? '<div class="qkinds obsb"><span class="small">箱</span>' + SQ.q.ch.map(function (b, i) { return '<button class="qkind' + (SQ.ob === i ? ' on' : '') + '" data-sqob="' + i + '">' + esc(b.t) + '</button>'; }).join('') + '<span class="small muted">（選ばなくてもよい・あとからでも選べます）</span></div>' : '') +
       '<div class="obsin"><input id="sqObs" autocomplete="off" maxlength="200" placeholder="' + (ed ? '直して Enter' : '気づいたことを書いて Enter') + '" value="' + esc(SQ.otx || '') + '"><button class="btn pri" data-sqobs="1">' + (ed ? '直す' : '出す') + '</button>' + (ed ? '<button class="btn" data-sqoedc="1">やめる</button>' : '') + '</div>' +
       (SQ.cards.length ? '<div class="small muted" style="margin-top:6px">出した付箋 ' + SQ.cards.length + ' 枚（新しい順）</div><div class="obslist">' + SQ.cards.slice().reverse().map(function (c) {
         var key = c.id || c.tmp;
         return '<div class="obscard" style="--c:' + obsCol(c.k) + '"><span class="obst">' + esc(c.t) + '</span><span class="obsops">' + OBS_K.map(function (k, i) { return '<button class="' + (c.k === i ? 'on' : '') + '" data-sqck="' + esc(key) + ':' + i + '" title="' + k[1] + '">' + k[0] + '</button>'; }).join('') +
+          (SQ.q.ch && SQ.q.ch.length ? '<select class="obsbsel" data-sqcb="' + esc(key) + '" title="箱"><option value="-1">箱：なし</option>' + SQ.q.ch.map(function (b, i) { return '<option value="' + i + '"' + (c.b === i ? ' selected' : '') + '>' + esc(b.t) + '</option>'; }).join('') + '</select>' : '') +
           '<button data-sqoed="' + esc(key) + '" title="直す">✎</button><button data-sqodel="' + esc(key) + '" title="消す">×</button></span></div>';
       }).join('') + '</div>' : '') + '</div>';
   }
@@ -2087,18 +2090,23 @@
   function obsAdd() {
     var q = SQ.q, inp = $('sqObs'), t = (inp ? inp.value : SQ.otx || '').trim(); if (!t || !q) return;
     if (SQ.oedit) { var ce = obsCard(SQ.oedit); SQ.oedit = ''; SQ.otx = ''; if (ce && ce.t !== t) { ce.t = t; obsSend(function () { return ce.id ? call('api_toiObs', q.id, { o: 'set', aid: ce.id, t: t }) : null; }); } toiRender(); obsFocus(); return; }
-    var c = { tmp: 'tmp' + Date.now() + Math.random(), t: t, k: SQ.ok };
+    var c = { tmp: 'tmp' + Date.now() + Math.random(), t: t, k: SQ.ok, b: SQ.ob >= 0 && q.ch && SQ.ob < q.ch.length ? SQ.ob : -1 };
     SQ.cards.push(c); SQ.otx = ''; toiRender(); obsFocus(); // 押した反応はすぐ
     obsSend(function () {
       if (SQ.cards.indexOf(c) < 0) return null; // 送る前に消した
-      var t0 = c.t, k0 = c.k;
-      return call('api_toiObs', q.id, { o: 'add', t: t0, k: k0 }).then(function (r) {
+      var t0 = c.t, k0 = c.k, b0 = c.b;
+      return call('api_toiObs', q.id, { o: 'add', t: t0, k: k0, b: b0 }).then(function (r) {
         c.id = r.id;
         if (SQ.cards.indexOf(c) < 0) return call('api_toiObs', q.id, { o: 'del', aid: c.id }); // 送っている間に消した・直した・種類を変えた
-        if (c.t !== t0 || c.k !== k0) return call('api_toiObs', q.id, { o: 'set', aid: c.id, t: c.t, k: c.k });
+        if (c.t !== t0 || c.k !== k0 || c.b !== b0) return call('api_toiObs', q.id, { o: 'set', aid: c.id, t: c.t, k: c.k, b: c.b });
       }, function (err) { SQ.cards = SQ.cards.filter(function (x) { return x !== c; }); toiRender(); throw err; });
     });
   }
+  document.addEventListener('change', function (e) {
+    var el = e.target; if (!el.dataset || el.dataset.sqcb === undefined || !SQ.q) return;
+    var c = obsCard(el.dataset.sqcb), q = SQ.q; if (!c) return; c.b = +el.value; var bb = c.b;
+    obsSend(function () { return c.id ? call('api_toiObs', q.id, { o: 'set', aid: c.id, b: bb }) : null; });
+  });
   function obsFocus() { if ('ontouchstart' in window && !SQ.oedit) return; var el = $('sqObs'); if (el) { el.focus(); var n = el.value.length; try { el.setSelectionRange(n, n); } catch (e) {} } }
   function toiForm() {
     var q = SQ.q, h = '<div class="qask"><div class="qfrom">先生からの問い' + (q.again ? '（もう一度選ぶ）' : '') + '</div><b>' + esc(q.text) + '</b>';
@@ -2136,9 +2144,10 @@
   document.addEventListener('input', function (e) { if (e.target.id === 'sqWhy') SQ.why = e.target.value; if (e.target.id === 'sqObs') SQ.otx = e.target.value; });
   document.addEventListener('keydown', function (e) { if (e.target.id === 'sqObs' && e.key === 'Enter' && !e.isComposing && e.keyCode !== 229) { e.preventDefault(); obsAdd(); } });
   document.addEventListener('click', function (e) {
-    var b = e.target.closest && e.target.closest('[data-sqok],[data-sqobs],[data-sqck],[data-sqodel],[data-sqoed],[data-sqoedc]'); if (!b || !SQ.q) return;
+    var b = e.target.closest && e.target.closest('[data-sqok],[data-sqob],[data-sqobs],[data-sqck],[data-sqodel],[data-sqoed],[data-sqoedc]'); if (!b || !SQ.q) return;
     var d = b.dataset, q = SQ.q;
     if (d.sqok !== undefined) { SQ.ok = SQ.ok === +d.sqok ? -1 : +d.sqok; toiRender(); obsFocus(); return; }
+    if (d.sqob !== undefined) { SQ.ob = SQ.ob === +d.sqob ? -1 : +d.sqob; toiRender(); obsFocus(); return; }
     if (d.sqobs) { obsAdd(); return; }
     if (d.sqoedc) { SQ.oedit = ''; SQ.otx = ''; toiRender(); return; }
     if (d.sqck) { var p = d.sqck.split(':'), k = +p.pop(), c = obsCard(p.join(':')); if (!c) return; c.k = c.k === k ? -1 : k; c.kSet = true; toiRender(); var kk = c.k; obsSend(function () { return c.id ? call('api_toiObs', q.id, { o: 'set', aid: c.id, k: kk }) : null; }); return; }

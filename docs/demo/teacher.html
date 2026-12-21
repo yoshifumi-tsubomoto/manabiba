@@ -571,6 +571,7 @@
   .nudgebox{background:var(--ng-soft);color:var(--ng);border:1px solid var(--ng);border-radius:12px;padding:10px 14px;margin-bottom:12px;display:flex;flex-direction:column;gap:6px}.nudgebox .row{display:flex;align-items:center;gap:8px;flex-wrap:wrap}.nudgebox .row b{color:var(--ng)}
   .hthumb.nosample{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;cursor:default;border-style:dashed;color:var(--muted);text-align:center}.hthumb.nosample img{opacity:.55;height:96px;width:auto}
   .plans{display:flex;flex-direction:column;gap:6px;margin-top:6px}
+  .qboxbar{margin:6px 0;flex-wrap:wrap}.qboxbar input{flex:1;min-width:240px}.obsb{margin-top:4px}.obsbsel{font-size:12px;max-width:110px}
   .cchips{display:flex;gap:4px;flex-wrap:wrap;margin-top:4px}.cchip{border:1px solid var(--line);background:var(--surface);border-radius:999px;padding:1px 8px;font-size:12px;cursor:pointer;color:var(--ink)}.cchip:hover{border-color:var(--accent)}.cchip.off{opacity:.45}
   .cbwrap{position:fixed;inset:0;z-index:55;background:rgba(10,15,18,.55);display:flex;align-items:flex-start;justify-content:center;padding:24px 12px;overflow:auto}
   .cbbox{background:var(--bg);border-radius:14px;width:min(1200px,100%);box-shadow:0 10px 40px rgba(0,0,0,.3)}.cbhd{display:flex;gap:10px;align-items:center;flex-wrap:wrap;padding:12px 14px;border-bottom:1px solid var(--line)}.cbbody{padding:14px}
@@ -1009,7 +1010,7 @@
 
 
   <div class="wrap" id="teachView" style="max-width:none">
-    <div class="bar"><span class="app">マナビバ</span><span class="role r-t">教師用</span><span class="muted small">バージョン 0.5.4</span><span class="muted small" style="margin-left:auto">sensei@example.invalid</span></div>
+    <div class="bar"><span class="app">マナビバ</span><span class="role r-t">教師用</span><span class="muted small">バージョン 0.5.5</span><span class="muted small" style="margin-left:auto">sensei@example.invalid</span></div>
     <div id="tnav"></div>
     <div class="newver" id="newVer" hidden></div>
     <div class="subtabs" id="subtabs" hidden></div>
@@ -1021,7 +1022,7 @@
   var INIT_TAB = "";
   /* 新しい版のお知らせ：公開している版の情報を読み、今の版より新しければ授業の画面の上に出す（失敗したら何も出さない。✕で閉じると、次の版まで出さない） */
   (function () {
-    var url = '', cur = "0.5.4";
+    var url = '', cur = "0.5.5";
     function newer(a, b) { var x = String(a).split('.').map(Number), y = String(b).split('.').map(Number); for (var i = 0; i < 3; i++) { if ((x[i] || 0) !== (y[i] || 0)) return (x[i] || 0) > (y[i] || 0); } return false; }
     if (!url || !window.fetch) return;
     setTimeout(function () { // 開く速さに響かないよう、少したってから
@@ -1847,7 +1848,9 @@
       tqRender(); if (then) then(); if (TQ.view === 'ans' && TQ.id) tqAnswers();
     }).catch(function (e) { TQ.loading = false; toast(e.message); });
   }
-  function tqFromQ(q) { return { id: q.cls ? '' : q.id, text: q.text, type: q.type, ch: (q.ch || []).map(function (c) { return { t: c.t, c: c.c }; }), kind: q.kind, need: q.need, names: q.names, when: q.when }; }
+  function tqFromQ(q) { var obs = q.type === 'obs'; return { id: q.cls ? '' : q.id, text: q.text, type: q.type, ch: obs ? [{ t: '' }, { t: '' }, { t: '' }] : (q.ch || []).map(function (c) { return { t: c.t, c: c.c }; }), boxes: obs ? (q.ch || []).map(function (c) { return c.t; }).join('、') : '', kind: q.kind, need: q.need, names: q.names, when: q.when }; }
+  function tqBoxParse(s) { var seen = {}; return String(s || '').split(/[、,，\n]/).map(function (x) { return x.trim().slice(0, 20); }).filter(function (x) { if (!x || seen[x]) return false; seen[x] = 1; return true; }).slice(0, 8); }
+  function tqMkOut(m) { return Object.assign({}, m, { ch: m.type === 'obs' ? tqBoxParse(m.boxes).map(function (t) { return { t: t }; }) : m.ch.map(function (c, i) { return { t: c.t, c: tqCol(m.ch, i) }; }) }); }
   /* 答えを読む（開いている間は3秒ごと。動かしている間・名前を書いている間は待つ） */
   function tqAnswers() {
     clearTimeout(TQ.timer); if (!TQ.id) { TQ.polling = false; return; }
@@ -1945,6 +1948,29 @@
       return '<div class="qcol" style="--c:#1d6a86"><h3>' + esc(c.t) + '<small>' + L.length + '枚</small></h3><div class="qgrp" style="--c:#1d6a86">' + L.map(function (a) { return tqNote(a, ''); }).join('') + '</div></div>';
     }).join('') + '</div>';
   }
+  /* 気づきの箱：先生が作った仕分けの箱ごとに並べる。生徒が選んだ箱（a.ch）を、先生がドラッグで動かしたもの（layout.bx）が上書きする */
+  function tqOv(q) { return TQ.ov || ((q.ch || []).length ? 'box' : 'scene'); }
+  function tqBoxOf(a) { var bx = TQ.layout.bx || {}; return bx[a.id] != null ? bx[a.id] : a.ch; }
+  function tqBoxBar(q) {
+    var B = q.ch || [];
+    return '<div class="bar qboxbar"><span class="small">箱</span><input id="tqBoxEdit" value="' + esc(B.map(function (b) { return b.t; }).join('、')) + '" placeholder="例：明るさ、音、動き、その他（「、」で区切る）"><button class="btn small pri" data-tqboxsave="1">' + (B.length ? '箱を変える' : '箱を作る') + '</button>' +
+      '<span class="small muted">' + (B.length ? '付箋をドラッグして箱に移せます。生徒も出すときに箱を選べます。' : '箱を作ると、生徒が付箋を出すときに箱を選べ、先生はドラッグで仕分けられます。') + '</span></div>';
+  }
+  function tqBoxHtml() {
+    var q = TQ.data.q, B = q.ch || [], A = tqObsList(), cols = B.map(function (b, i) { return { i: i, t: b.t }; }).concat([{ i: -1, t: '箱なし' }]);
+    return '<div class="qcols obscols qboxcols" style="grid-template-columns:repeat(' + cols.length + ',minmax(200px,1fr))">' + cols.map(function (c) {
+      var L = A.filter(function (a) { var k = tqBoxOf(a); return c.i < 0 ? !(k >= 0 && k < B.length) : k === c.i; });
+      return '<div class="qcol" style="--c:' + (c.i < 0 ? '#8a969b' : '#1d6a86') + '"' + (TQ.proj ? '' : ' data-qdrop="b:' + c.i + '"') + '><h3>' + esc(c.t) + '<small>' + L.length + '枚</small></h3><div class="qgrp">' + L.map(function (a) { return tqNote(a, ''); }).join('') + '</div></div>';
+    }).join('') + '</div>';
+  }
+  document.addEventListener('click', function (e) {
+    var b = e.target.closest && e.target.closest('[data-tqboxsave]'); if (!b || !TQ.data) return;
+    var q = TQ.data.q, old = (q.ch || []).map(function (x) { return x.t; }), names = tqBoxParse(($('tqBoxEdit') || {}).value);
+    var L = TQ.layout; if (L.bx) Object.keys(L.bx).forEach(function (id) { var n = names.indexOf(old[L.bx[id]]); if (n >= 0) L.bx[id] = n; else delete L.bx[id]; }); // 先生が動かした分も名前でつなぎ直す
+    b.disabled = true;
+    call('api_toiBoxes', q.id, names.map(function (t) { return { t: t }; })).then(function (bx) { q.ch = bx; TQ.ov = 'box'; tqSaveLayout(); toast('箱を保存しました。生徒の画面にも出ます'); tqRender(); tqAnswers(); })
+      .catch(function (err) { b.disabled = false; toast(err.message); });
+  });
   function tqBoardHtml() {
     var A = TQ.data.q.type === 'obs' ? tqObsList() : TQ.data.answers;
     return '<div class="qboard">' + tqGroups(A, 't').map(function (g) { return '<div class="qcl">' + tqGrpHtml(g, 'var(--pri,#1d6a86)') + '</div>'; }).join('') +
@@ -1993,7 +2019,8 @@
     var head = '<div class="qhead"><div class="qtext">' + esc(q.text) + '</div><span class="small muted">' + (q.prev ? '2回目・' : '') + (ppl ? n + '枚・' + Object.keys(ppl).length + '人 / ' + d.total + '人' : n + '人 / ' + d.total + '人') + (open ? '・受付中' : '・受付を終えました') + '</span>' +
       (TQ.proj ? '<button class="btn small" data-tqproj="0">映すのをやめる</button>' :
         (q.type === 'obs' ? '<button class="btn small pri" data-tqscene="1" title="演示の場面が変わるところで押す。このあと出た気づきは、その場面に入ります">＋ 場面を足す</button>' +
-          '<button class="btn small' + (TQ.ov !== 'sim' ? ' on' : '') + '" data-tqov="scene">場面ごと</button><button class="btn small' + (TQ.ov === 'sim' ? ' on' : '') + '" data-tqov="sim">似ているもので寄せる</button>' : '') +
+          '<button class="btn small' + (tqOv(q) === 'box' ? ' on' : '') + '" data-tqov="box">箱ごと</button><button class="btn small' + (tqOv(q) === 'scene' ? ' on' : '') + '" data-tqov="scene">場面ごと</button>' +
+          (!(q.ch || []).length ? '<button class="btn small' + (tqOv(q) === 'sim' ? ' on' : '') + '" data-tqov="sim" title="文字の重なりで分け方の候補を出します（箱がないときだけ）">分け方の候補</button>' : '') : '') +
         (q.type === 'pick' || q.type === 'text' ? '<button class="btn small' + (TQ.seat ? '' : ' on') + '" data-tqseat="0">' + (q.type === 'pick' ? '列' : '付箋') + '</button><button class="btn small' + (TQ.seat ? ' on' : '') + '" data-tqseat="1">座席</button>' : '') +
         '<button class="btn small" data-tqnames="1">' + (TQ.names ? '名前を隠す' : '名前を出す') + '</button><button class="btn small" data-tqproj="1">映す</button>' +
         (open ? '<button class="btn small" data-tqclose="1">受付をやめる</button>' : '') +
@@ -2005,7 +2032,9 @@
         '<button class="chip' + (kf === '-1' ? ' on' : '') + '" data-tqkf="-1">まだ ' + cnt('-1') + '</button>' +
         ((q.scenes || []).length ? '<span class="small muted">今の場面：' + esc(q.scenes[q.scenes.length - 1].t) + '</span>' : '') + '</div>';
     }
-    var body = q.type === 'obs' ? (TQ.ov === 'sim' ? tqBoardHtml() : tqSceneHtml()) : TQ.seat && !TQ.proj ? tqSeatHtml() : q.type === 'pick' ? tqColsHtml() : tqBoardHtml();
+    if (q.type === 'obs' && tqOv(q) === 'box' && !TQ.proj) head += tqBoxBar(q);
+    if (q.type === 'obs' && tqOv(q) === 'sim' && !TQ.proj) head += '<div class="small muted" style="margin:4px 0">文字の重なりで寄せた「分け方の候補」です。箱を作ると、箱ごとに並べられます（「箱ごと」）。</div>';
+    var body = q.type === 'obs' ? (tqOv(q) === 'sim' ? tqBoardHtml() : tqOv(q) === 'box' ? tqBoxHtml() : tqSceneHtml()) : TQ.seat && !TQ.proj ? tqSeatHtml() : q.type === 'pick' ? tqColsHtml() : tqBoardHtml();
     var not = d.roster.filter(function (s) { return !d.answers.some(function (a) { return a.email === s.email; }); });
     return (TQ.proj ? '' : '<div class="qtop">' + hist + '</div>') + head +
       (TQ.proj ? body : '<div class="qmain"><div>' + body + (not.length ? '<details class="small muted" style="margin-top:8px"><summary>まだ答えていない人（' + not.length + '）</summary>' + not.map(function (s) { return esc(s.no + ' ' + s.name); }).join('、') + '</details>' : '') + '</div>' + tqRail() + '</div>') +
@@ -2044,6 +2073,7 @@
       '<section class="qed"><div class="qlbl">問い</div><textarea id="tqText" rows="2" placeholder="例：スチールウールを燃やすと、重さはどうなる？">' + esc(m.text) + '</textarea>' +
       '<div class="qlbl">答え方</div><div class="qkinds">' + tp('pick', '選ぶ（予想など）') + tp('text', '文字') + tp('note', 'ノートで答える') + tp('obs', '気づきを集める（何枚でも）') + '</div>' +
       (m.type === 'obs' ? '<p class="small muted">演示を見ながら、生徒が気づいたことを何枚でも出せます。種類（👀 気づいた・❓ ふしぎ・💡 考え）は、生徒が先にもあとにも選べます。送ったあと「＋ 場面を足す」で、場面ごとに分けて見られます。</p>' : '') +
+      (m.type === 'obs' ? '<div class="qlbl">箱（仕分けの名前・なくてもよい）</div><input type="text" id="tqBoxes" value="' + esc(m.boxes || '') + '" placeholder="例：明るさ、音、動き、その他（「、」で区切る）" style="width:100%"><p class="small muted">生徒は付箋を出すときに箱を選べます（選ばなくてもよい）。送ったあとでも、答えの画面で箱を作る・変えることができ、付箋をドラッグで箱に移せます。</p>' : '') +
       (m.type === 'pick' ? '<div class="qlbl">選択肢</div>' + m.ch.map(function (c, i) {
           return '<div class="qopt"><button class="qsw" data-tqpal="' + i + '" style="--c:' + tqCol(m.ch, i) + '" title="色を選ぶ">' + TQ_LET[i] + '</button><input type="text" data-tqch="' + i + '" value="' + esc(c.t) + '" placeholder="選択肢（書かなければ記号だけ）"><button class="btn small" data-tqchdel="' + i + '"' + (m.ch.length <= 2 ? ' disabled' : '') + ' title="消す">−</button></div>' +
             (TQ.pal === i ? '<div class="qpal">' + TQ_PAL.map(function (p) { return '<button class="qdot" data-tqset="' + i + ':' + p[0] + '" title="' + p[1] + '" style="--c:' + p[0] + '"' + (tqCol(m.ch, i) === p[0] ? ' aria-pressed="true"' : '') + '></button>'; }).join('') + '</div>' : '');
@@ -2069,6 +2099,7 @@
     var t = e.target; if (!TQ.mk || !t.closest || !t.closest('#toiArea')) return;
     if (t.id === 'tqText') TQ.mk.text = t.value;
     else if (t.id === 'tqWhen') TQ.mk.when = t.value;
+    else if (t.id === 'tqBoxes') TQ.mk.boxes = t.value;
     else if (t.dataset.tqch !== undefined) TQ.mk.ch[+t.dataset.tqch].t = t.value;
     else if (t.dataset.tqck) TQ.mk[t.dataset.tqck] = t.checked;
     else return;
@@ -2125,14 +2156,14 @@
     if (d.tqsave) {
       if (!m.text.trim()) { toast('問いを書いてください'); return; }
       b.disabled = true;
-      call('api_toiSave', m).then(function (id) { var isNew = !m.id; m.id = id; toast(isNew ? '授業の予定に入れました' : '予定の問いを直しました'); tqLoad(); }).catch(function (err) { b.disabled = false; toast(err.message); });
+      call('api_toiSave', tqMkOut(m)).then(function (id) { var isNew = !m.id; m.id = id; toast(isNew ? '授業の予定に入れました' : '予定の問いを直しました'); tqLoad(); }).catch(function (err) { b.disabled = false; toast(err.message); });
       return;
     }
     if (d.tqsend) { tqSend(m, ''); return; }
   });
   function tqSend(m, prev) {
     if (!m.text.trim()) { toast('問いを書いてください'); return; }
-    var q = Object.assign({}, m, { ch: m.ch.map(function (c, i) { return { t: c.t, c: tqCol(m.ch, i) }; }) });
+    var q = tqMkOut(m);
     toast('送っています…');
     call('api_toiSend', TQ.cls, q, prev).then(function (id) {
       TQ.id = id; TQ.data = null; TQ.view = 'ans'; TQ.seat = false; tqLoad();
@@ -2162,7 +2193,8 @@
     var L = TQ.layout, kk = key.slice(0, 2), id = key.slice(2), t = to.split(':');
     if (kk === 'n:') {
       var a = TQ.data.answers.filter(function (x) { return x.id === id; })[0]; if (!a) return;
-      if (t[0] === 'r') { if (L.star.indexOf(id) < 0) L.star.splice(t[1] === 'end' ? L.star.length : +t[1], 0, id); }
+      if (t[0] === 'b') { L.bx = L.bx || {}; L.bx[id] = +t[1]; }
+      else if (t[0] === 'r') { if (L.star.indexOf(id) < 0) L.star.splice(t[1] === 'end' ? L.star.length : +t[1], 0, id); }
       else {
         var col = t[1], mine = TQ.data.q.type === 'pick' ? 'c' + a.ch : 't';
         if (col !== mine) { toast('選んだ答えは生徒のものなので、ほかの列には動かせません'); tqRender(); return; }
