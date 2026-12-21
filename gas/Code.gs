@@ -15,7 +15,7 @@
  */
 
 const APP_NAME = 'マナビバ';
-const APP_VERSION = '0.5.7';
+const APP_VERSION = '0.5.8';
 // 新しい版のお知らせ：公開している版の情報（{ version, url, history: [{ version, date, notes }] }）。先生の画面が読んで、今の版より新しければ知らせる
 const VERSION_URL = 'https://yoshifumi-tsubomoto.github.io/manabiba/version.json';
 
@@ -299,7 +299,7 @@ function api_teacherLinks() {
  * シートはすべて1行目が見出し。読み書きは見出し名で行い、列の並びには依存しない。
  * ===================================================================== */
 
-const SCHEMA_VERSION = 28; // 28：「資料」シート（資料置き場） // 27：授業記録・授業の予定に「小課題ID」（課題の地図とつなぐ） // 26：「課題の地図」シート // 25：問いに「場面の列」、答えに「場面」（気づきを集める） // 24：座席表に「教室」（教室ごとの机の並び） // 23：班に「席」、「座席表」シート（理科室の班の机の並び） // 22：「問い」「答え」シート（問いかけ） // 21：「班の共有」シート // 20：「班」「班のスライド」「班メモ」シート // 19：授業記録に「点検」 // 18：「督促」シート // 17：「宿題の非表示」シート // 16：提出に「動画ID」 // 15：授業記録に「宿題の形」「宿題のページ」 // 14：「手書き」シート // 13：「授業の予定」シート // 12：「ものさし」シート、評価に「選択」、授業記録に「ものさし」 // 11：授業記録に「配る予定」 // 10：「書き込み」「スタンプ図形」シート  // 8：宿題に遅れ受付・遅れ減点 9：「ひとこと」シート（言葉のスタンプ）  // 2：テンプレートに「サムネイルID」「分類」 3：「お気に入り」「並び順」 4：単元に「教科」 5：「交流」シート 6：授業記録に「種類」（家庭学習） 7：宿題（授業記録に宿題ID・内容・返し方・段階・成績・観点）
+const SCHEMA_VERSION = 29; // 29：「質問」シート（質問の流れ） // 28：「資料」シート（資料置き場） // 27：授業記録・授業の予定に「小課題ID」（課題の地図とつなぐ） // 26：「課題の地図」シート // 25：問いに「場面の列」、答えに「場面」（気づきを集める） // 24：座席表に「教室」（教室ごとの机の並び） // 23：班に「席」、「座席表」シート（理科室の班の机の並び） // 22：「問い」「答え」シート（問いかけ） // 21：「班の共有」シート // 20：「班」「班のスライド」「班メモ」シート // 19：授業記録に「点検」 // 18：「督促」シート // 17：「宿題の非表示」シート // 16：提出に「動画ID」 // 15：授業記録に「宿題の形」「宿題のページ」 // 14：「手書き」シート // 13：「授業の予定」シート // 12：「ものさし」シート、評価に「選択」、授業記録に「ものさし」 // 11：授業記録に「配る予定」 // 10：「書き込み」「スタンプ図形」シート  // 8：宿題に遅れ受付・遅れ減点 9：「ひとこと」シート（言葉のスタンプ）  // 2：テンプレートに「サムネイルID」「分類」 3：「お気に入り」「並び順」 4：単元に「教科」 5：「交流」シート 6：授業記録に「種類」（家庭学習） 7：宿題（授業記録に宿題ID・内容・返し方・段階・成績・観点）
 
 /** シートの定義（実装設計書「データ：シートごとの列の定義」と合わせる） */
 const SHEETS = {
@@ -334,6 +334,7 @@ const SHEETS = {
   '座席表': ['クラス', '開始日', '配置', '教室'],
   '課題の地図': ['クラス', '単元ID', '内容', '更新日時'],
   '資料': ['資料ID', '単元ID', '種類', '名前', 'ファイルID', 'URL', '小さな画像', '並び', '日時'],
+  '質問': ['質問ID', '授業ID', 'クラス', 'メールアドレス', '文', '日時', 'わたしも', '状態'],
   '班のスライド': ['クラス', '単元ID', '班', 'ファイルID', '共有した人', '作成日'],
   '班メモ': ['メモID', 'クラス', '単元ID', '班', 'メールアドレス', '文面', '声', '日時'],
   '問い': ['問いID', 'クラス', '並び', '場面', '文', '答え方', '選択肢', '根拠', '理由必須', '名前', '前の問いID', '状態', '作成日時', '送った日時', 'まとめ', '場面の列'],
@@ -1970,6 +1971,7 @@ function api_startLesson(o) {
   bumpBoard_(res.id);
   // 教室の画面が新しい授業に切り替わるように、クラスの最新の授業を覚える
   CacheService.getScriptCache().put('blatest_' + o.cls, res.id, 21600);
+  CacheService.getScriptCache().remove('qs_' + o.cls); // 質問の流れ：今日の授業を読み直す
   const j = lessonFillJob_(res.id);
   return { lessonId: res.id, n: res.n, jobId: j.jobId, jobIds: j.jobIds, total: j.total, dist: j.dist, missing: j.missing };
 }
@@ -2386,7 +2388,7 @@ function api_lessonDelete(lessonId, o) {
       shifted.push({ id: x.id, from: lessonHeadOf_(x), to: { n: x.n - 1, date: lessonHeadOf_(x).date, goal: x.goal || '' } });
     });
   });
-  CacheService.getScriptCache().remove('blatest_' + l.cls);
+  CacheService.getScriptCache().removeAll(['blatest_' + l.cls, 'qs_' + l.cls]);
   bumpData_();
   const jobs = sig ? splitJobs_('unpage', { sig: sig, head: head }, targets, 4, 10) : { jobIds: [], total: 0 };
   let jobIds = jobs.jobIds.slice(), total = jobs.total;
@@ -3321,7 +3323,21 @@ function presUrls_(lessonId, p) {
 function presInfo_(lessonId) {
   const p = presGet_(lessonId), urls = presUrls_(lessonId, p);
   return { email: p ? p.email : '', label: p ? p.label : '', page: p ? p.page : 0, pages: p ? p.pg.length : 0, urls: urls,
-    hands: handsGet_(lessonId), img: p && urls[p.page] ? { url: urls[p.page] } : null };
+    hands: handsGet_(lessonId), img: p && urls[p.page] ? { url: urls[p.page] } : null, reacts: p ? reactGet_(lessonId, p) : {} };
+}
+/* ===== 反応：発表しているときだけ、ほかの生徒が「👍 いいね・💡 なるほど・❓ もっと聞きたい」を1つ押せる =====
+ * 発表ごと（発表した人と始めた時刻）にキャッシュに置く。大画面には数だけ、だれが押したかは先生が名前を出しているときだけ */
+function reactKey_(lessonId, p) { return 'react_' + lessonId + '_' + p.at; }
+function reactGet_(lessonId, p) { try { return JSON.parse(CacheService.getScriptCache().get(reactKey_(lessonId, p)) || '{}'); } catch (e) { return {}; } }
+/** 生徒：反応を押す（k：0〜2、-1 で取り消す）。返す：自分の反応 */
+function api_react(k) {
+  const me = requireStudent_(), c = CacheService.getScriptCache(), pl = c.get('presc_' + classLabel_(me.student));
+  const p = pl ? presGet_(pl) : null; if (!p) throw new Error('今は発表していません。');
+  if (p.email === me.email) throw new Error('自分の発表には押せません。');
+  k = Number(k); if (!(k >= 0 && k <= 2)) k = -1;
+  const lock = LockService.getScriptLock(); if (!lock.tryLock(10000)) throw new Error('混み合っています。もう一度押してください。');
+  try { const R = reactGet_(pl, p); if (k < 0) delete R[me.email]; else R[me.email] = k; c.put(reactKey_(pl, p), JSON.stringify(R), PRES_TTL); } finally { lock.releaseLock(); }
+  return k;
 }
 function presSetPage_(lessonId, idx, mustBe) {
   withLock_(function () {
@@ -3420,7 +3436,8 @@ function api_presPoll(lessonId) {
   const p = presGet_(pl);
   if (!p || p.cls !== mine) return { on: false, hand: !!hands[me.email], newpg: np };
   const urls = presUrls_(pl, p);
-  return { newpg: np, on: true, me: p.email === me.email, label: p.label, page: p.page, pages: p.pg.length, urls: urls, url: urls[p.page] || '', hand: !!hands[me.email] };
+  const R = reactGet_(pl, p);
+  return { newpg: np, on: true, me: p.email === me.email, label: p.label, page: p.page, pages: p.pg.length, urls: urls, url: urls[p.page] || '', hand: !!hands[me.email], react: R[me.email] != null ? R[me.email] : -1 };
 }
 
 /** 生徒：「発表したい」を押す・取り消す */
@@ -5802,8 +5819,97 @@ function api_toiLayout(id, layout) {
 /** 生徒：今の問い（キャッシュだけ読む。速い） */
 function toiNow_(me) { const v = CacheService.getScriptCache().get(toiCacheKey_(classLabel_(me.student))); return v ? JSON.parse(v) : null; }
 /** 生徒：5秒ごとに呼ぶ。返す：{ toi, memos（班メモ。want のときだけ） } */
+/* ===== 質問の流れ：授業中（その日の授業があるとき）に、生徒が質問を出せる。ほかの生徒は「わたしも」を押せる =====
+ * 表「質問」に残す（あとで疑問から探究に使えるように）。読むのは速いように、クラスごとのキャッシュ（qs_クラス）から。
+ * 生徒に見せる名前は、先生が「匿名」「氏名あり」を切り替える（ScriptProperties の qname_クラス）。先生には、いつも名前を出す */
+function qToday_(cls) { return lessons_().filter(function (l) { return l.cls === cls && !l.hw && sameDay_(l.date, new Date()); }).sort(function (a, b) { return b.date - a.date; })[0] || null; }
+function qNamed_(cls) { return PropertiesService.getScriptProperties().getProperty('qname_' + cls) === '1'; }
+function qLoad_(cls) { // その日の授業の質問（キャッシュがなければ表から作る）
+  const c = CacheService.getScriptCache(), k = 'qs_' + cls, day = Utilities.formatDate(new Date(), 'Asia/Tokyo', 'yyyyMMdd'); let v = null; try { v = JSON.parse(c.get(k) || 'null'); } catch (e) {}
+  if (v && v.day === day) return v; // 生徒は5秒ごとに読むので、表は読まない（授業を始めたときに消す）
+  const L = qToday_(cls); if (!L) { v = { day: day, lid: '', list: [] }; c.put(k, JSON.stringify(v), 21600); return v; }
+  v = { day: day, lid: L.id, list: readTable_('質問').filter(function (r) { return r['授業ID'] === L.id; }).map(function (r) {
+    return { id: r['質問ID'], e: String(r['メールアドレス']).toLowerCase(), t: String(r['文'] || ''), at: r['日時'] instanceof Date ? r['日時'].getTime() : Number(new Date(r['日時'])) || 0,
+      me2: String(r['わたしも'] || '').split(',').filter(String), done: String(r['状態']) === '答えた' }; }) };
+  c.put(k, JSON.stringify(v), 21600); return v;
+}
+function qSave_(cls, v) { CacheService.getScriptCache().put('qs_' + cls, JSON.stringify(v), 21600); }
+function qEdit_(cls, fn) { const lock = LockService.getScriptLock(); if (!lock.tryLock(15000)) throw new Error('混み合っています。もう一度押してください。'); try { const v = qLoad_(cls); const r = fn(v); qSave_(cls, v); return r; } finally { lock.releaseLock(); } }
+/** 生徒に見せる形：名前は「氏名あり」のときだけ。自分のものには印 */
+function qView_(cls, v, me) {
+  const named = qNamed_(cls), R = {}; if (named) loadRoster_().forEach(function (s) { R[s.email] = s.name; });
+  return { named: named, on: !!v.lid, list: v.list.map(function (q) { return { id: q.id, t: q.t, at: q.at, n: q.me2.length, mine: q.e === me, me2: q.me2.indexOf(me) >= 0, done: q.done, name: named ? (R[q.e] || '') : '' }; }) };
+}
+/** 生徒：質問を出す */
+function api_qAdd(text) {
+  const me = requireStudent_(), cls = classLabel_(me.student), t = String(text || '').trim().slice(0, 200);
+  if (!t) throw new Error('質問を書いてから出してください。');
+  if (!qLoad_(cls).lid) throw new Error('質問は、授業がある日に出せます。');
+  const row = { '質問ID': newId_('Q'), '授業ID': '', 'クラス': cls, 'メールアドレス': me.email, '文': t, '日時': new Date(), 'わたしも': '', '状態': '' };
+  qEdit_(cls, function (v) { row['授業ID'] = v.lid; v.list.push({ id: row['質問ID'], e: me.email, t: t, at: Date.now(), me2: [], done: false }); });
+  quickAppend_('質問', row);
+  return qView_(cls, qLoad_(cls), me.email);
+}
+/** 生徒：「わたしも」を押す・取り消す（自分の質問には押せない） */
+function api_qMe2(id) {
+  const me = requireStudent_(), cls = classLabel_(me.student);
+  let joined = '';
+  qEdit_(cls, function (v) {
+    const q = v.list.filter(function (x) { return x.id === id; })[0]; if (!q) throw new Error('その質問は見つかりません。');
+    if (q.e === me.email) throw new Error('自分の質問には押せません。');
+    const i = q.me2.indexOf(me.email); if (i >= 0) q.me2.splice(i, 1); else q.me2.push(me.email); joined = q.me2.join(',');
+  });
+  try { updateOnly_('質問', ['質問ID'], { '質問ID': id, 'わたしも': joined }); } catch (e) {}
+  return qView_(cls, qLoad_(cls), me.email);
+}
+/** 生徒：今日の質問（5秒ごとの問い合わせに入れる） */
+function qForStudent_(me) { const cls = classLabel_(me.student); return qView_(cls, qLoad_(cls), me.email); }
+/** 先生：クラスの今日の質問（名前はいつも出す） */
+function api_qBoard(cls) {
+  requireTeacher_(); cls = String(cls);
+  const v = qLoad_(cls), R = {}; loadRoster_().forEach(function (s) { R[s.email] = s; });
+  return { named: qNamed_(cls), on: !!v.lid, list: v.list.map(function (q) { const s = R[q.e] || {}; return { id: q.id, t: q.t, at: q.at, n: q.me2.length, done: q.done, no: s.no || '', name: s.name || (isChecker_(q.e) ? '確認用' : '') }; }) };
+}
+/** 先生：生徒に見せる名前（匿名・氏名あり）を切り替える */
+function api_qNamed(cls, on) { requireTeacher_(); PropertiesService.getScriptProperties().setProperty('qname_' + String(cls), on ? '1' : '0'); return api_qBoard(cls); }
+/** 先生：答えた（印を付ける・外す） */
+function api_qDone(cls, id, done) {
+  requireTeacher_(); cls = String(cls);
+  qEdit_(cls, function (v) { const q = v.list.filter(function (x) { return x.id === id; })[0]; if (q) q.done = !!done; });
+  try { updateOnly_('質問', ['質問ID'], { '質問ID': id, '状態': done ? '答えた' : '' }); } catch (e) {}
+  return api_qBoard(cls);
+}
+/* ===== ヘルプ：生徒が「先生を呼ぶ」を押すと、先生の「教室」の画面の端に押した順で出る =====
+ * 記録はキャッシュ（クラスごと・6時間）。シートには書かない（速さのため・あとに残す必要がないため） */
+function helpKey_(cls) { return 'help_' + cls; }
+function helpGet_(cls) { try { return JSON.parse(CacheService.getScriptCache().get(helpKey_(cls)) || '[]'); } catch (e) { return []; } }
+function helpSet_(cls, list) { CacheService.getScriptCache().put(helpKey_(cls), JSON.stringify(list.slice(-60)), 21600); }
+function helpEdit_(cls, fn) {
+  const lock = LockService.getScriptLock(); if (!lock.tryLock(10000)) throw new Error('混み合っています。もう一度押してください。');
+  try { const L = fn(helpGet_(cls)); helpSet_(cls, L); return L; } finally { lock.releaseLock(); }
+}
+/** 生徒：先生を呼ぶ（on）・やめる。返す：呼んでいるか */
+function api_helpToggle(on) {
+  const me = requireStudent_(), cls = classLabel_(me.student);
+  let grp = ''; try { const g = myGroup_(me); grp = g ? g.name : ''; } catch (e) {}
+  const L = helpEdit_(cls, function (L) {
+    L = L.filter(function (x) { return x.e !== me.email; });
+    if (on) L.push({ e: me.email, no: me.student.no, name: me.student.name, grp: grp, at: Date.now() });
+    return L;
+  });
+  return L.some(function (x) { return x.e === me.email; });
+}
+/** 先生：クラスのヘルプの一覧（押した順） */
+function api_helpList(cls) { requireTeacher_(); return helpGet_(String(cls)); }
+/** 先生：対応した（一覧から外す）。email がなければ全部 */
+function api_helpDone(cls, email) {
+  requireTeacher_();
+  return helpEdit_(String(cls), function (L) { return email ? L.filter(function (x) { return x.e !== String(email).toLowerCase(); }) : []; });
+}
 function api_studentTick(wantMemos) {
   const me = requireStudent_(true), out = { toi: toiNow_(me), act: groupActive_(classLabel_(me.student)) };
+  out.help = helpGet_(classLabel_(me.student)).some(function (x) { return x.e === me.email; });
+  try { out.qs = qForStudent_(me); } catch (e) {}
   if (wantMemos) { const g = myGroup_(me); out.memos = g && g.unit ? groupMemos_(g, me) : []; }
   return out;
 }

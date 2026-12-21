@@ -579,6 +579,14 @@
   .nudgebox{background:var(--ng-soft);color:var(--ng);border:1px solid var(--ng);border-radius:12px;padding:10px 14px;margin-bottom:12px;display:flex;flex-direction:column;gap:6px}.nudgebox .row{display:flex;align-items:center;gap:8px;flex-wrap:wrap}.nudgebox .row b{color:var(--ng)}
   .hthumb.nosample{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;cursor:default;border-style:dashed;color:var(--muted);text-align:center}.hthumb.nosample img{opacity:.55;height:96px;width:auto}
   .plans{display:flex;flex-direction:column;gap:6px;margin-top:6px}
+  .sidebar{background:var(--surface);border:2px solid var(--accent);border-radius:12px;padding:8px 10px}.sidebar .sbt{display:flex;gap:8px;align-items:baseline;flex-wrap:wrap}.sidebar .sbt .lnk3{margin-left:auto}.sidebar .sbb{display:flex;gap:6px;flex-wrap:wrap;margin:8px 0}
+  body.side .wrap{max-width:520px !important;margin-left:auto}body.side #noteHost{display:none !important}body.side .helpbtn{left:auto;right:16px}body.side .panel{padding:10px}
+  .qslist{display:flex;flex-direction:column;gap:6px;margin-top:8px}.qsitem{display:flex;gap:10px;align-items:center;justify-content:space-between;border-left:3px solid #e07b24;background:var(--surface);padding:6px 10px;border-radius:6px}.qsitem.done{opacity:.6}.qsitem .qst{flex:1}.qsitem .react{font-size:13px;padding:4px 10px}
+  .qlist{display:flex;flex-direction:column;gap:8px;margin:10px 0}.qitem{display:flex;gap:14px;align-items:center;background:rgba(255,255,255,.06);border-radius:10px;padding:10px 14px}.qitem .qn{font-size:22px;font-weight:700;min-width:64px}.qitem .qt{flex:1;font-size:20px}.qitem.done{opacity:.5}
+  .reacts{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-top:8px}.react{border:2px solid var(--line);background:var(--surface);border-radius:999px;padding:8px 14px;font:inherit;font-size:16px;cursor:pointer}.react.on{border-color:var(--accent);background:var(--accent-soft);font-weight:700}
+  .preacts{display:flex;gap:14px;flex-wrap:wrap;margin:6px 0;font-size:20px}.preacts .pr .small{font-size:12px;opacity:.85}
+  .helpbtn{position:fixed;left:max(16px,env(safe-area-inset-left,0px));bottom:max(16px,env(safe-area-inset-bottom,0px));z-index:70;border:2px solid #c2671b;border-radius:999px;padding:10px 16px;background:var(--surface);color:#c2671b;font:inherit;font-weight:700;cursor:pointer;box-shadow:0 4px 14px rgba(0,0,0,.15)}.helpbtn.on{background:#c2671b;color:#fff;animation:helppulse 1.6s infinite}@keyframes helppulse{50%{box-shadow:0 0 0 8px rgba(194,103,27,.25)}}
+  .helppanel{position:fixed;right:16px;bottom:16px;z-index:60;width:280px;max-height:60vh;overflow:auto;background:#fff7ef;color:#3a2a10;border:2px solid #c2671b;border-radius:12px;box-shadow:0 8px 24px rgba(0,0,0,.25);padding:8px 10px}.helppanel .hph{display:flex;gap:8px;align-items:baseline;margin-bottom:4px}.helppanel .hph .lnk3{margin-left:auto;font-size:12px}.helppanel .hpr{display:flex;gap:6px;align-items:center;justify-content:space-between;border-top:1px solid #f0d9c2;padding:5px 0}
   .vapick{position:relative}.vamenu{position:absolute;top:100%;left:0;z-index:40;background:var(--surface);border:1px solid var(--line);border-radius:10px;box-shadow:0 8px 24px rgba(0,0,0,.15);padding:6px;max-height:60vh;overflow:auto;min-width:200px;display:flex;flex-direction:column}.vamenu a{padding:4px 8px;border-radius:6px;color:var(--ink);text-decoration:none;white-space:nowrap}.vamenu a:hover{background:var(--accent-soft)}
   .viewbar{position:sticky;top:0;z-index:90;display:flex;gap:10px;align-items:center;flex-wrap:wrap;background:#5b3fa0;color:#fff;padding:8px 16px}.viewbar span{opacity:.85;font-size:13px}.viewbar .btn{margin-left:auto}
   .qbsum{font-size:12px;color:var(--muted);margin:-4px 0 6px}.qaibox{max-width:640px}.qaibox ol{padding-left:1.4em}
@@ -1033,7 +1041,7 @@
     <div class="panel" id="galPanel" hidden></div>
     <div class="panel" id="hwPanel" hidden></div>
     <div class="panel"><div class="bar"><h2>これまでの授業</h2><button class="btn small" data-nlist="1" style="margin-left:auto">📚 ノートの一覧（全部の単元）</button></div><div id="past"></div></div>
-    <p class="small muted">マナビバ ― 学びのログが集まる場所　バージョン 0.5.7</p>
+    <p class="small muted">マナビバ ― 学びのログが集まる場所　バージョン 0.5.8</p>
   </div>
   <input type="file" id="photoInput" accept="image/*" multiple hidden>
   <input type="file" id="videoInput" accept="video/*" hidden>
@@ -1143,6 +1151,7 @@
   }
   function noteView() {
     var h = $('noteHost'), t = H && H.today;
+    if (typeof sideApply === 'function') sideApply(); // 2画面の帯（今日のノートが変わったときも）
     if ((INK && INK.host === h) || NV.hold) return; // 書いている間・書き終えて新しい画像を待つ間はさわらない
     if (!t || !t.hasPage) { h.hidden = true; h.innerHTML = ''; NV.lid = null; return; }
     var v = NV.lid === t.id ? NV.v : null;
@@ -1150,6 +1159,7 @@
     h.innerHTML = '<div class="nvown">📓 ' + (MYNAME ? esc(MYNAME) + ' さんの' : 'あなたの') + 'ノート</div><div class="nvbar"><h2>' + title(t) + '</h2>' +
       (v && v.count > 1 ? '<button class="btn small" data-nvpg="-1"' + (v.idx <= 0 ? ' disabled' : '') + '>‹</button><span class="small">' + (v.idx + 1) + ' / ' + v.count + '</span><button class="btn small" data-nvpg="1"' + (v.idx >= v.count - 1 ? ' disabled' : '') + '>›</button>' : '') +
       (t.noteUrl ? '<a class="small" href="' + esc(t.noteUrl) + '" target="_blank">スライドで開く</a>' : '') +
+      (t.noteUrl ? '<button class="btn small" data-side="1" title="Google スライドでノートを書き、マナビバを横に細く並べて使います">🪟 2画面で書く</button>' : '') +
       '<button class="btn small pri" data-nvwrite="1"' + (v ? '' : ' disabled') + '>✍ 書く</button></div>' +
       (v ? '<button class="nvpage" data-nvwrite="1" style="aspect-ratio:' + (1 / v.aspect).toFixed(4) + ';--ar:' + (1 / v.aspect).toFixed(4) + '" title="押すと書けます"><img alt="今日のノート" src="' + esc(v.img) + '"></button>'
          : '<div class="nvpage nvwait" style="aspect-ratio:16/9"><span class="muted">' + (NV.err ? esc(NV.err) : 'ノートを開いています…') + '</span></div>') +
@@ -1988,11 +1998,52 @@
     var wantMemos = !!(GP && GP.hasUnit);
     GMPOLL = true;
     call('api_studentTick', wantMemos).then(function (r) {
-      GMPOLL = false; toiSet(r.toi); if (r.act) gactApply(r.act);
+      GMPOLL = false; toiSet(r.toi); if (r.act) gactApply(r.act); if (r.help !== undefined && !HELP.busy && HELP.on !== r.help) { HELP.on = r.help; helpRender(); } if (r.qs) qsSet(r.qs);
       if (wantMemos && r.memos && JSON.stringify(r.memos) !== JSON.stringify(GP.memos)) { GP.memos = r.memos; renderMemos(); }
     }).catch(function () { GMPOLL = false; });
   }
   setInterval(studentTick, 5000); setTimeout(studentTick, 1500);
+  /* 質問の流れ（生徒）：授業がある日に、質問を出す・ほかの人の質問に「わたしも」。名前は先生が「氏名あり」にしたときだけ出る */
+  var QS = { v: null, all: false, busy: false };
+  function qsSet(v) { if (!v || QS.busy) return; var c = JSON.stringify(v) !== JSON.stringify(QS.v); QS.v = v; if (c) qsRender(); }
+  function qsRender() {
+    var box = $('qsBox'); if (!box) { var t = $('today'); if (!t) return; box = document.createElement('div'); box.id = 'qsBox'; box.className = 'panel qsbox'; t.after(box); }
+    var V = QS.v; box.hidden = !V || !V.on || VIEWONLY; if (box.hidden) return;
+    var L = V.list.slice().sort(function (a, b) { return b.n - a.n || b.at - a.at; }), SHOW = 5, shown = QS.all ? L : L.slice(0, SHOW);
+    var keep = $('qsIn') ? $('qsIn').value : '';
+    box.innerHTML = '<div class="bar"><h2>❓ 質問</h2><span class="small muted">' + (V.named ? '名前が出ます' : '名前は出ません') + '・授業中に出せます</span></div>' +
+      '<div class="obsin"><input id="qsIn" maxlength="200" autocomplete="off" placeholder="わからないこと・知りたいことを書いて Enter"><button class="btn pri" data-qsadd="1">出す</button></div>' +
+      (L.length ? '<div class="qslist">' + shown.map(function (q) { return '<div class="qsitem' + (q.done ? ' done' : '') + '"><span class="qst">' + esc(q.t) + (q.name ? '<span class="small muted"> ・' + esc(q.name) + '</span>' : '') + (q.done ? '<span class="pill p-ok">先生が答えました</span>' : '') + '</span>' +
+        (q.mine ? '<span class="small muted">あなた ・ 🙋 ' + q.n + '</span>' : '<button class="react' + (q.me2 ? ' on' : '') + '" data-qsme2="' + esc(q.id) + '">🙋 わたしも ' + q.n + '</button>') + '</div>'; }).join('') + '</div>' +
+        (L.length > SHOW ? '<button class="lnk3 small" data-qsall="1">' + (QS.all ? '▲ たたむ' : '▼ ぜんぶ見る（' + L.length + '）') + '</button>' : '') : '<p class="small muted">まだ質問はありません。</p>');
+    var inp = $('qsIn'); if (inp && keep) inp.value = keep;
+  }
+  function qsAdd() {
+    var inp = $('qsIn'), t = inp ? inp.value.trim() : ''; if (!t) return;
+    inp.value = ''; QS.busy = true;
+    QS.v.list.push({ id: 'tmp' + Date.now(), t: t, at: Date.now(), n: 0, mine: true, me2: false, done: false, name: '' }); qsRender(); // 押した反応はすぐ
+    call('api_qAdd', t).then(function (v) { QS.busy = false; QS.v = v; qsRender(); toast('質問を出しました'); }).catch(function (err) { QS.busy = false; QS.v.list = QS.v.list.filter(function (q) { return q.t !== t || !/^tmp/.test(q.id); }); qsRender(); toast(err.message); });
+  }
+  document.addEventListener('click', function (e) {
+    var b = e.target.closest && e.target.closest('[data-qsadd],[data-qsme2],[data-qsall]'); if (!b || !QS.v) return;
+    if (b.dataset.qsadd) { qsAdd(); return; }
+    if (b.dataset.qsall) { QS.all = !QS.all; qsRender(); return; }
+    var id = b.dataset.qsme2; QS.busy = true; QS.v.list.forEach(function (q) { if (q.id === id) { q.me2 = !q.me2; q.n += q.me2 ? 1 : -1; } }); qsRender();
+    call('api_qMe2', id).then(function (v) { QS.busy = false; QS.v = v; qsRender(); }).catch(function (err) { QS.busy = false; toast(err.message); });
+  });
+  document.addEventListener('keydown', function (e) { if (e.target.id === 'qsIn' && e.key === 'Enter' && !e.isComposing && e.keyCode !== 229) { e.preventDefault(); qsAdd(); } });
+  /* ヘルプ：左下の「🙋 先生を呼ぶ」。押すとすぐ「呼んでいます」になり、保存は裏で。先生が「対応した」を押すと消える */
+  var HELP = { on: false, busy: false };
+  function helpRender() {
+    var b = $('helpBtn'); if (!b) { b = document.createElement('button'); b.id = 'helpBtn'; b.className = 'helpbtn'; document.body.appendChild(b); b.onclick = helpToggle; }
+    b.classList.toggle('on', HELP.on); b.textContent = HELP.on ? '🙋 先生を呼んでいます（もう一度押すとやめる）' : '🙋 先生を呼ぶ';
+  }
+  function helpToggle() {
+    var want = !HELP.on; HELP.on = want; HELP.busy = true; helpRender();
+    call('api_helpToggle', want).then(function (on) { HELP.busy = false; HELP.on = on; helpRender(); if (on) toast('先生に知らせました'); })
+      .catch(function (err) { HELP.busy = false; HELP.on = !want; helpRender(); toast(err.message); });
+  }
+  if (!VIEWONLY) setTimeout(helpRender, 0);
   /* ===== 資料置き場（生徒）：今の単元の資料を開く・ノートに置く ===== */
   var SM = { list: null, unit: '', pages: null, pid: '', play: '' };
   var SM_ICON = { '画像': '🖼', '動画': '🎬', 'PDF': '📄', 'スライド': '📊', 'ドキュメント': '📝', 'スプレッドシート': '📈', 'URL': '🔗' };
@@ -2222,11 +2273,46 @@
       var key = r.on ? r.label + '|' + r.page + '|' + r.url + '|' + r.pages : '';
       if (key && r.label !== (P.label || '')) P.small = false;
       showNewPg(r.newpg);
+      if (!P.rbusy) P.react = r.react != null ? r.react : -1;
+      key += '|' + P.react;
       var hc = r.hand !== P.hand; P.on = r.on; P.me = r.me; P.label = r.label; P.url = r.url; P.hand = r.hand; P.page = r.page; P.pages = r.pages; P.urls = r.urls || [];
       if (key !== P.key) { P.key = key; renderPres(); }
       if (hc) render();
     }).catch(function () {}).then(function () { P.timer = setTimeout(presPoll, P.on ? 3000 + Math.random() * 1000 : 8000 + Math.random() * 4000); }); // 発表中は3〜4秒ごと
   }
+  var REACT_K = [['👍', 'いいね'], ['💡', 'なるほど'], ['❓', 'もっと聞きたい']];
+  document.addEventListener('click', function (e) {
+    var b = e.target.closest && e.target.closest('[data-react]'); if (!b) return;
+    var k = +b.dataset.react, want = P.react === k ? -1 : k, old = P.react; P.react = want; P.rbusy = true; P.key = ''; renderPres(); // 押した反応はすぐ
+    call('api_react', want).then(function (v) { P.rbusy = false; P.react = v; }).catch(function (err) { P.rbusy = false; P.react = old; renderPres(); toast(err.message); });
+  });
+  /* 2画面：生徒が Google スライドでノートを直接書き、マナビバを横に細く並べて、問いかけ・質問・ヘルプ・班・資料・提出を使う。
+   * 「🪟 2画面で書く」でスライドを別のウィンドウに開き、マナビバは細い形（body.side）にする。どちらの形かは端末ごとに覚える */
+  var SIDE = false; try { SIDE = localStorage.getItem('manabiba_side') === '1'; } catch (e) {}
+  function sideApply() {
+    document.body.classList.toggle('side', SIDE);
+    var bar = $('sideBar'); if (!bar) { bar = document.createElement('div'); bar.id = 'sideBar'; bar.className = 'sidebar'; var w = document.querySelector('.wrap'); if (w) w.insertBefore(bar, w.children[1] || null); }
+    bar.hidden = !SIDE; if (!SIDE) return;
+    var t = H && H.today;
+    bar.innerHTML = '<div class="sbt"><b>🪟 2画面</b><span class="small muted">ノートはスライドで書きます</span><button class="lnk3" data-side="0">1画面に戻す</button></div>' +
+      '<div class="sbb">' + (t && t.noteUrl ? '<button class="btn pri" data-sideopen="1">📝 今日のノートを開く</button>' : '<span class="small muted">今日のノートはまだありません</span>') +
+      '<button class="btn" data-sidemat="1">📎 資料</button>' + (t && t.hasPage ? '<button class="btn" data-sidesub="1">📤 提出</button>' : '') + '</div>' +
+      '<details class="small"><summary class="muted">2つのウィンドウを左右に並べるには</summary>Chromebook：スライドのウィンドウで <b>Alt + [</b>（左半分）、マナビバのウィンドウで <b>Alt + ]</b>（右半分）。Windows：<b>Windows キー + ← / →</b>。iPad：Split View で並べます。</details>';
+  }
+  function sideOpenSlide() {
+    var t = H && H.today; if (!t || !t.noteUrl) { toast('今日のノートはまだありません'); return; }
+    var w = Math.round((screen.availWidth || 1280) * 0.66), h = screen.availHeight || 800;
+    var win = window.open(t.noteUrl, 'mnb_slide', 'left=0,top=0,width=' + w + ',height=' + h); // 左にスライド（ブラウザによってはタブで開く）
+    if (!win) window.open(t.noteUrl, '_blank');
+  }
+  document.addEventListener('click', function (e) {
+    var b = e.target.closest && e.target.closest('[data-side],[data-sideopen],[data-sidemat],[data-sidesub]'); if (!b) return;
+    var d = b.dataset;
+    if (d.side !== undefined) { SIDE = d.side === '1'; try { localStorage.setItem('manabiba_side', SIDE ? '1' : '0'); } catch (err) {} sideApply(); if (SIDE) { sideOpenSlide(); window.scrollTo(0, 0); } return; }
+    if (d.sideopen) { sideOpenSlide(); return; }
+    if (d.sidemat) { matOpen(); return; }
+    if (d.sidesub) { var sb = document.querySelector('#today [data-submit],#today [data-sub]'); if (sb) sb.click(); else { var td = $('today'); if (td) td.scrollIntoView({ behavior: 'smooth' }); } }
+  });
   /* 先生が配ったページ：開くまで出しておく（開いたら消す） */
   function showNewPg(np) {
     var b = $('newPg'), seen = ''; try { seen = localStorage.getItem('manabiba_newpg') || ''; } catch (e) {}
@@ -2241,6 +2327,7 @@
     b.innerHTML = '<div class="bar"><h2>' + (P.me ? 'あなたのノートをみんなに映しています' : '発表：' + esc(P.label)) + (P.pages > 1 ? '　<span class="small muted">' + (P.page + 1) + ' / ' + P.pages + '枚目</span>' : '') + '</h2><button class="btn small" data-psmall="1" style="margin-left:auto">' + (P.small ? '大きくする' : '小さくする') + '</button></div>' +
       (P.me && P.pages > 1 ? '<div class="bar"><button class="btn" data-pflip="' + (P.page - 1) + '"' + (P.page <= 0 ? ' disabled' : '') + '>◀ 前のページ</button><b>' + (P.page + 1) + ' / ' + P.pages + '枚目</b><button class="btn" data-pflip="' + (P.page + 1) + '"' + (P.page >= P.pages - 1 ? ' disabled' : '') + '>次のページ ▶</button><span class="small muted">押すと、みんなの画面も切り替わります</span></div>' : '') +
       (P.small ? '' : P.url ? '<img class="presimg" alt="発表しているノート" src="' + esc(P.url) + '" data-gbig="' + esc(P.url) + '"><p class="small muted">発表している人がノートを書き足すと、数秒ごとに新しくなります。押すと画面いっぱいに見られます。</p>' : '<p class="muted">画像を用意しています…</p>');
+    if (!P.me) b.insertAdjacentHTML('beforeend', '<div class="reacts"><span class="small muted">発表を聞いて：</span>' + REACT_K.map(function (k, i) { return '<button class="react' + (P.react === i ? ' on' : '') + '" data-react="' + i + '">' + k[0] + ' ' + k[1] + '</button>'; }).join('') + '<span class="small muted">（1つ選べます。もう一度押すと取り消し）</span></div>');
     if (!P.small && !P.me && P.shown !== P.label) b.scrollIntoView({ behavior: 'smooth', block: 'start' }); // 発表する人が変わったときだけ
     P.shown = P.label;
   }
