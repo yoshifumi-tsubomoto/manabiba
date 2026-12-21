@@ -15,7 +15,7 @@
  */
 
 const APP_NAME = 'マナビバ';
-const APP_VERSION = '0.5.3';
+const APP_VERSION = '0.5.4';
 // 新しい版のお知らせ：公開している版の情報（{ version, url, history: [{ version, date, notes }] }）。先生の画面が読んで、今の版より新しければ知らせる
 const VERSION_URL = 'https://yoshifumi-tsubomoto.github.io/manabiba/version.json';
 
@@ -2153,6 +2153,11 @@ function api_classHistory(cls) {
     if (m && !isNaN(sc)) { const b = (best[k] = best[k] || {}); b[e] = Math.max(b[e] || 0, sc / m); }
   });
   const abs = {}; readTable_('出欠').forEach(function (r) { if (ids[r['授業ID']] && String(r['欠席']).toUpperCase() === 'TRUE') abs[r['授業ID']] = (abs[r['授業ID']] || 0) + 1; });
+  // その日の共同学習（班メモ・送った問い・班のノート）があるか。日ごとに数える
+  const memoDay = {}, toiDay = {}, gsUnit = {};
+  readTable_('班メモ').forEach(function (r) { if (String(r['クラス']) === cls) { const k = r['単元ID'] + '|' + dayKey_(r['日時']); memoDay[k] = (memoDay[k] || 0) + 1; } });
+  readTable_('問い').forEach(function (r) { if (String(r['クラス']) === cls && r['送った日時']) { const k = dayKey_(r['送った日時']); toiDay[k] = (toiDay[k] || 0) + 1; } });
+  readTable_('班のスライド').forEach(function (r) { if (String(r['クラス']) === cls) gsUnit[r['単元ID']] = 1; });
   const sampleOrder = function (l) {
     const S = subs[l.id] || {}, em = Object.keys(S);
     const no = function (e) { return noOf[e] != null ? noOf[e] : 9999; };
@@ -2167,7 +2172,8 @@ function api_classHistory(cls) {
     return { id: l.id, cls: l.cls, n: l.n, date: l.date.getTime(), dateText: l.dateText, unitId: l.unitId, unitName: l.unitName,
       kind: l.hw ? 'hw' : l.home ? 'home' : 'lesson', goal: l.hw ? l.content : l.goal, content: l.hw ? '' : l.content, templateId: l.templateId, tpl: tplName[l.templateId] || '',
       plan: (l.plan || []).map(function (x) { return { name: x.name, done: !!x.done, src: x.src, tplId: x.tplId, pages: x.pages, fileId: x.fileId, pageId: x.pageId }; }),
-      deadline: l.deadline, reflect: l.reflect, submitted: sub, rated: Object.keys(rated[l.id] || {}).filter(function (e) { return (subs[l.id] || {})[e]; }).length, absent: abs[l.id] || 0,
+      deadline: l.deadline, reflect: l.reflect, submitted: sub,
+      collab: l.cls === cls && !l.hw ? { memo: memoDay[l.unitId + '|' + dayKey_(l.date)] || 0, toi: toiDay[dayKey_(l.date)] || 0, note: !!gsUnit[l.unitId] } : null, rated: Object.keys(rated[l.id] || {}).filter(function (e) { return (subs[l.id] || {})[e]; }).length, absent: abs[l.id] || 0,
       samples: withSamples ? sampleOrder(l) : [] };
   };
   return { cls: cls, drafts: draftsOf_(cls), count: students.filter(function (s) { return s.active !== false; }).length,
@@ -2249,6 +2255,29 @@ function unpageOne_(p, it) {
   if (pageSig_(sl, p.head) !== p.sig) throw new Error('書いたあとがあるので、ページを残しました');
   sl.remove();
   pres.saveAndClose();
+}
+/** 先生：終わった授業の、その日の共同学習。返す：{ cls, n, dateText, unitId, day, groups:[{ name, memos:[{ name, text, when, voice }], note }], toi:[{ id, text, type, count, when }] } */
+function api_lessonCollab(lessonId) {
+  requireTeacher_();
+  const l = lessons_().filter(function (x) { return x.id === lessonId; })[0]; if (!l) throw new Error('授業が見つかりません。');
+  const day = dayKey_(l.date), R = {}; loadRoster_().forEach(function (s) { R[s.email] = s.name; });
+  const gs = groupsOf_(l.cls, l.date).groups.map(function (g) { return { name: g.name, memos: [], note: !!groupSlideRow_(l.cls, l.unitId, g.name) }; });
+  const byName = {}; gs.forEach(function (g) { byName[g.name] = g; });
+  readTable_('班のスライド').forEach(function (r) { // その日の班の分け方にない班でも、班のノートがあれば出す
+    const gn = String(r['班']); if (String(r['クラス']) !== l.cls || r['単元ID'] !== l.unitId) return;
+    if (!byName[gn]) { byName[gn] = { name: gn, memos: [], note: true }; gs.push(byName[gn]); } else byName[gn].note = true;
+  });
+  readTable_('班メモ').forEach(function (r) {
+    if (String(r['クラス']) !== l.cls || r['単元ID'] !== l.unitId || dayKey_(r['日時']) !== day) return;
+    const at = r['日時'] instanceof Date ? r['日時'] : new Date(r['日時']), gn = String(r['班']);
+    if (!byName[gn]) { byName[gn] = { name: gn, memos: [], note: false }; gs.push(byName[gn]); }
+    byName[gn].memos.push({ name: R[String(r['メールアドレス']).toLowerCase()] || '', text: String(r['文面'] || ''), voice: String(r['声']).toUpperCase() === 'TRUE', at: at.getTime(), when: Utilities.formatDate(at, 'Asia/Tokyo', 'H:mm') });
+  });
+  gs.forEach(function (g) { g.memos.sort(function (a, b) { return a.at - b.at; }); });
+  const cnt = {}; readTable_('答え').forEach(function (a) { if (a['問いID']) cnt[a['問いID']] = (cnt[a['問いID']] || 0) + 1; });
+  const toi = readTable_('問い').filter(function (r) { return String(r['クラス']) === l.cls && r['送った日時'] && dayKey_(r['送った日時']) === day; }).map(toiRow_)
+    .sort(function (a, b) { return a.sentAt - b.sentAt; }).map(function (q) { return { id: q.id, text: q.text, type: q.type, count: cnt[q.id] || 0, when: Utilities.formatDate(new Date(q.sentAt), 'Asia/Tokyo', 'H:mm') }; });
+  return { cls: l.cls, n: l.n, home: l.home, dateText: l.dateText, unitId: l.unitId, unitName: l.unitName, day: day, groups: gs, toi: toi };
 }
 /** 先生：消す前に、何が消えるかを数える */
 function api_lessonDeleteInfo(lessonId) {
@@ -4029,6 +4058,10 @@ const DEFAULT_SCALES = [
 ];
 const MAX_SCALES_PER = 3;
 function scales_() {
+  // ものさしが1つもないとき（新しく入れたときなど）は、最初のものさしを入れる
+  if (!readTable_('ものさし').length) withLock_(function () {
+    if (!readTable_('ものさし').length) appendRows_('ものさし', DEFAULT_SCALES.map(function (x, i) { return { 'ものさしID': x[0], '名前': x[1], '選択肢': JSON.stringify(x[2].map(function (o) { return { label: o[0], pts: o[1] }; })), '並び順': i + 1 }; }));
+  });
   return readTable_('ものさし').map(function (r) {
     let o = []; try { o = JSON.parse(r['選択肢'] || '[]'); } catch (e) {}
     return { id: String(r['ものさしID']), name: String(r['名前']), opts: o, order: Number(r['並び順']) || 0 };
@@ -5790,18 +5823,25 @@ function api_gpLog(pageId) {
   return { ops: ops, names: gpNameMap_(ops, g.emails) };
 }
 /** 先生：クラスの班のノートの早送り（今の単元）。pageId がなければ、記録のある最初のページ。返す：{ pages:[{ id, n }], pageId, ops, names, aspect } */
-function api_gpLogT(cls, grp, pageId) {
-  requireTeacher_(); cls = String(cls || ''); grp = String(grp || '');
-  const unit = currentUnit_(cls); if (!unit) throw new Error('このクラスの単元がまだありません。');
+function api_gpLogT(cls, grp, pageId, unitId, day) {
+  requireTeacher_(); cls = String(cls || ''); grp = String(grp || ''); day = String(day || '');
+  const unit = unitId ? { id: String(unitId) } : currentUnit_(cls); if (!unit) throw new Error('このクラスの単元がまだありません。');
   const row = groupSlideRow_(cls, unit.id, grp); if (!row) throw new Error('この班のノートはまだありません。');
   const fileId = row['ファイルID'], has = {};
-  readTable_('手書き').forEach(function (r) { const k = String(r['ページID']); if (r['ファイルID'] === fileId && /\|\*log$/.test(k)) has[k.slice(0, -5)] = 1; });
+  readTable_('手書き').forEach(function (r) {
+    const k = String(r['ページID']); if (r['ファイルID'] !== fileId || !/\|\*log$/.test(k)) return;
+    if (day && dayKey_(r['更新日時']) < day) return; // その日より前に最後に書かれたページは、その日の動きがない
+    has[k.slice(0, -5)] = 1;
+  });
   const f = Slides.Presentations.get(fileId, { fields: 'pageSize,slides.objectId' });
-  const pages = (f.slides || []).map(function (x, i) { return { id: x.objectId, n: i + 1 }; }).filter(function (x) { return has[x.id]; });
-  pageId = String(pageId || ''); if (!has[pageId]) pageId = pages.length ? pages[0].id : '';
-  const ops = pageId ? gpLogOps_(fileId, pageId) : [];
+  let pages = (f.slides || []).map(function (x, i) { return { id: x.objectId, n: i + 1 }; }).filter(function (x) { return has[x.id]; });
+  const opsOf = {};
+  if (day) pages = pages.filter(function (x) { const o = gpLogOps_(fileId, x.id); opsOf[x.id] = o; return o.some(function (op) { return op.t && dayKey_(new Date(op.t)) === day; }); }); // その日に動きのあったページだけ
+  pageId = String(pageId || ''); if (!pages.some(function (x) { return x.id === pageId; })) pageId = pages.length ? pages[0].id : '';
+  const ops = pageId ? (opsOf[pageId] || gpLogOps_(fileId, pageId)) : [];
+  let from = 0; if (day) { from = ops.findIndex(function (op) { return op.t && dayKey_(new Date(op.t)) >= day; }); if (from < 0) from = ops.length; } // その日の最初の操作（ここから早送りする）
   const gg = groupsOf_(cls).groups.filter(function (x) { return x.name === grp; })[0];
-  return { pages: pages, pageId: pageId, ops: ops, names: gpNameMap_(ops, gg ? gg.emails : []), aspect: f.pageSize.height.magnitude / f.pageSize.width.magnitude };
+  return { pages: pages, pageId: pageId, ops: ops, from: from, names: gpNameMap_(ops, gg ? gg.emails : []), aspect: f.pageSize.height.magnitude / f.pageSize.width.magnitude };
 }
 /** 先生：早送りの中の写真（班で共有したもの・マナビバで置いたもの） */
 function api_gpImgT(cls, grp, ref) {

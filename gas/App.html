@@ -547,6 +547,12 @@
   .nudgebox{background:var(--ng-soft);color:var(--ng);border:1px solid var(--ng);border-radius:12px;padding:10px 14px;margin-bottom:12px;display:flex;flex-direction:column;gap:6px}.nudgebox .row{display:flex;align-items:center;gap:8px;flex-wrap:wrap}.nudgebox .row b{color:var(--ng)}
   .hthumb.nosample{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;cursor:default;border-style:dashed;color:var(--muted);text-align:center}.hthumb.nosample img{opacity:.55;height:96px;width:auto}
   .plans{display:flex;flex-direction:column;gap:6px;margin-top:6px}
+  .cchips{display:flex;gap:4px;flex-wrap:wrap;margin-top:4px}.cchip{border:1px solid var(--line);background:var(--surface);border-radius:999px;padding:1px 8px;font-size:12px;cursor:pointer;color:var(--ink)}.cchip:hover{border-color:var(--accent)}.cchip.off{opacity:.45}
+  .cbwrap{position:fixed;inset:0;z-index:55;background:rgba(10,15,18,.55);display:flex;align-items:flex-start;justify-content:center;padding:24px 12px;overflow:auto}
+  .cbbox{background:var(--bg);border-radius:14px;width:min(1200px,100%);box-shadow:0 10px 40px rgba(0,0,0,.3)}.cbhd{display:flex;gap:10px;align-items:center;flex-wrap:wrap;padding:12px 14px;border-bottom:1px solid var(--line)}.cbbody{padding:14px}
+  .cbhd .seg{display:flex;border:1px solid var(--line);border-radius:8px;overflow:hidden}.cbhd .seg button{border:0;background:var(--surface);padding:6px 12px;cursor:pointer;font:inherit}.cbhd .seg button.on{background:var(--accent);color:var(--accent-ink)}
+  .cbcols{display:grid;grid-template-columns:repeat(auto-fill,minmax(240px,1fr));gap:10px}.cbcol{background:var(--surface);border:1px solid var(--line);border-radius:10px;padding:8px 10px}.cbcol h3{margin:0 0 6px;font-size:16px}.cbmemo{border-left:3px solid var(--accent);padding:2px 8px;margin:6px 0}
+  .cblist{display:flex;flex-direction:column;gap:6px}.cbq{display:flex;gap:10px;align-items:center;text-align:left;background:var(--surface);border:1px solid var(--line);border-radius:10px;padding:8px 12px;cursor:pointer;font:inherit;color:inherit}.cbq:hover{border-color:var(--accent)}.cbq b{flex:1}.cbq .go{color:var(--accent);white-space:nowrap}
   .psec{background:var(--surface);border-radius:14px;padding:12px 14px;margin-bottom:14px;border:1px solid var(--line)}.psh{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:6px}.psh h2{margin:0;font-size:18px}.psi{font-size:18px}
   .sec-plan{border:2px dashed #7fb0c8;background:#f4f9fc}.sec-plan .psh h2{color:#1d6a86}
   .sec-now{border:2px solid #e0a100;background:#fffbea}.sec-now .psh h2{color:#8a5d00}
@@ -3824,20 +3830,21 @@
   var RP = null, INK_IMGFN = null;
   function rpOpen(o) {
     rpClose();
-    RP = { ops: [], names: {}, i: 0, sp: 1, tint: true, cls: o.cls, grp: o.grp, pageId: o.pageId || '', aspect: o.aspect || 0.5625, loading: true, me: o.me };
+    RP = { ops: [], names: {}, i: 0, sp: 1, tint: true, cls: o.cls, grp: o.grp, unitId: o.unitId || '', day: o.day || '', pageId: o.pageId || '', aspect: o.aspect || 0.5625, loading: true, me: o.me };
     if (o.cls) INK_IMGFN = function (ref) { return call('api_gpImgT', RP ? RP.cls : '', RP ? RP.grp : '', ref); };
     var d = document.createElement('div'); d.id = 'rp'; d.className = 'rp'; document.body.appendChild(d);
     rpLoad(RP.pageId);
   }
   function rpLoad(pageId) {
     var R = RP; R.loading = true; R.play = false; rpRender();
-    (R.cls ? call('api_gpLogT', R.cls, R.grp, pageId) : call('api_gpLog', pageId)).then(function (d) {
+    (R.cls ? call('api_gpLogT', R.cls, R.grp, pageId, R.unitId, R.day) : call('api_gpLog', pageId)).then(function (d) {
       if (RP !== R) return;
       R.ops = d.ops || []; R.names = d.names || {}; R.loading = false; R.i = R.ops.length;
       if (d.pages) { R.pages = d.pages; R.pageId = d.pageId; }
       if (d.aspect) R.aspect = d.aspect;
       R.PW = 1000; R.PH = Math.round(1000 * R.aspect);
-      rpRender(); if (R.ops.length) { R.i = 0; rpPlay(true); }
+      if (R.day && d.pages && !d.pages.length) R.err = 'この日に書かれたページはありません。';
+      rpRender(); if (R.ops.length) { R.i = d.from > 0 && d.from < R.ops.length ? d.from : 0; rpPlay(true); } // 日を選んだときは、その日の最初の操作から
     }).catch(function (err) { if (RP !== R) return; R.loading = false; R.err = err.message; rpRender(); });
   }
   function rpClose() { if (RP) { clearTimeout(RP.t); RP = null; } INK_IMGFN = null; var d = document.getElementById('rp'); if (d) d.remove(); }
@@ -4425,7 +4432,7 @@
       var dn = l.plan.filter(function (x) { return x.done; }).map(function (x) { return x.name; });
       var dup = l.kind === 'lesson' && perDay[l.dateText] > 1;
       var ed = l.kind !== 'hw' ? '<div class="hedit"><button class="lnk3" data-hedit="' + esc(l.id) + '">直す</button><button class="lnk3" data-hdel="' + esc(l.id) + '">消す</button></div>' : '';
-      return '<tr class="' + (l.kind !== 'lesson' ? 'hk' : '') + (dup ? ' dup' : '') + '"><td><b>' + kindLabel(l) + '</b>' + ed + '</td><td>' + esc(l.dateText) + (dup ? '<div class="dupmark" title="同じ日に授業が2つあります。2回始めてしまったときは、片方を「消す」で消せます">同じ日に' + perDay[l.dateText] + 'つ</div>' : '') + '</td><td>' + (l.goal ? esc(l.goal) : '<span class="muted">（課題なし）</span>') + (l.content ? '<div class="small muted">' + esc(l.content) + '</div>' : '') + '</td><td>' + sampleThumb(l) + '</td><td>' + esc(l.tpl || (l.kind === 'hw' ? '写真' : '—')) + '</td><td class="small">' + (dn.length ? esc(dn.join('、')) : '—') + '</td><td>' + subLabel(l, H.count) + '</td></tr>' +
+      return '<tr class="' + (l.kind !== 'lesson' ? 'hk' : '') + (dup ? ' dup' : '') + '"><td><b>' + kindLabel(l) + '</b>' + ed + '</td><td>' + esc(l.dateText) + (dup ? '<div class="dupmark" title="同じ日に授業が2つあります。2回始めてしまったときは、片方を「消す」で消せます">同じ日に' + perDay[l.dateText] + 'つ</div>' : '') + '</td><td>' + (l.goal ? esc(l.goal) : '<span class="muted">（課題なし）</span>') + (l.content ? '<div class="small muted">' + esc(l.content) + '</div>' : '') + collabChips(l) + '</td><td>' + sampleThumb(l) + '</td><td>' + esc(l.tpl || (l.kind === 'hw' ? '写真' : '—')) + '</td><td class="small">' + (dn.length ? esc(dn.join('、')) : '—') + '</td><td>' + subLabel(l, H.count) + '</td></tr>' +
         (T.hEdit && T.hEdit.id === l.id ? '<tr class="hform"><td colspan="7">' + histEditForm(l) + '</td></tr>' : '') +
         (T.hDel && T.hDel.id === l.id ? '<tr class="hform"><td colspan="7">' + histDelForm(l) + '</td></tr>' : '');
     };
@@ -4439,7 +4446,7 @@
       sec2 = '<section class="psec sec-now" id="nowsec"><div class="psh"><span class="psi">🟡</span><h2>いまの授業</h2><span class="small muted">日付が変わると「終わった授業」に移ります</span></div>' +
         (T.lackH || '') + '<div class="nowgrid"><div class="nowmain">' +
           '<div class="nowtitle"><b class="nown">' + kindLabel(L) + '</b><span class="muted">' + esc(L.dateText) + '</span>' + (perDay[L.dateText] > 1 ? '<span class="dupmark">同じ日に' + perDay[L.dateText] + 'つ</span>' : '') + '</div>' +
-          '<div class="nowgoal">' + (L.goal ? esc(L.goal) : '<span class="muted">（課題なし）</span>') + '</div>' + (L.content ? '<div class="small muted">' + esc(L.content) + '</div>' : '') +
+          '<div class="nowgoal">' + (L.goal ? esc(L.goal) : '<span class="muted">（課題なし）</span>') + '</div>' + (L.content ? '<div class="small muted">' + esc(L.content) + '</div>' : '') + collabChips(L) +
           '<div class="bar small"><span>その日のページ：' + esc(L.tpl || '—') + '</span>' + subLabel(L, H.count) + '<span class="hedit"><button class="lnk3" data-hedit="' + esc(L.id) + '">直す</button><button class="lnk3" data-hdel="' + esc(L.id) + '">消す</button></span></div>' +
           (T.hEdit && T.hEdit.id === L.id ? histEditForm(L) : '') + (T.hDel && T.hDel.id === L.id ? histDelForm(L) : '') +
           '<div class="todayx">' + planPanel(c) + '</div>' +
@@ -4460,6 +4467,52 @@
     return sec1 + sec2 + sec3;
   }
   document.addEventListener('click', function (e) { if (e.target.closest('[data-plansec]')) { T.planSec = !T.planSec; render(); } });
+  /* ===== その日の共同学習：終わった授業の行から、その日の班のノート・班メモ・問いを開く ===== */
+  function collabChips(l) {
+    var C = l.collab; if (!C) return '';
+    var chip = function (k, on, label) { return '<button class="cchip' + (on ? '' : ' off') + '" data-collab="' + esc(l.id) + '" data-ck="' + k + '"' + (on ? '' : ' title="この日はありません"') + '>' + label + '</button>'; };
+    return '<div class="cchips">' + (C.note ? chip('note', true, '👥 班のノート') : '') + chip('memo', C.memo > 0, '💬 班メモ' + (C.memo ? ' ' + C.memo : '')) + chip('toi', C.toi > 0, '❓ 問い' + (C.toi ? ' ' + C.toi : '')) + '</div>';
+  }
+  var CB = null; // { id, tab, data, names, err }
+  function cbOpen(id, tab) {
+    CB = { id: id, tab: tab, data: null, names: CB ? CB.names : true };
+    var d = $('collab'); if (!d) { d = document.createElement('div'); d.id = 'collab'; d.className = 'cbwrap'; document.body.appendChild(d); }
+    cbRender();
+    call('api_lessonCollab', id).then(function (r) { if (CB && CB.id === id) { CB.data = r; cbRender(); } }).catch(function (err) { if (CB && CB.id === id) { CB.err = err.message; cbRender(); } });
+  }
+  function cbClose() { CB = null; var d = $('collab'); if (d) d.remove(); }
+  function cbRender() {
+    var d = $('collab'); if (!d || !CB) return; var D = CB.data;
+    var nm = function (n) { return CB.names ? esc(n || '') : '●●'; };
+    var head = '<div class="cbhd"><b>' + (D ? (D.home ? '家庭学習' : '第' + D.n + '時') + '（' + esc(D.dateText) + '）の共同学習' : 'その日の共同学習') + '</b>' +
+      '<div class="seg">' + [['note', '👥 班のノート'], ['memo', '💬 班メモ'], ['toi', '❓ 問い']].map(function (x) { return '<button class="' + (CB.tab === x[0] ? 'on' : '') + '" data-cbtab="' + x[0] + '">' + x[1] + '</button>'; }).join('') + '</div>' +
+      '<button class="btn small" data-cbnames="1">' + (CB.names ? '名前を隠す（映すとき）' : '名前を出す') + '</button><button class="btn small" data-cbclose="1" style="margin-left:auto">閉じる</button></div>';
+    var body;
+    if (CB.err) body = '<div class="ngbox">' + esc(CB.err) + '</div>';
+    else if (!D) body = '<p class="muted">読み込んでいます…</p>';
+    else if (CB.tab === 'memo') {
+      var gm = D.groups.filter(function (g) { return g.memos.length; });
+      body = gm.length ? '<div class="cbcols">' + gm.map(function (g) { return '<div class="cbcol"><h3>' + esc(g.name) + '<span class="small muted"> ' + g.memos.length + '件</span></h3>' + g.memos.map(function (m) { return '<div class="cbmemo"><div class="small muted">' + nm(m.name) + '・' + esc(m.when) + (m.voice ? ' 🎤' : '') + '</div>' + esc(m.text) + '</div>'; }).join('') + '</div>'; }).join('') + '</div>' : '<p class="muted">この日の班メモはありません。</p>';
+    } else if (CB.tab === 'toi') {
+      body = D.toi.length ? '<div class="cblist">' + D.toi.map(function (q) { return '<button class="cbq" data-cbtoi="' + esc(q.id) + '"><span class="small muted">' + esc(q.when) + ' ・ ' + esc({ pick: '選ぶ', text: '文字', note: 'ノート', obs: '気づきを集める' }[q.type] || q.type) + ' ・ 答え ' + q.count + '</span><b>' + esc(q.text || '（文なし）') + '</b><span class="go">開く →</span></button>'; }).join('') + '</div><p class="small muted">開くと「問いかけ」の答えの画面（場面ごと・座席・名前を出す・映す）で見られます。</p>' : '<p class="muted">この日に送った問いはありません。</p>';
+    } else {
+      var gn = D.groups.filter(function (g) { return g.note; });
+      body = gn.length ? '<div class="cblist">' + gn.map(function (g) { return '<button class="cbq" data-cbrp="' + esc(g.name) + '"><b>' + esc(g.name) + '班のノート</b><span class="small muted">この日に書かれたページを、この日の最初から早送りで見ます</span><span class="go">⏩ 早送り →</span></button>'; }).join('') + '</div>' : '<p class="muted">この単元の班のノートはありません。</p>';
+    }
+    d.innerHTML = '<div class="cbbox">' + head + '<div class="cbbody">' + body + '</div></div>';
+  }
+  document.addEventListener('click', function (e) {
+    var b = e.target.closest('[data-collab],[data-cbtab],[data-cbclose],[data-cbnames],[data-cbtoi],[data-cbrp]'); if (!b) { if (CB && e.target.id === 'collab') cbClose(); return; }
+    var d = b.dataset;
+    if (d.collab) { cbOpen(d.collab, d.ck); return; }
+    if (!CB) return;
+    if (d.cbclose) { cbClose(); return; }
+    if (d.cbtab) { CB.tab = d.cbtab; cbRender(); return; }
+    if (d.cbnames) { CB.names = !CB.names; cbRender(); return; }
+    if (d.cbtoi) { var D = CB.data; cbClose(); TQ.cls = D.cls; TQ.init = null; TQ.id = d.cbtoi; TQ.data = null; TQ.view = 'ans'; TQ.seat = false; TQ.names = true; teachShow('toi'); return; }
+    if (d.cbrp) { var D2 = CB.data; rpOpen({ cls: D2.cls, grp: d.cbrp, unitId: D2.unitId, day: D2.day }); return; }
+  });
+  document.addEventListener('keydown', function (e) { if (e.key === 'Escape' && CB && !document.getElementById('rp')) cbClose(); });
   /* ===== 始めた授業を直す・消す（終わった授業の表から） ===== */
   function histEditForm(l) {
     var E = T.hEdit, units = (T.init.units || []);
@@ -5304,7 +5357,7 @@
   function hwView() {
     if (!T.hwFilt) try { T.hwFilt = JSON.parse(localStorage.getItem('mnb_hwfilt') || 'null'); } catch (err) {}
     var d = T.init, f = T.hwf = T.hwf || { classes: {}, form: '写真', pages: null, content: '', deadline: '', scales: ['SSTAMP'], toGrade: false, kanten: (d.kanten || [])[0] || '', lateDays: '7', latePenalty: '1' };
-    if (!T.scales) { T.scales = 'loading'; call('api_scales').then(function (l) { T.scales = l; render(); }).catch(function () { T.scales = []; }); }
+    if (!T.scales) { T.scales = 'loading'; call('api_scales').then(function (l) { T.scales = l; render(); }).catch(function (err) { T.scales = []; T.scalesErr = err.message; render(); }); }
     var SC = Array.isArray(T.scales) ? T.scales : [];
     if (!f.deadline) { var dt = new Date(Date.now() + 86400000); f.deadline = dt.getFullYear() + '-' + String(dt.getMonth() + 1).padStart(2, '0') + '-' + String(dt.getDate()).padStart(2, '0'); }
     // 宿題を出すのは教師用（授業中に評価の画面を開かなくてよいように）。評価用には、出した宿題の一覧（点検へ進む）だけを置く
@@ -5317,7 +5370,7 @@
             : '<button class="btn small" data-hwfix="1" title="選んだページを写して、スライドで直してから配ります（元のテンプレートは変わりません）">✎ 直してから配る</button>') : '<span class="small muted">テンプレートか、先生のスライドから選びます</span>') + '</div>' : '') + '</div>' +
       '<label for="hwc">内容</label><input type="text" id="hwc" value="' + esc(f.content) + '" placeholder="' + (f.form === '写真' ? '例：ワーク p.12〜13' : f.form === 'ページ' ? '例：前線の通過と天気のまとめ' : '例：自由研究のレポート') + '">' +
       '<label for="hwd">締切</label><input type="date" id="hwd" value="' + esc(f.deadline) + '" style="max-width:200px">' +
-      '<label>ものさし</label><div><div class="chips">' + (SC.length ? SC.map(function (x) { var i = f.scales.indexOf(x.id); return '<button class="chip ' + (i >= 0 ? 'on' : '') + '" data-hwsc="' + esc(x.id) + '" title="' + esc(x.opts.map(function (o) { return o.label + ' ' + o.pts; }).join('　')) + '">' + (i >= 0 ? (i + 1) + '. ' : '') + esc(x.name) + '</button>'; }).join('') : '<span class="small muted">読み込んでいます…</span>') + '</div>' +
+      '<label>ものさし</label><div><div class="chips">' + (SC.length ? SC.map(function (x) { var i = f.scales.indexOf(x.id); return '<button class="chip ' + (i >= 0 ? 'on' : '') + '" data-hwsc="' + esc(x.id) + '" title="' + esc(x.opts.map(function (o) { return o.label + ' ' + o.pts; }).join('　')) + '">' + (i >= 0 ? (i + 1) + '. ' : '') + esc(x.name) + '</button>'; }).join('') : '<span class="small muted">' + (T.scales === 'loading' ? '読み込んでいます…' : 'ものさしを読めませんでした' + (T.scalesErr ? '（' + esc(T.scalesErr) + '）' : '') + '。画面を開き直してください') + '</span>') + '</div>' +
         '<div class="small muted">押した順に3つまで。いくつか選ぶと合計が点になります。あとから評価の画面で変えられます。ものさしを作る・直すのは評価の画面の「変える・作る」から。</div></div>' +
       '<label>締切のあと</label><div class="bar small"><label>締切後も <input type="number" id="hwld" min="0" value="' + esc(f.lateDays) + '" style="width:64px"> 日まで受け付ける</label><span class="muted">（0＝締切で終わり、空欄＝いつまでも）</span>' +
         '<label>遅れたら <input type="number" id="hwlp" min="0" value="' + esc(f.latePenalty) + '" style="width:56px"> 点減らす（成績のとき）</label></div>' +
