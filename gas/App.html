@@ -620,7 +620,7 @@
   .cbcols{display:grid;grid-template-columns:repeat(auto-fill,minmax(240px,1fr));gap:10px}.cbcol{background:var(--surface);border:1px solid var(--line);border-radius:10px;padding:8px 10px}.cbcol h3{margin:0 0 6px;font-size:16px}.cbmemo{border-left:3px solid var(--accent);padding:2px 8px;margin:6px 0}
   .cblist{display:flex;flex-direction:column;gap:6px}.cbq{display:flex;gap:10px;align-items:center;text-align:left;background:var(--surface);border:1px solid var(--line);border-radius:10px;padding:8px 12px;cursor:pointer;font:inherit;color:inherit}.cbq:hover{border-color:var(--accent)}.cbq b{flex:1}.cbq .go{color:var(--accent);white-space:nowrap}
   .psec{background:var(--surface);border-radius:14px;padding:12px 14px;margin-bottom:14px;border:1px solid var(--line)}.psh{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:6px}.psh h2{margin:0;font-size:18px}.psi{font-size:18px}
-  .sec-plan{border:2px dashed #7fb0c8;background:#f4f9fc}.sec-plan .psh h2{color:#1d6a86}
+  .sec-plan{border:2px dashed #7fb0c8;background:#f4f9fc}.lackbar{display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px;background:#fff8c5;border:1px solid #d4a72c;border-radius:8px;padding:8px 12px;margin:4px 0 10px;font-weight:700}.lackbar .small{font-weight:400}.sec-plan .psh h2{color:#1d6a86}
   .sec-now{border:2px solid #e0a100;background:#fffbea}.sec-now .psh h2{color:#8a5d00}
   .sec-done{border:2px solid #c9d2d6;background:#f6f8f9}.sec-done .psh h2{color:#4a5a61}
   .nowgrid{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:14px;align-items:start}@media (max-width:760px){.nowgrid{grid-template-columns:1fr}}
@@ -4674,6 +4674,15 @@
   }
   /* 授業の画面は、上から「次の授業（予定）」「いまの授業」「終わった授業」の3つのまとまり。
    * 授業中は、予定を1行にたたみ、いまの授業が画面の上のほうに来るようにする */
+  /* 次の授業の単元のノートを、まだ持っていない生徒がいるときだけ、予定の上に「今すぐ配る」を出す（開始のときに待たずにすむ） */
+  function noteLackBar() {
+    var d = T.init, c = d.classes.filter(function (x) { return x.cls === T.cls; })[0]; if (!c) return '';
+    var uid = T.unitId || ((draftsNow()[0] || {}).unitId), u = d.units.filter(function (x) { return x.id === uid; })[0]; if (!u) return '';
+    var lack = c.count - ((u.notes || {})[T.cls] || 0); if (lack <= 0) return '';
+    if (T.dist && !T.dist.done) return '<div class="lackbar">📒 「' + esc(u.name) + '」のノートを配っています… ' + T.dist.count + ' / ' + T.dist.total + '人</div>';
+    return '<div class="lackbar">📒 「' + esc(u.name) + '」のノートを、まだ ' + esc(T.cls) + ' の ' + lack + '人が持っていません' +
+      '<button class="btn small pri" data-dist="' + esc(u.id) + '" data-dcls="' + esc(T.cls) + '">今すぐ配る</button><span class="small muted">配らなくても、この単元の最初の授業を開始すると配ります</span></div>';
+  }
   function histPanel(c, plans, pre) {
     var H = T.hist[T.cls];
     var started = !!(c.last && c.last.today);
@@ -4681,7 +4690,7 @@
     var planOpen = !started || T.planSec;
     var sec1 = '<section class="psec sec-plan"><div class="psh"><span class="psi">📝</span><h2>次の授業（予定）</h2>' +
       (started ? '<button class="lnk3" data-plansec="1">' + (planOpen ? '▲ たたむ' : '次の授業を準備する ▸（予定 ' + nd + 'つ）') + '</button>' : '<span class="small muted">' + esc(T.cls) + ' ・ 予定 ' + nd + 'つ</span>') + '</div>' +
-      (planOpen ? (pre || '') + (started ? '' : T.lackH || '') + plans : '') + '</section>';
+      (planOpen ? noteLackBar() + (pre || '') + (started ? '' : T.lackH || '') + plans : '') + '</section>';
     if (!H || H === 'loading') { loadHist(T.cls); return sec1 + '<section class="psec sec-done"><div class="psh"><span class="psi">📚</span><h2>終わった授業</h2></div><p class="muted small">読み込んでいます…</p></section>'; }
     var today = started ? H.lessons.filter(function (l) { return l.id === c.last.id; })[0] : null;
     var todayStr = new Date().toDateString();
@@ -4801,6 +4810,7 @@
       '<li>生徒のノートのその日のページ（' + f.pages + '人分）を消します。<b>手書きや書き込みがあるページは消さずに残します。</b></li>' +
       (has ? '<li class="warn">この授業には <b>提出 ' + f.submitted + '人・評価 ' + f.rated + '人</b> があります。</li>' : '<li>提出・評価はありません。</li>') + '</ul>' +
       (has ? '<label class="small"><input id="hd_force" type="checkbox"> 提出と評価も消す（もとに戻せません）</label><br>' : '') +
+      (l.kind === 'lesson' ? '<label class="small"><input id="hd_plan" type="checkbox"' + (f.later ? '' : ' checked') + '> 予定に戻す（間違って始めたとき。同じ内容が「次に始める」に戻り、あとで始め直せます）</label><br>' : '') +
       (f.later ? '<label class="small"><input id="hd_shift" type="checkbox" checked> あとの授業（' + f.later + 'つ）の時数を1つずつ詰める（配ったページの見出しも直す）</label>' : '') +
       '<div class="bar" style="margin-top:8px"><button class="btn danger" data-hdelgo="' + esc(l.id) + '"' + (D.busy ? ' disabled' : '') + '>' + (D.busy ? '消しています…' : '消す') + '</button><button class="btn" data-hclose="1">やめる</button></div></div>';
   }
@@ -4828,10 +4838,10 @@
       return;
     }
     if (d.hdelgo) {
-      var force = !!($('hd_force') && $('hd_force').checked), shift = !!($('hd_shift') && $('hd_shift').checked), f = T.hDel.info;
+      var force = !!($('hd_force') && $('hd_force').checked), shift = !!($('hd_shift') && $('hd_shift').checked), toPlan = !!($('hd_plan') && $('hd_plan').checked), f = T.hDel.info;
       if ((f.submitted || f.rated) && !force) { toast('提出・評価があります。消すときは「提出と評価も消す」にチェックを入れてください'); return; }
       T.hDel.busy = true; render();
-      call('api_lessonDelete', d.hdelgo, { force: force, shift: shift }).then(function (r) {
+      call('api_lessonDelete', d.hdelgo, { force: force, shift: shift, toPlan: toPlan }).then(function (r) {
         T.hDel = { id: d.hdelgo, info: f, job: { count: 0, total: r.total || 0, errors: [], done: !r.total } }; render();
         if (!r.total) { toast('消しました'); return; }
         return runJobs(r.jobIds, function (st) { if (!T.hDel) return; T.hDel.job = { count: st.count, total: r.total, errors: st.errors, errorCount: st.errorCount, done: st.done }; render(); });

@@ -15,7 +15,7 @@
  */
 
 const APP_NAME = 'マナビバ';
-const APP_VERSION = '0.5.13';
+const APP_VERSION = '0.5.14';
 // 新しい版のお知らせ：公開している版の情報（{ version, url, history: [{ version, date, notes }] }）。先生の画面が読んで、今の版より新しければ知らせる
 const VERSION_URL = 'https://yoshifumi-tsubomoto.github.io/manabiba/version.json';
 
@@ -2385,6 +2385,10 @@ function api_lessonDelete(lessonId, o) {
     ['ノートページ', '書き込み', '出欠', '宿題の非表示', '督促', 'ひとこと'].concat(o.force ? ['提出', '評価'] : []).forEach(function (t) {
       try { deleteWhere_(t, function (r) { return r['授業ID'] === lessonId; }); } catch (e) {}
     });
+    if (o.toPlan && !l.home) { // 間違って始めたとき：同じ内容を予定のいちばん上（次に始める）に戻す
+      const mine = draftsOf_(l.cls);
+      appendRows_('授業の予定', [draftRow_({ unitId: l.unitId, goal: l.goal, templateId: l.templateId, deadline: l.deadline, reflect: l.reflect, plan: l.plan }, l.cls, newId_('P'), (mine.length ? mine[0].order : 1) - 1)]);
+    }
     if (o.shift && !l.home) lessons_().filter(function (x) { return x.cls === l.cls && !x.hw && !x.home && x.n > l.n; }).forEach(function (x) {
       updateOnly_('授業記録', ['授業ID'], { '授業ID': x.id, '時数': x.n - 1 });
       shifted.push({ id: x.id, from: lessonHeadOf_(x), to: { n: x.n - 1, date: lessonHeadOf_(x).date, goal: x.goal || '' } });
