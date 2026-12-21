@@ -1,7 +1,16 @@
 {
-  "version": "0.5.6",
+  "version": "0.5.7",
   "url": "https://github.com/yoshifumi-tsubomoto/manabiba/blob/main/guide/03-koushin.md",
   "history": [
+    {
+      "version": "0.5.7",
+      "date": "2026-12-21",
+      "notes": [
+        "「気づきを集める」の付箋を、AI で箱に分けられるようにしました（セットアップの画面の「5. AI」で「AI を使う」にしたときだけ出ます）",
+        "AI の方法は2つ：Gemini（学校のアカウントのチャットに手で渡す。追加の費用なし）と、Claude API（自動。API キーが必要。1か月の上限を決められる）",
+        "AI に渡すのは付箋の文と種類だけで、名前は渡しません。1〜2人だけの考えは「少数だけど大事かも」の箱に残します"
+      ]
+    },
     {
       "version": "0.5.6",
       "date": "2026-12-21",

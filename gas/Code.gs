@@ -15,7 +15,7 @@
  */
 
 const APP_NAME = 'マナビバ';
-const APP_VERSION = '0.5.6';
+const APP_VERSION = '0.5.7';
 // 新しい版のお知らせ：公開している版の情報（{ version, url, history: [{ version, date, notes }] }）。先生の画面が読んで、今の版より新しければ知らせる
 const VERSION_URL = 'https://yoshifumi-tsubomoto.github.io/manabiba/version.json';
 
@@ -5578,6 +5578,119 @@ function toiBoxes_(list) {
   return (Array.isArray(list) ? list : []).map(function (c) { return { t: String((c && c.t) || '').trim().slice(0, 20) }; })
     .filter(function (c) { if (!c.t || seen[c.t]) return false; seen[c.t] = 1; return true; }).slice(0, 8);
 }
+/* ===== AI（なくてもよい）：初期設定で「AIを使う」にしたときだけ出す（ココデマルの「AI 読み取り」と同じ考え方） =====
+ * 方法は2つ。gemini：頼み方の文をコピーして、学校のアカウントの Gemini のチャットに手で渡し、答えを貼り戻す（追加の費用なし）。
+ *            claude：Claude API に自動で送る（APIキーが必要。使った分だけキーの持ち主に請求。1か月の上限を決められる）。
+ * 設定：「AIを使う」（TRUE/空）・「AIの方法」・「AIのモデル」・「AIの上限（円）」。APIキーはスクリプトのプロパティ ANTHROPIC_API_KEY にだけ置く（シートにも画面にも出さない）。
+ * 送るのは付箋の文と種類だけ（名前・メールアドレスは送らない）。先生が押したときだけ送る。 */
+const AI_MODELS = { 'claude-opus-5-5': [4, 20], 'claude-sonnet-5-5': [2, 10], 'claude-haiku-5-5': [0.1, 0.5] }; // 100万トークンあたりの値段（ドル）：入力・出力
+const AI_YEN = 150; // 1ドルの目安
+function aiCfg_() {
+  const P = PropertiesService.getScriptProperties(), model = String(getSetting_('AIのモデル') || '');
+  return { on: String(getSetting_('AIを使う') || '').toUpperCase() === 'TRUE', method: String(getSetting_('AIの方法') || '') === 'claude' ? 'claude' : 'gemini',
+    model: AI_MODELS[model] ? model : 'claude-opus-5-5', cap: Number(getSetting_('AIの上限（円）')) || 0, hasKey: !!P.getProperty('ANTHROPIC_API_KEY'),
+    used: Math.round(Number(P.getProperty('ai_yen_' + Utilities.formatDate(new Date(), 'Asia/Tokyo', 'yyyyMM'))) || 0) };
+}
+function api_getAi() { requireTeacher_(); return aiCfg_(); }
+/** 先生：AIの設定。o：{ on, method, model, cap, key（入れたときだけ変える。'-' で消す） } */
+function api_setAi(o) {
+  requireTeacher_();
+  o = o || {};
+  const P = PropertiesService.getScriptProperties(), key = String(o.key || '').trim();
+  if (key === '-') P.deleteProperty('ANTHROPIC_API_KEY');
+  else if (key) { if (!/^sk-ant-[A-Za-z0-9_\-]{20,}$/.test(key)) throw new Error('APIキーの形が違います（sk-ant- で始まります）。'); P.setProperty('ANTHROPIC_API_KEY', key); }
+  setSetting_('AIを使う', o.on ? 'TRUE' : '');
+  setSetting_('AIの方法', o.method === 'claude' ? 'claude' : 'gemini');
+  if (AI_MODELS[o.model]) setSetting_('AIのモデル', o.model);
+  setSetting_('AIの上限（円）', Math.max(0, Math.round(Number(o.cap) || 0)));
+  return aiCfg_();
+}
+/** Claude を1回呼ぶ（Messages API。構造化出力で JSON を返させる）。使った額を月ごとに足し、上限を超えていれば呼ばない。返す：解析した JSON */
+function aiCall_(system, user, schema, maxTokens) {
+  const C = aiCfg_(), P = PropertiesService.getScriptProperties(), key = P.getProperty('ANTHROPIC_API_KEY');
+  if (!key) throw new Error('AIのAPIキーが入っていません（セットアップの画面の「AI」）。');
+  if (C.cap && C.used >= C.cap) throw new Error('今月の AI の利用額が上限（' + C.cap + '円）に達しました。セットアップの画面で上限を変えられます。');
+  const body = { model: C.model, max_tokens: maxTokens || 16000, system: system, messages: [{ role: 'user', content: user }], output_config: { effort: 'low' } };
+  if (schema) body.output_config.format = { type: 'json_schema', schema: schema };
+  const headers = { 'x-api-key': key, 'anthropic-version': '2026-10-21' };
+  if (C.model !== 'claude-haiku-5-5') { body.fallbacks = 'default'; headers['anthropic-beta'] = 'server-side-fallback-2026-07-01'; } // 安全のための判定で断られたときは、サーバーが別のモデルでやり直す
+  const res = UrlFetchApp.fetch('https://api.anthropic.com/v1/messages', { method: 'post', contentType: 'application/json', muteHttpExceptions: true, payload: JSON.stringify(body), headers: headers });
+  const code = res.getResponseCode(); let r = null; try { r = JSON.parse(res.getContentText()); } catch (e) {}
+  if (code !== 200 || !r) {
+    const msg = r && r.error ? r.error.message : res.getContentText().slice(0, 200);
+    if (code === 401) throw new Error('AIのAPIキーが正しくありません。');
+    if (code === 429 || code === 529) throw new Error('AIが混み合っています。少し待ってからもう一度押してください。');
+    throw new Error('AIに頼めませんでした（' + code + '）：' + msg);
+  }
+  const u = r.usage || {}, pr = AI_MODELS[C.model], yen = ((Number(u.input_tokens) || 0) * pr[0] + (Number(u.output_tokens) || 0) * pr[1]) / 1e6 * AI_YEN; // 使った額の目安（この学校のマナビバで使った分）
+  const mk = 'ai_yen_' + Utilities.formatDate(new Date(), 'Asia/Tokyo', 'yyyyMM'); P.setProperty(mk, String((Number(P.getProperty(mk)) || 0) + yen));
+  if (r.stop_reason === 'refusal') throw new Error('AIが、この内容のまとめを断りました。');
+  if (r.stop_reason === 'max_tokens') throw new Error('付箋が多すぎて、AIが最後までまとめられませんでした。');
+  const txt = (r.content || []).filter(function (b) { return b.type === 'text'; }).map(function (b) { return b.text; }).join('');
+  if (!schema) return txt;
+  try { return JSON.parse(txt); } catch (e) { throw new Error('AIの答えを読めませんでした。もう一度押してください。'); }
+}
+/** 先生：接続を確かめる（Claude API。短い頼みを1回） */
+function api_aiTest() {
+  requireTeacher_();
+  const t = aiCall_('短く答えてください。', '「つながりました」とだけ答えてください。', null, 200);
+  return { ok: true, text: String(t).slice(0, 40), used: aiCfg_().used };
+}
+/* 気づきの付箋をAIで分ける：頼み方は Claude API と Gemini で同じ。付箋は番号で渡し、名前は渡さない */
+const AI_GROUP_SYS = '中学校の理科の授業で、演示を見た生徒が出した気づき・疑問の付箋を、先生が授業で使えるように仕分けます。' +
+  '似た内容の付箋を3〜7個の箱にまとめ、箱には中学生にもわかる短い名前（10字まで）と、1行のまとめ（40字まで）を付けます。' +
+  '1〜2人だけの考えでも、授業で取り上げる価値がありそうなものは、無理にほかの箱に入れず「少数だけど大事かも」という箱（minority を true）に入れます。' +
+  '付箋の番号は、すべてちょうど1回ずつ、どれかの箱に入れてください。付箋の言葉は書きかえず、評価もしません。';
+const AI_GROUP_SCHEMA = { type: 'object', additionalProperties: false, required: ['groups'], properties: { groups: { type: 'array', items: {
+  type: 'object', additionalProperties: false, required: ['name', 'summary', 'minority', 'items'],
+  properties: { name: { type: 'string' }, summary: { type: 'string' }, minority: { type: 'boolean' }, items: { type: 'array', items: { type: 'integer' } } } } } } };
+function aiCards_(id) {
+  const C = aiCfg_(); if (!C.on) throw new Error('AIを使う設定になっていません（セットアップの画面の「AI」）。');
+  const r = readTable_('問い').filter(function (x) { return x['問いID'] === id; })[0]; if (!r) throw new Error('問いが見つかりません。');
+  const q = toiRow_(r); if (q.type !== 'obs') throw new Error('AIで分けるのは「気づきを集める」の問いだけです。');
+  const KIND = ['気づいた', 'ふしぎ', '考え'];
+  const cards = readTable_('答え').filter(function (a) { return a['問いID'] === id && String(a['理由'] || '').trim(); })
+    .map(function (a) { const k = a['根拠'] === '' ? -1 : Number(a['根拠']); return { id: a['答えID'], t: String(a['理由']).trim().slice(0, 200), k: KIND[k] || '' }; });
+  if (cards.length < 3) throw new Error('付箋が3枚以上になってから使ってください。');
+  if (cards.length > 400) throw new Error('付箋が多すぎます（400枚まで）。');
+  return { C: C, q: q, cards: cards, user: '問い：' + q.text + '\n\n付箋（' + cards.length + '枚）：\n' + cards.map(function (c, i) { return (i + 1) + '. ' + (c.k ? '［' + c.k + '］' : '') + c.t; }).join('\n') };
+}
+/** 先生（Claude API）：気づきの付箋を AI で箱に分ける。返す：{ boxes:[{ t, sum }], assign:{ 答えID: 箱の番号 } } */
+function api_toiAiGroup(id) {
+  requireTeacher_();
+  const A = aiCards_(id); if (A.C.method !== 'claude') throw new Error('AIの方法が Gemini になっています。');
+  return aiGroupsToBoxes_(aiCall_(AI_GROUP_SYS, A.user, AI_GROUP_SCHEMA), A.cards);
+}
+/** 先生（Gemini）：Gemini のチャットに貼る頼み方の文（付箋の文だけ。名前は入れない）。返す：{ prompt, n } */
+function api_toiAiPrompt(id) {
+  requireTeacher_();
+  const A = aiCards_(id);
+  return { n: A.cards.length, prompt: AI_GROUP_SYS + '\n\n答えは、次の形の JSON だけを書いてください（説明は書かない）。最後の行に「--- おわり ---」と書いてください。\n' +
+    '{"groups":[{"name":"箱の名前","summary":"1行のまとめ","minority":false,"items":[付箋の番号, …]}]}\n\n' + A.user };
+}
+/** 先生（Gemini）：Gemini の答えを貼り戻す。返す：api_toiAiGroup と同じ形 */
+function api_toiAiApply(id, text) {
+  requireTeacher_();
+  const A = aiCards_(id), t = String(text || ''), a = t.indexOf('{'), b = t.lastIndexOf('}');
+  if (a < 0 || b < a) throw new Error('答えの中に JSON が見つかりません。Gemini の答えを全部コピーして貼ってください。');
+  let out; try { out = JSON.parse(t.slice(a, b + 1)); } catch (e) { throw new Error('答えの JSON を読めませんでした。Gemini の答えを、そのまま全部貼ってください。'); }
+  return aiGroupsToBoxes_(out, A.cards);
+}
+/** AIの答えを、箱（8つまで）と付箋の割り当てにする。入っていない付箋は「その他」、重なりは最初の箱 */
+function aiGroupsToBoxes_(out, cards) {
+  let G = (out && out.groups || []).filter(function (g) { return g && Array.isArray(g.items); });
+  G.sort(function (a, b) { return (a.minority ? 1 : 0) - (b.minority ? 1 : 0); }); // 少数の箱は最後に
+  const boxes = [], assign = {}, seen = {};
+  G.forEach(function (g) {
+    let name = String(g.minority ? '少数だけど大事かも' : (g.name || '')).trim().slice(0, 20) || 'まとまり';
+    let bi = boxes.map(function (b) { return b.t; }).indexOf(name);
+    if (bi < 0) { if (boxes.length >= 8) bi = boxes.length - 1; else { boxes.push({ t: name, sum: String(g.summary || '').trim().slice(0, 60) }); bi = boxes.length - 1; } }
+    g.items.forEach(function (n) { const c = cards[Number(n) - 1]; if (c && !seen[c.id]) { seen[c.id] = 1; assign[c.id] = bi; } });
+  });
+  const left = cards.filter(function (c) { return !seen[c.id]; });
+  if (left.length) { let bi = boxes.map(function (b) { return b.t; }).indexOf('その他'); if (bi < 0) { if (boxes.length >= 8) bi = boxes.length - 1; else { boxes.push({ t: 'その他', sum: '' }); bi = boxes.length - 1; } } left.forEach(function (c) { assign[c.id] = bi; }); }
+  return { boxes: boxes, assign: assign };
+}
 /** 先生：送った「気づきを集める」の箱を変える（足す・名前を変える・消す・並べ替え）。生徒の画面にもすぐ出す。返す：箱の列 */
 function api_toiBoxes(id, list) {
   requireTeacher_();
@@ -5603,7 +5716,7 @@ function api_toiInit(cls) {
   const cnt = {}; if (sent.length) readTable_('答え').forEach(function (a) { cnt[a['問いID']] = (cnt[a['問いID']] || 0) + 1; });
   return { plans: L.filter(function (q) { return !q.cls; }).sort(function (a, b) { return a.order - b.order; }).map(function (q) { delete q.layout; return q; }),
     sent: sent.map(function (q) { delete q.layout; q.count = cnt[q.id] || 0; return q; }), open: (sent.filter(function (q) { return q.state === '受付中'; })[0] || {}).id || '',
-    total: classStudents_(String(cls)).length };
+    total: classStudents_(String(cls)).length, ai: (function () { const C = aiCfg_(); return { on: C.on, method: C.method }; })() };
 }
 /** 先生：授業の予定の問いを保存する（id がなければ新しく足す）。返す：問いID */
 function api_toiSave(q) {

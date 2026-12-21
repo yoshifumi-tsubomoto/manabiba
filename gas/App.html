@@ -557,6 +557,7 @@
   .plans{display:flex;flex-direction:column;gap:6px;margin-top:6px}
   .vapick{position:relative}.vamenu{position:absolute;top:100%;left:0;z-index:40;background:var(--surface);border:1px solid var(--line);border-radius:10px;box-shadow:0 8px 24px rgba(0,0,0,.15);padding:6px;max-height:60vh;overflow:auto;min-width:200px;display:flex;flex-direction:column}.vamenu a{padding:4px 8px;border-radius:6px;color:var(--ink);text-decoration:none;white-space:nowrap}.vamenu a:hover{background:var(--accent-soft)}
   .viewbar{position:sticky;top:0;z-index:90;display:flex;gap:10px;align-items:center;flex-wrap:wrap;background:#5b3fa0;color:#fff;padding:8px 16px}.viewbar span{opacity:.85;font-size:13px}.viewbar .btn{margin-left:auto}
+  .qbsum{font-size:12px;color:var(--muted);margin:-4px 0 6px}.qaibox{max-width:640px}.qaibox ol{padding-left:1.4em}
   .qboxbar{margin:6px 0;flex-wrap:wrap}.qboxbar input{flex:1;min-width:240px}.obsb{margin-top:4px}.obsbsel{font-size:12px;max-width:110px}
   .cchips{display:flex;gap:4px;flex-wrap:wrap;margin-top:4px}.cchip{border:1px solid var(--line);background:var(--surface);border-radius:999px;padding:1px 8px;font-size:12px;cursor:pointer;color:var(--ink)}.cchip:hover{border-color:var(--accent)}.cchip.off{opacity:.45}
   .cbwrap{position:fixed;inset:0;z-index:55;background:rgba(10,15,18,.55);display:flex;align-items:flex-start;justify-content:center;padding:24px 12px;overflow:auto}
@@ -1042,6 +1043,24 @@
       <div class="bar"><button class="btn pri" id="btnChecker">保存する</button><button class="btn" id="btnCheckerOff">使わない</button><span id="ckRes" class="small"></span></div>
     </div>
 
+    <!-- 5. AI -->
+    <div class="panel" id="p5">
+      <div class="step"><b class="num">5</b><h2>AI（なくてもよい）</h2></div>
+      <p class="small muted">「気づきを集める」の付箋を、AI で箱に分けられるようにします。AI に渡すのは付箋の文と種類だけで、名前は渡しません。先生が「🤖 AIで分ける」を押したときだけ渡します。<b>使う前に、学校・教育委員会の許可を確かめてください。</b></p>
+      <label class="small"><input type="checkbox" id="aiOn"> AI を使う</label>
+      <div id="aiBox" hidden>
+        <div class="form"><label>AI の方法</label><div>
+          <label class="small"><input type="radio" name="aiM" value="gemini"> Gemini（学校のアカウントのチャットに、手で渡す）… 追加の費用はかかりません</label><br>
+          <label class="small"><input type="radio" name="aiM" value="claude"> Claude API（自動で分ける）… API キーが必要。使った分だけ、キーの持ち主に請求されます</label></div></div>
+        <div id="aiClaude" hidden><div class="form">
+          <label for="aiModel">モデル</label><select id="aiModel"><option value="claude-opus-5-5">Claude Opus 5.5（おすすめ）</option><option value="claude-sonnet-5-5">Claude Sonnet 5.5</option><option value="claude-haiku-5-5">Claude Haiku 5.5（安い）</option></select>
+          <label for="aiCap">1か月の利用額の上限</label><div><input id="aiCap" type="number" min="0" style="width:120px"> 円（0 は上限なし。1ドル＝150円の目安で、このマナビバで使った分を数えます）<span id="aiUsed" class="small muted"></span></div>
+          <label for="aiKey">API キー</label><div><input id="aiKey" type="password" autocomplete="off" placeholder="sk-ant-…（入れたときだけ変わります）" style="width:100%"><div class="small muted" id="aiKeyNote"></div></div>
+        </div><p class="small muted">キーはこのマナビバ（Apps Script）のプロパティにだけ置き、シートにも画面にも出しません。Claude Console で、データを学習に使う設定をオンにしていないことも確かめてください。</p></div>
+      </div>
+      <div class="bar"><button class="btn pri" id="btnAi">保存する</button><button class="btn" id="btnAiTest" hidden>接続を確かめる</button><button class="btn small" id="btnAiDel" hidden>APIキーを消す</button><span id="aiRes" class="small"></span></div>
+    </div>
+
     <!-- 3. 画面 -->
     <div class="panel" id="p3">
       <div class="step"><b class="num">3</b><h2>画面を開く</h2></div>
@@ -1070,6 +1089,27 @@
     $('ckEmail').value = r.email || r.me || ''; $('ckCls').innerHTML = '<option value="">クラスを選ぶ</option>' + r.classes.map(function (c) { return '<option' + (c === r.cls ? ' selected' : '') + '>' + esc(c) + '</option>'; }).join('');
     $('ckRes').innerHTML = r.email ? '使っています：' + esc(r.email) + ' が ' + esc(r.cls) + ' の「確認用」の生徒になります。<a href="' + esc(r.url) + '" target="_blank">生徒の画面を開く ↗</a>' : '<span class="muted">今は使っていません。</span>';
   }
+  var AIC = null;
+  function aiShow(r) {
+    AIC = r; $('aiOn').checked = r.on; $('aiBox').hidden = !r.on;
+    document.querySelectorAll('[name=aiM]').forEach(function (x) { x.checked = x.value === r.method; });
+    $('aiClaude').hidden = r.method !== 'claude'; $('btnAiTest').hidden = $('btnAiDel').hidden = !(r.on && r.method === 'claude' && r.hasKey);
+    $('aiModel').value = r.model; $('aiCap').value = r.cap || 0; $('aiUsed').textContent = '　今月：約' + (r.used || 0) + '円';
+    $('aiKeyNote').textContent = r.hasKey ? '✔ キーは保存されています' : 'まだキーがありません';
+  }
+  call('api_getAi').then(aiShow).catch(function () { $('p5').hidden = true; });
+  $('aiOn').onchange = function () { $('aiBox').hidden = !this.checked; };
+  document.querySelectorAll('[name=aiM]').forEach(function (x) { x.onchange = function () {
+    if (x.value === 'claude' && x.checked && !confirm('学校・教育委員会から、Claude API の利用の許可を得ていますか？\n許可を得ているときだけ「OK」を押してください。')) { document.querySelector('[name=aiM][value=gemini]').checked = true; return; }
+    $('aiClaude').hidden = x.value !== 'claude' || !x.checked;
+  }; });
+  $('btnAi').onclick = function () {
+    var b = this, m = (document.querySelector('[name=aiM]:checked') || {}).value || 'gemini'; b.disabled = true;
+    call('api_setAi', { on: $('aiOn').checked, method: m, model: $('aiModel').value, cap: $('aiCap').value, key: $('aiKey').value }).then(function (r) { $('aiKey').value = ''; aiShow(r); $('aiRes').innerHTML = '<span class="ok">保存しました</span>'; })
+      .catch(function (e) { $('aiRes').innerHTML = '<span class="ng">' + esc(e.message) + '</span>'; }).then(function () { b.disabled = false; });
+  };
+  $('btnAiTest').onclick = function () { var b = this; b.disabled = true; $('aiRes').textContent = '確かめています…'; call('api_aiTest').then(function (r) { $('aiRes').innerHTML = '<span class="ok">✔ つながりました</span>'; $('aiUsed').textContent = '　今月：約' + r.used + '円'; }).catch(function (e) { $('aiRes').innerHTML = '<span class="ng">' + esc(e.message) + '</span>'; }).then(function () { b.disabled = false; }); };
+  $('btnAiDel').onclick = function () { if (!confirm('API キーを消しますか？')) return; call('api_setAi', { on: AIC.on, method: AIC.method, model: AIC.model, cap: AIC.cap, key: '-' }).then(aiShow).catch(function (e) { toast(e.message); }); };
   call('api_getChecker').then(ckShow).catch(function () { $('p4').hidden = true; }); // セットアップの前は出さない
   $('btnChecker').onclick = function () { var b = this; b.disabled = true; call('api_setChecker', { email: $('ckEmail').value, cls: $('ckCls').value }).then(ckShow).catch(function (e) { $('ckRes').innerHTML = '<span class="ng">' + esc(e.message) + '</span>'; }).then(function () { b.disabled = false; }); };
   $('btnCheckerOff').onclick = function () { call('api_setChecker', {}).then(ckShow).catch(function (e) { toast(e.message); }); };
@@ -4951,7 +4991,7 @@
     var q = TQ.data.q, B = q.ch || [], A = tqObsList(), cols = B.map(function (b, i) { return { i: i, t: b.t }; }).concat([{ i: -1, t: '箱なし' }]);
     return '<div class="qcols obscols qboxcols" style="grid-template-columns:repeat(' + cols.length + ',minmax(200px,1fr))">' + cols.map(function (c) {
       var L = A.filter(function (a) { var k = tqBoxOf(a); return c.i < 0 ? !(k >= 0 && k < B.length) : k === c.i; });
-      return '<div class="qcol" style="--c:' + (c.i < 0 ? '#8a969b' : '#1d6a86') + '"' + (TQ.proj ? '' : ' data-qdrop="b:' + c.i + '"') + '><h3>' + esc(c.t) + '<small>' + L.length + '枚</small></h3><div class="qgrp">' + L.map(function (a) { return tqNote(a, ''); }).join('') + '</div></div>';
+      return '<div class="qcol" style="--c:' + (c.i < 0 ? '#8a969b' : '#1d6a86') + '"' + (TQ.proj ? '' : ' data-qdrop="b:' + c.i + '"') + '><h3>' + esc(c.t) + '<small>' + L.length + '枚</small></h3>' + (c.i >= 0 && TQ.layout.bsum && TQ.layout.bsum[c.t] ? '<div class="qbsum">' + esc(TQ.layout.bsum[c.t]) + '</div>' : '') + '<div class="qgrp">' + L.map(function (a) { return tqNote(a, ''); }).join('') + '</div></div>';
     }).join('') + '</div>';
   }
   document.addEventListener('click', function (e) {
@@ -4961,6 +5001,35 @@
     b.disabled = true;
     call('api_toiBoxes', q.id, names.map(function (t) { return { t: t }; })).then(function (bx) { q.ch = bx; TQ.ov = 'box'; tqSaveLayout(); toast('箱を保存しました。生徒の画面にも出ます'); tqRender(); tqAnswers(); })
       .catch(function (err) { b.disabled = false; toast(err.message); });
+  });
+  /* AIで分ける：Claude API は自動で、Gemini は頼み方をコピーしてチャットに貼り、答えを貼り戻す。結果は箱と、先生の並べ方（layout.bx）にする */
+  function tqAiApply(r) {
+    var q = TQ.data.q, L = TQ.layout;
+    L.bx = r.assign; L.bsum = {}; r.boxes.forEach(function (b) { if (b.sum) L.bsum[b.t] = b.sum; });
+    return call('api_toiBoxes', q.id, r.boxes.map(function (b) { return { t: b.t }; })).then(function (bx) { q.ch = bx; TQ.ov = 'box'; TQ.ai = null; tqSaveLayout(); tqRender(); toast('AIが ' + bx.length + ' つの箱に分けました。ドラッグで直せます'); });
+  }
+  function tqAiPop() {
+    var A = TQ.ai; if (!A) return '';
+    return '<div class="toimodal" data-tqaiclose="1"><div class="toimodal-in qaibox"><b>🤖 Gemini で分ける</b>' +
+      (A.prompt ? '<ol class="small"><li>「頼み方をコピー」を押す（付箋 ' + A.n + ' 枚の文だけ。名前は入っていません）</li><li>「Gemini を開く」で学校のアカウントの Gemini を開き、貼り付けて（Ctrl+V）送る</li><li>答えの最後に「--- おわり ---」が出たら、答えをコピーして、下に貼る</li></ol>' +
+        '<div class="bar"><button class="btn" data-tqaicopy="1">頼み方をコピー</button><a class="btn" href="https://gemini.google.com/app" target="_blank" rel="noopener">Gemini を開く ↗</a></div>' +
+        '<textarea id="tqAiAns" rows="6" style="width:100%" placeholder="Gemini の答えを、ここに貼る"></textarea><div class="bar"><button class="btn pri" data-tqaiload="1">答えを読み込む</button><button class="btn" data-tqaiclose="1">やめる</button></div>'
+        : '<p class="muted">頼み方を作っています…</p>') + '</div></div>';
+  }
+  document.addEventListener('click', function (e) {
+    var b = e.target.closest && e.target.closest('[data-tqai],[data-tqaicopy],[data-tqaiload],[data-tqaiclose]'); if (!b || !TQ.data) return;
+    var d = b.dataset, q = TQ.data.q;
+    if (d.tqaiclose) { if (b.classList.contains('toimodal') && e.target !== b) return; TQ.ai = null; tqRender(); return; }
+    if (d.tqai) {
+      if ((q.ch || []).length && !confirm('今の箱を、AI が作った箱に置きかえます。よいですか？')) return;
+      if (TQ.init.ai.method === 'claude') {
+        b.disabled = true; b.textContent = 'AIが分けています…';
+        call('api_toiAiGroup', q.id).then(tqAiApply).catch(function (err) { toast(err.message); tqRender(); });
+      } else { TQ.ai = { n: 0, prompt: '' }; tqRender(); call('api_toiAiPrompt', q.id).then(function (r) { if (TQ.ai) { TQ.ai = r; tqRender(); } }).catch(function (err) { TQ.ai = null; tqRender(); toast(err.message); }); }
+      return;
+    }
+    if (d.tqaicopy) { var t = TQ.ai.prompt; (navigator.clipboard ? navigator.clipboard.writeText(t) : Promise.reject()).then(function () { toast('コピーしました。Gemini に貼り付けてください'); }, function () { var ta = $('tqAiAns'); ta.value = t; ta.select(); document.execCommand('copy'); ta.value = ''; toast('コピーしました'); }); return; }
+    if (d.tqaiload) { var v = ($('tqAiAns') || {}).value || ''; if (!v.trim()) { toast('Gemini の答えを貼ってください'); return; } b.disabled = true; call('api_toiAiApply', q.id, v).then(tqAiApply).catch(function (err) { b.disabled = false; toast(err.message); }); }
   });
   function tqBoardHtml() {
     var A = TQ.data.q.type === 'obs' ? tqObsList() : TQ.data.answers;
@@ -5011,7 +5080,8 @@
       (TQ.proj ? '<button class="btn small" data-tqproj="0">映すのをやめる</button>' :
         (q.type === 'obs' ? '<button class="btn small pri" data-tqscene="1" title="演示の場面が変わるところで押す。このあと出た気づきは、その場面に入ります">＋ 場面を足す</button>' +
           '<button class="btn small' + (tqOv(q) === 'box' ? ' on' : '') + '" data-tqov="box">箱ごと</button><button class="btn small' + (tqOv(q) === 'scene' ? ' on' : '') + '" data-tqov="scene">場面ごと</button>' +
-          (!(q.ch || []).length ? '<button class="btn small' + (tqOv(q) === 'sim' ? ' on' : '') + '" data-tqov="sim" title="文字の重なりで分け方の候補を出します（箱がないときだけ）">分け方の候補</button>' : '') : '') +
+          (!(q.ch || []).length ? '<button class="btn small' + (tqOv(q) === 'sim' ? ' on' : '') + '" data-tqov="sim" title="文字の重なりで分け方の候補を出します（箱がないときだけ）">分け方の候補</button>' : '') +
+          (TQ.init && TQ.init.ai && TQ.init.ai.on ? '<button class="btn small pri" data-tqai="1" title="付箋の文と種類だけを AI に渡して、箱に分けます（名前は渡しません）">🤖 AIで分ける</button>' : '') : '') +
         (q.type === 'pick' || q.type === 'text' ? '<button class="btn small' + (TQ.seat ? '' : ' on') + '" data-tqseat="0">' + (q.type === 'pick' ? '列' : '付箋') + '</button><button class="btn small' + (TQ.seat ? ' on' : '') + '" data-tqseat="1">座席</button>' : '') +
         '<button class="btn small" data-tqnames="1">' + (TQ.names ? '名前を隠す' : '名前を出す') + '</button><button class="btn small" data-tqproj="1">映す</button>' +
         (open ? '<button class="btn small" data-tqclose="1">受付をやめる</button>' : '') +
@@ -5029,7 +5099,7 @@
     var not = d.roster.filter(function (s) { return !d.answers.some(function (a) { return a.email === s.email; }); });
     return (TQ.proj ? '' : '<div class="qtop">' + hist + '</div>') + head +
       (TQ.proj ? body : '<div class="qmain"><div>' + body + (not.length ? '<details class="small muted" style="margin-top:8px"><summary>まだ答えていない人（' + not.length + '）</summary>' + not.map(function (s) { return esc(s.no + ' ' + s.name); }).join('、') + '</details>' : '') + '</div>' + tqRail() + '</div>') +
-      tqPop();
+      tqPop() + tqAiPop();
   }
   function tqPop() {
     if (!TQ.pop || TQ.proj) return '';
