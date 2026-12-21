@@ -15,7 +15,7 @@
  */
 
 const APP_NAME = 'マナビバ';
-const APP_VERSION = '0.5.1';
+const APP_VERSION = '0.5.2';
 // 新しい版のお知らせ：公開している版の情報（{ version, url, history: [{ version, date, notes }] }）。先生の画面が読んで、今の版より新しければ知らせる
 const VERSION_URL = 'https://yoshifumi-tsubomoto.github.io/manabiba/version.json';
 
@@ -1667,6 +1667,8 @@ function api_runJob(id) {
       else if (job.type === 'tplset') tplSetOne_(job.params, it, ctx);
       else if (job.type === 'deliver') deliverOne_(job.params, it, ctx);
       else if (job.type === 'buttons') buttonsOne_(job.params, it);
+      else if (job.type === 'retitle') retitleOne_(job.params, it);
+      else if (job.type === 'unpage') unpageOne_(job.params, it);
       else if (job.type === 'hwpages') hwPageOne_(job.params, it, ctx);
       else if (job.type === 'lesson') {
         if (it.kind === 'dist') { ctx.deferFill = true; ctx.newNotes = ctx.newNotes || {}; ctx.newNotes[it.email] = distributeOne_(job.params, it, ctx); }
@@ -2163,7 +2165,7 @@ function api_classHistory(cls) {
   const view = function (l, withSamples) {
     const sub = Object.keys(subs[l.id] || {}).length;
     return { id: l.id, cls: l.cls, n: l.n, date: l.date.getTime(), dateText: l.dateText, unitId: l.unitId, unitName: l.unitName,
-      kind: l.hw ? 'hw' : l.home ? 'home' : 'lesson', goal: l.hw ? l.content : l.goal, templateId: l.templateId, tpl: tplName[l.templateId] || '',
+      kind: l.hw ? 'hw' : l.home ? 'home' : 'lesson', goal: l.hw ? l.content : l.goal, content: l.hw ? '' : l.content, templateId: l.templateId, tpl: tplName[l.templateId] || '',
       plan: (l.plan || []).map(function (x) { return { name: x.name, done: !!x.done, src: x.src, tplId: x.tplId, pages: x.pages, fileId: x.fileId, pageId: x.pageId }; }),
       deadline: l.deadline, reflect: l.reflect, submitted: sub, rated: Object.keys(rated[l.id] || {}).filter(function (e) { return (subs[l.id] || {})[e]; }).length, absent: abs[l.id] || 0,
       samples: withSamples ? sampleOrder(l) : [] };
@@ -2171,6 +2173,160 @@ function api_classHistory(cls) {
   return { cls: cls, drafts: draftsOf_(cls), count: students.filter(function (s) { return s.active !== false; }).length,
     lessons: all.sort(function (a, b) { return a.date - b.date; }).map(function (l) { return view(l, true); }),
     others: others.sort(function (a, b) { return a.date - b.date; }).map(function (l) { return view(l, true); }) };
+}
+
+/* =====================================================================
+ * 始めた授業を、あとから直す・消す（「終わった授業」の表から）
+ *   直す：課題・内容・単元・日付・締切・振り返り・時数。配ったページの見出し（第◯時・日付・課題）も、作業で全員分を直せる。
+ *   消す：授業記録と、生徒のノートのその日のページ（何も書いていないものだけ）。提出・評価があるときは、先生が選んだときだけ消す。
+ * ===================================================================== */
+function lessonOf_(lessonId) {
+  const l = lessons_().filter(function (x) { return x.id === lessonId; })[0];
+  if (!l) throw new Error('授業が見つかりません（ほかの画面で消されたかもしれません）。');
+  if (l.hw) throw new Error('宿題は「宿題を出す」の画面で直してください。');
+  return l;
+}
+function lessonHeadOf_(l) { return { n: l.n, date: Utilities.formatDate(l.date, 'Asia/Tokyo', 'M/d'), goal: l.goal || '' }; }
+/** 見出しを直す作業を作る（その授業のページを持つ全員）。from・to：{ n, date, goal } */
+function retitleJobs_(lessonId, cls, from, to) {
+  if (from.n === to.n && from.date === to.date && from.goal === to.goal) return { jobIds: [], total: 0 };
+  const items = deliverTargets_(lessonId, cls).map(function (x) { return { email: x.email, label: x.label, fileId: x.fileId, pageId: x.pageId }; });
+  return splitJobs_('retitle', { from: from, to: to }, items, 4, 10);
+}
+/** 作業を、同時に進める組に分けて作る */
+function splitJobs_(type, params, items, per, max) {
+  const K = Math.max(1, Math.min(max, Math.ceil(items.length / per))), props = {}, jobIds = [];
+  for (let k = 0; k < K; k++) {
+    const part = items.filter(function (x, i) { return i % K === k; }); if (!part.length) continue;
+    const id = newId_('J'); props['job_' + id] = JSON.stringify({ type: type, limitMs: 10000, params: params, items: part, i: 0, errors: [] }); jobIds.push(id);
+  }
+  if (jobIds.length) PropertiesService.getScriptProperties().setProperties(props);
+  return { jobIds: jobIds, total: items.length };
+}
+/** 1人分：その日のページの見出し（「日付　　課題」の文字と「第◯時」）を直す */
+function retitleOne_(p, it) {
+  const pres = SlidesApp.openById(it.fileId), sl = pres.getSlideById(it.pageId);
+  if (!sl) throw new Error('その日のページが見つかりません');
+  const from = p.from, to = p.to, key = from.date + '　　';
+  let found = false;
+  sl.getShapes().forEach(function (sh) {
+    let tx; try { tx = sh.getText(); } catch (e) { return; }
+    const s = tx.asString(), i = s.indexOf(key);
+    if (i < 0 || found) return;
+    found = true;
+    const gs = i + key.length, nl = s.indexOf('\n', gs), ge = nl < 0 ? s.length : nl;
+    if (from.goal !== to.goal) {
+      if (ge > gs) { if (to.goal) tx.getRange(gs, ge).setText(to.goal); else tx.getRange(gs, ge).clear(); }
+      else if (to.goal) { tx.insertText(gs, to.goal); tx.getRange(gs, gs + to.goal.length).getTextStyle().setBold(true).setFontSize(15).setForegroundColor('#1f2933'); }
+    }
+    if (from.date !== to.date) tx.getRange(i, i + from.date.length).setText(to.date);
+  });
+  if (from.n !== to.n) sl.replaceAllText('第' + from.n + '時', '第' + to.n + '時');
+  pres.saveAndClose();
+  if (!found && (from.goal !== to.goal || from.date !== to.date)) throw new Error('見出しが見つからないので、日付・課題は直せませんでした');
+}
+/** ページの中身のしるし：見出し・右上のボタンを除いた、要素の種類と文字の並び（何も書いていないかを、テンプレートと比べるため） */
+function pageSig_(sl, head) {
+  const out = [];
+  sl.getPageElements().forEach(function (el) {
+    let title = ''; try { title = el.getTitle(); } catch (e) {}
+    if (title === BTN_TITLE) return;
+    const type = String(el.getPageElementType());
+    let raw = '';
+    if (type === 'SHAPE') { try { raw = el.asShape().getText().asString(); } catch (e) {} }
+    let t = raw.trim(); // 見出しの「日付　　課題」の全角の空白は trim で消えるので、見出しかどうかは raw で見る
+    if (t && (t.indexOf('{{') >= 0 || (head && (raw.indexOf(head.date + '　　') >= 0 || t === '第' + head.n + '時' || t === '＋ページを足す' || t === '✍ 手で書く')))) t = '(見出し)';
+    out.push(type + ':' + t);
+  });
+  return out.sort().join('|');
+}
+/** 1人分：その日のページが、配ったときのまま（何も書いていない）なら消す。書いたあとがあれば残す */
+function unpageOne_(p, it) {
+  const pres = SlidesApp.openById(it.fileId), sl = pres.getSlideById(it.pageId);
+  if (!sl) return; // もうない
+  if (it.ink) throw new Error('手書きがあるので、ページを残しました');
+  if (pres.getSlides().length <= 1) throw new Error('ノートにページが1枚しかないので、残しました');
+  if (pageSig_(sl, p.head) !== p.sig) throw new Error('書いたあとがあるので、ページを残しました');
+  sl.remove();
+  pres.saveAndClose();
+}
+/** 先生：消す前に、何が消えるかを数える */
+function api_lessonDeleteInfo(lessonId) {
+  requireTeacher_();
+  const l = lessonOf_(lessonId);
+  const sub = {}, rated = {};
+  readTable_('提出').forEach(function (r) { if (r['授業ID'] === lessonId) sub[String(r['メールアドレス']).toLowerCase()] = 1; });
+  readTable_('評価').forEach(function (r) { if (r['授業ID'] === lessonId && ((r['得点'] !== '' && r['得点'] != null) || String(r['二分法'] || '') !== '')) rated[String(r['メールアドレス']).toLowerCase()] = 1; });
+  const pages = readTable_('ノートページ').filter(function (r) { return r['授業ID'] === lessonId; }).length;
+  const later = lessons_().filter(function (x) { return x.cls === l.cls && !x.hw && !x.home && !l.home && x.n > l.n; }).length;
+  return { id: l.id, cls: l.cls, n: l.n, dateText: l.dateText, goal: l.goal, home: l.home, pages: pages, submitted: Object.keys(sub).length, rated: Object.keys(rated).length, later: later };
+}
+/** 先生：授業を消す。o：{ force: 提出・評価があっても消す, shift: あとの授業の時数を1つずつ詰める }。返す：{ jobIds, total, renumbered } */
+function api_lessonDelete(lessonId, o) {
+  requireTeacher_();
+  o = o || {};
+  const info = api_lessonDeleteInfo(lessonId), l = lessonOf_(lessonId);
+  if ((info.submitted || info.rated) && !o.force) throw new Error('この授業には提出・評価があります。消すときは「提出と評価も消す」を選んでください。');
+  // ページを消す相手：その日のページを持つ人。手書きの記録があるページは残す
+  const inked = {}; readTable_('手書き').forEach(function (r) { inked[r['ファイルID'] + '|' + r['ページID']] = 1; });
+  const targets = deliverTargets_(lessonId, l.cls).map(function (x) { return { email: x.email, label: x.label, fileId: x.fileId, pageId: x.pageId, ink: !!inked[x.fileId + '|' + x.pageId] }; });
+  // 何も書いていないページのしるし（テンプレートのページから作る）
+  let sig = '';
+  const tpl = readTable_('テンプレート').filter(function (t) { return t['テンプレートID'] === l.templateId; })[0];
+  if (tpl) try { const ts = SlidesApp.openById(tpl['ファイルID']).getSlideById(tpl['ページID']); if (ts) sig = pageSig_(ts, null); } catch (e) {} // 右上のボタンは除き、見出しは「(見出し)」にそろえるので、そのまま比べられる
+  const head = lessonHeadOf_(l);
+  const shifted = [];
+  withLock_(function () {
+    deleteWhere_('授業記録', function (r) { return r['授業ID'] === lessonId; });
+    ['ノートページ', '書き込み', '出欠', '宿題の非表示', '督促', 'ひとこと'].concat(o.force ? ['提出', '評価'] : []).forEach(function (t) {
+      try { deleteWhere_(t, function (r) { return r['授業ID'] === lessonId; }); } catch (e) {}
+    });
+    if (o.shift && !l.home) lessons_().filter(function (x) { return x.cls === l.cls && !x.hw && !x.home && x.n > l.n; }).forEach(function (x) {
+      updateOnly_('授業記録', ['授業ID'], { '授業ID': x.id, '時数': x.n - 1 });
+      shifted.push({ id: x.id, from: lessonHeadOf_(x), to: { n: x.n - 1, date: lessonHeadOf_(x).date, goal: x.goal || '' } });
+    });
+  });
+  CacheService.getScriptCache().remove('blatest_' + l.cls);
+  bumpData_();
+  const jobs = sig ? splitJobs_('unpage', { sig: sig, head: head }, targets, 4, 10) : { jobIds: [], total: 0 };
+  let jobIds = jobs.jobIds.slice(), total = jobs.total;
+  shifted.forEach(function (x) { const j = retitleJobs_(x.id, l.cls, x.from, x.to); jobIds = jobIds.concat(j.jobIds); total += j.total; });
+  return { jobIds: jobIds, total: total, pages: targets.length, noSig: !sig, renumbered: shifted.length };
+}
+/** 先生：始めた授業を直す。o：{ n, date: 'yyyy-MM-dd', unitId, goal, content, deadline, reflect, retitle }。返す：{ jobIds, total } */
+function api_lessonEdit(lessonId, o) {
+  requireTeacher_();
+  o = o || {};
+  const l = lessonOf_(lessonId);
+  const from = lessonHeadOf_(l);
+  const unitId = String(o.unitId || l.unitId);
+  if (!readTable_('単元').some(function (u) { return u['単元ID'] === unitId; })) throw new Error('単元が見つかりません。');
+  const text = String(o.goal == null ? l.goal : o.goal).trim().slice(0, 200);
+  const n = o.n == null || o.n === '' ? l.n : Math.max(0, Math.floor(Number(o.n)));
+  if (isNaN(n)) throw new Error('時数は数で入れてください。');
+  let date = l.date;
+  if (o.date) {
+    const m = String(o.date).match(/^(\d{4})-(\d{1,2})-(\d{1,2})$/); if (!m) throw new Error('日付の形が違います。');
+    date = new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]), l.date.getHours(), l.date.getMinutes());
+  }
+  withLock_(function () {
+    let goalId = '';
+    if (text) {
+      const g = readTable_('課題').filter(function (r) { return r['文面'] === text && r['単元ID'] === unitId; })[0];
+      goalId = g ? g['課題ID'] : newId_('G');
+      if (!g) appendRows_('課題', [{ '課題ID': goalId, '単元ID': unitId, '文面': text }]);
+    }
+    const row = { '授業ID': lessonId, '時数': n, '日付': date, '学期': date.getMonth() >= 3 && date.getMonth() <= 7 ? 1 : (date.getMonth() >= 8 && date.getMonth() <= 11 ? 2 : 3),
+      '単元ID': unitId, '課題ID': goalId, '内容': String(o.content == null ? l.content : o.content).slice(0, 2000),
+      '締切': String(o.deadline == null ? l.deadline : o.deadline || getSetting_('初期の締切')), '振り返り': o.reflect == null ? l.reflect : !!o.reflect };
+    // 課題か単元が変わったら、小課題（課題の地図）とのつながりを、始めるときと同じ決め方でつなぎ直す
+    if (text !== (l.goal || '') || unitId !== l.unitId) row['小課題ID'] = kmapMatch_(l.cls, unitId, text);
+    if (!updateOnly_('授業記録', ['授業ID'], row)) throw new Error('授業が見つかりません。');
+  });
+  bumpBoard_(lessonId); bumpData_();
+  const to = { n: n, date: Utilities.formatDate(date, 'Asia/Tokyo', 'M/d'), goal: text };
+  if (!o.retitle || l.home) return { jobIds: [], total: 0, headChanged: from.n !== to.n || from.date !== to.date || from.goal !== to.goal };
+  return retitleJobs_(lessonId, l.cls, from, to);
 }
 
 /* =====================================================================
