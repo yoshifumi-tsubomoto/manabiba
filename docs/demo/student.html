@@ -1205,7 +1205,7 @@
     h.innerHTML = '<div class="nvown">📓 ' + (MYNAME ? esc(MYNAME) + ' さんの' : 'あなたの') + 'ノート</div><div class="nvbar"><h2>' + title(t) + '</h2>' +
       (v && v.count > 1 ? '<button class="btn small" data-nvpg="-1"' + (v.idx <= 0 ? ' disabled' : '') + '>‹</button><span class="small">' + (v.idx + 1) + ' / ' + v.count + '</span><button class="btn small" data-nvpg="1"' + (v.idx >= v.count - 1 ? ' disabled' : '') + '>›</button>' : '') +
       (t.noteUrl ? '<a class="small" href="' + esc(t.noteUrl) + '" target="_blank">スライドで開く</a>' : '') +
-      (t.noteUrl ? '<button class="btn small" data-side="1" title="Google スライドでノートを書き、マナビバを横に細く並べて使います">🪟 2画面で書く</button>' : '') +
+      (t.noteUrl ? '<button class="lnk3 small" data-side="1" title="Google スライドの画面で直接書きたい人向けです。スライドを別のウィンドウで開き、マナビバを横に細く並べて、問いかけ・質問・ヘルプなどを使います。ふだんは「✍ 書く」（マナビバで書く）を使います">Google スライドで直接書く（2画面）</button>' : '') +
       '<button class="btn small pri" data-nvwrite="1"' + (v ? '' : ' disabled') + '>✍ 書く</button></div>' +
       (v ? '<button class="nvpage" data-nvwrite="1" style="aspect-ratio:' + (1 / v.aspect).toFixed(4) + ';--ar:' + (1 / v.aspect).toFixed(4) + '" title="押すと書けます"><img alt="今日のノート" src="' + esc(v.img) + '"></button>'
          : '<div class="nvpage nvwait" style="aspect-ratio:16/9"><span class="muted">' + (NV.err ? esc(NV.err) : 'ノートを開いています…') + '</span></div>') +
@@ -2377,7 +2377,7 @@
     var bar = $('sideBar'); if (!bar) { bar = document.createElement('div'); bar.id = 'sideBar'; bar.className = 'sidebar'; var w = document.querySelector('.wrap'); if (w) w.insertBefore(bar, w.children[1] || null); }
     bar.hidden = !SIDE; if (!SIDE) return;
     var t = H && H.today;
-    bar.innerHTML = '<div class="sbt"><b>🪟 2画面</b><span class="small muted">ノートはスライドで書きます</span><button class="lnk3" data-side="0">1画面に戻す</button></div>' +
+    bar.innerHTML = '<div class="sbt"><b>🪟 Google スライドで直接書く（2画面）</b><span class="small muted">スライドをそのまま使いたい人向け。ふだんはマナビバの「✍ 書く」で書きます</span><button class="lnk3" data-side="0">マナビバで書く（1画面）に戻す</button></div>' +
       '<div class="sbb">' + (t && t.noteUrl ? '<button class="btn pri" data-sideopen="1">📝 今日のノートを開く</button>' : '<span class="small muted">今日のノートはまだありません</span>') +
       '<button class="btn" data-sidemat="1">📎 資料</button>' + (t && t.hasPage ? '<button class="btn" data-sidesub="1">📤 提出</button>' : '') + '</div>' +
       '<details class="small"><summary class="muted">2つのウィンドウを左右に並べるには</summary>Chromebook：スライドのウィンドウで <b>Alt + [</b>（左半分）、マナビバのウィンドウで <b>Alt + ]</b>（右半分）。Windows：<b>Windows キー + ← / →</b>。iPad：Split View で並べます。</details>';
