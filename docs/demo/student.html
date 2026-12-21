@@ -571,6 +571,14 @@
   .nudgebox{background:var(--ng-soft);color:var(--ng);border:1px solid var(--ng);border-radius:12px;padding:10px 14px;margin-bottom:12px;display:flex;flex-direction:column;gap:6px}.nudgebox .row{display:flex;align-items:center;gap:8px;flex-wrap:wrap}.nudgebox .row b{color:var(--ng)}
   .hthumb.nosample{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;cursor:default;border-style:dashed;color:var(--muted);text-align:center}.hthumb.nosample img{opacity:.55;height:96px;width:auto}
   .plans{display:flex;flex-direction:column;gap:6px;margin-top:6px}
+  .psec{background:var(--surface);border-radius:14px;padding:12px 14px;margin-bottom:14px;border:1px solid var(--line)}.psh{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:6px}.psh h2{margin:0;font-size:18px}.psi{font-size:18px}
+  .sec-plan{border:2px dashed #7fb0c8;background:#f4f9fc}.sec-plan .psh h2{color:#1d6a86}
+  .sec-now{border:2px solid #e0a100;background:#fffbea}.sec-now .psh h2{color:#8a5d00}
+  .sec-done{border:2px solid #c9d2d6;background:#f6f8f9}.sec-done .psh h2{color:#4a5a61}
+  .nowgrid{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:14px;align-items:start}@media (max-width:760px){.nowgrid{grid-template-columns:1fr}}
+  .nowtitle{display:flex;gap:10px;align-items:baseline}.nown{font-size:20px}.nowgoal{font-size:18px;font-weight:700;margin:2px 0 4px}
+  .sec-now .todayx{background:transparent;border:0;padding:6px 0 0}
+  .nextmark{white-space:nowrap;display:inline-block;background:var(--accent);color:var(--accent-ink);border-radius:999px;padding:0 6px;font-size:11px}
   .prow{display:flex;align-items:center;gap:8px;border:1.5px dashed #7fb0c8;background:#eef6fb;border-radius:10px;padding:4px 10px}.prow.on{border-style:solid;border-color:var(--accent)}.prow.new{background:#fff}
   .prow .dpick{flex:1;display:flex;align-items:center;gap:12px;flex-wrap:wrap;border:0;background:none;font:inherit;color:var(--ink);text-align:left;cursor:pointer;padding:6px 0}
   .prow .pn2{display:inline-flex;flex-direction:column;align-items:flex-start;min-width:64px;font-weight:700;color:#1d6a86}.prow .pn2 small{font-size:11px;font-weight:600;color:#5d8ea6}
@@ -1007,7 +1015,7 @@
     <div class="panel" id="galPanel" hidden></div>
     <div class="panel" id="hwPanel" hidden></div>
     <div class="panel"><div class="bar"><h2>これまでの授業</h2><button class="btn small" data-nlist="1" style="margin-left:auto">📚 ノートの一覧（全部の単元）</button></div><div id="past"></div></div>
-    <p class="small muted">マナビバ ― 学びのログが集まる場所　バージョン 0.5.2</p>
+    <p class="small muted">マナビバ ― 学びのログが集まる場所　バージョン 0.5.3</p>
   </div>
   <input type="file" id="photoInput" accept="image/*" multiple hidden>
   <input type="file" id="videoInput" accept="video/*" hidden>

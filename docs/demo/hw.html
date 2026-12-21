@@ -571,6 +571,14 @@
   .nudgebox{background:var(--ng-soft);color:var(--ng);border:1px solid var(--ng);border-radius:12px;padding:10px 14px;margin-bottom:12px;display:flex;flex-direction:column;gap:6px}.nudgebox .row{display:flex;align-items:center;gap:8px;flex-wrap:wrap}.nudgebox .row b{color:var(--ng)}
   .hthumb.nosample{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;cursor:default;border-style:dashed;color:var(--muted);text-align:center}.hthumb.nosample img{opacity:.55;height:96px;width:auto}
   .plans{display:flex;flex-direction:column;gap:6px;margin-top:6px}
+  .psec{background:var(--surface);border-radius:14px;padding:12px 14px;margin-bottom:14px;border:1px solid var(--line)}.psh{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:6px}.psh h2{margin:0;font-size:18px}.psi{font-size:18px}
+  .sec-plan{border:2px dashed #7fb0c8;background:#f4f9fc}.sec-plan .psh h2{color:#1d6a86}
+  .sec-now{border:2px solid #e0a100;background:#fffbea}.sec-now .psh h2{color:#8a5d00}
+  .sec-done{border:2px solid #c9d2d6;background:#f6f8f9}.sec-done .psh h2{color:#4a5a61}
+  .nowgrid{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:14px;align-items:start}@media (max-width:760px){.nowgrid{grid-template-columns:1fr}}
+  .nowtitle{display:flex;gap:10px;align-items:baseline}.nown{font-size:20px}.nowgoal{font-size:18px;font-weight:700;margin:2px 0 4px}
+  .sec-now .todayx{background:transparent;border:0;padding:6px 0 0}
+  .nextmark{white-space:nowrap;display:inline-block;background:var(--accent);color:var(--accent-ink);border-radius:999px;padding:0 6px;font-size:11px}
   .prow{display:flex;align-items:center;gap:8px;border:1.5px dashed #7fb0c8;background:#eef6fb;border-radius:10px;padding:4px 10px}.prow.on{border-style:solid;border-color:var(--accent)}.prow.new{background:#fff}
   .prow .dpick{flex:1;display:flex;align-items:center;gap:12px;flex-wrap:wrap;border:0;background:none;font:inherit;color:var(--ink);text-align:left;cursor:pointer;padding:6px 0}
   .prow .pn2{display:inline-flex;flex-direction:column;align-items:flex-start;min-width:64px;font-weight:700;color:#1d6a86}.prow .pn2 small{font-size:11px;font-weight:600;color:#5d8ea6}
@@ -995,7 +1003,7 @@
 
 
   <div class="wrap" id="teachView" style="max-width:none">
-    <div class="bar"><span class="app">マナビバ</span><span class="role r-t">教師用</span><span class="muted small">バージョン 0.5.2</span><span class="muted small" style="margin-left:auto">sensei@example.invalid</span></div>
+    <div class="bar"><span class="app">マナビバ</span><span class="role r-t">教師用</span><span class="muted small">バージョン 0.5.3</span><span class="muted small" style="margin-left:auto">sensei@example.invalid</span></div>
     <div id="tnav"></div>
     <div class="newver" id="newVer" hidden></div>
     <div class="subtabs" id="subtabs" hidden></div>
@@ -1007,7 +1015,7 @@
   var INIT_TAB = "hw";
   /* 新しい版のお知らせ：公開している版の情報を読み、今の版より新しければ授業の画面の上に出す（失敗したら何も出さない。✕で閉じると、次の版まで出さない） */
   (function () {
-    var url = '', cur = "0.5.2";
+    var url = '', cur = "0.5.3";
     function newer(a, b) { var x = String(a).split('.').map(Number), y = String(b).split('.').map(Number); for (var i = 0; i < 3; i++) { if ((x[i] || 0) !== (y[i] || 0)) return (x[i] || 0) > (y[i] || 0); } return false; }
     if (!url || !window.fetch) return;
     setTimeout(function () { // 開く速さに響かないよう、少したってから
@@ -1169,7 +1177,7 @@
     var nx = (c.last && c.last.plan || []).filter(function (x) { return !x.done; }).length;
     var DR = draftsNow();
     T.lackH = lackH;
-    h += nextBar(c, started) + leadPanel(c) + histPanel(c, draftList(c, DR, form));
+    h += histPanel(c, draftList(c, DR, form), (started ? '' : nextBar(c, false)) + leadPanel(c));
     return h;
   }
   /* いちばん上：次にやることを1つだけ */
@@ -1454,32 +1462,61 @@
     G.forEach(function (g) { g.list.sort(function (a, b) { return a.date - b.date; }); });
     return G;
   }
-  function histPanel(c, plans) {
+  /* 授業の画面は、上から「次の授業（予定）」「いまの授業」「終わった授業」の3つのまとまり。
+   * 授業中は、予定を1行にたたみ、いまの授業が画面の上のほうに来るようにする */
+  function histPanel(c, plans, pre) {
     var H = T.hist[T.cls];
-    if (!H || H === 'loading') { loadHist(T.cls); return '<div class="panel"><h2>' + esc(T.cls) + ' の授業</h2><p class="muted small">読み込んでいます…</p></div>'; }
-    var started = !!(c.last && c.last.today), put = false;
-    plans = (T.lackH || '') + plans;
-    var G = unitGroups(H); if (!G.length) return '<div class="panel"><h2>' + esc(T.cls) + ' の授業</h2>' + plans + (started ? '<div class="todayx">' + planPanel(c) + '</div>' : '') + '<p class="muted small">まだ終わった授業はありません。</p></div>';
-    var cur = G.filter(function (g) { return c.last && g.id === c.last.unitId; })[0] || G[G.length - 1], prev = G.filter(function (g) { return g !== cur; }).reverse();
-    var table = function (g) {
-      // 同じ日に授業が2つ以上ある（2回始めてしまったかもしれない）
-      var perDay = {}; H.lessons.forEach(function (x) { if (x.kind === 'lesson') perDay[x.dateText] = (perDay[x.dateText] || 0) + 1; });
-      return '<div class="scroll"><table class="t hist"><tr><th>時</th><th>日</th><th>課題・内容</th><th>見本のノート</th><th>その日のページ</th><th>配ったページ</th><th>提出・評価</th></tr>' + g.list.slice().reverse().map(function (l) { /* 新しいものを上に */
-        var dn = l.plan.filter(function (x) { return x.done; }).map(function (x) { return x.name; });
-        var today = c.last && c.last.today && l.kind === 'lesson' && l.n === c.last.n;
-        var dup = l.kind === 'lesson' && perDay[l.dateText] > 1;
-        var ed = l.kind !== 'hw' ? '<div class="hedit"><button class="lnk3" data-hedit="' + esc(l.id) + '">直す</button><button class="lnk3" data-hdel="' + esc(l.id) + '">消す</button></div>' : '';
-        return '<tr class="' + (l.kind !== 'lesson' ? 'hk' : '') + (today ? ' today' : '') + (dup ? ' dup' : '') + '"><td><b>' + kindLabel(l) + '</b>' + ed + '</td><td>' + esc(l.dateText) + (dup ? '<div class="dupmark" title="同じ日に授業が2つあります。2回始めてしまったときは、片方を「消す」で消せます">同じ日に' + perDay[l.dateText] + 'つ</div>' : '') + '</td><td>' + (l.goal ? esc(l.goal) : '<span class="muted">（課題なし）</span>') + (l.content ? '<div class="small muted">' + esc(l.content) + '</div>' : '') + '</td><td>' + sampleThumb(l) + '</td><td>' + esc(l.tpl || (l.kind === 'hw' ? '写真' : '—')) + '</td><td class="small">' + (dn.length ? esc(dn.join('、')) : '—') + '</td><td>' + subLabel(l, H.count) + '</td></tr>' +
-          (T.hEdit && T.hEdit.id === l.id ? '<tr class="hform"><td colspan="7">' + histEditForm(l) + '</td></tr>' : '') +
-          (T.hDel && T.hDel.id === l.id ? '<tr class="hform"><td colspan="7">' + histDelForm(l) + '</td></tr>' : '') +
-          (today && !put && (put = true) ? '<tr class="todayx"><td colspan="7">' + planPanel(c) + '</td></tr>' : '');
-      }).join('') + '</table></div>';
+    var started = !!(c.last && c.last.today);
+    var DR = draftsNow(), nd = DR.length;
+    var planOpen = !started || T.planSec;
+    var sec1 = '<section class="psec sec-plan"><div class="psh"><span class="psi">📝</span><h2>次の授業（予定）</h2>' +
+      (started ? '<button class="lnk3" data-plansec="1">' + (planOpen ? '▲ たたむ' : '次の授業を準備する ▸（予定 ' + nd + 'つ）') + '</button>' : '<span class="small muted">' + esc(T.cls) + ' ・ 予定 ' + nd + 'つ</span>') + '</div>' +
+      (planOpen ? (pre || '') + (started ? '' : T.lackH || '') + plans : '') + '</section>';
+    if (!H || H === 'loading') { loadHist(T.cls); return sec1 + '<section class="psec sec-done"><div class="psh"><span class="psi">📚</span><h2>終わった授業</h2></div><p class="muted small">読み込んでいます…</p></section>'; }
+    var today = started ? H.lessons.filter(function (l) { return l.id === c.last.id; })[0] : null;
+    var todayStr = new Date().toDateString();
+    var todayOthers = today ? H.lessons.filter(function (l) { return l.kind === 'lesson' && l.id !== today.id && new Date(l.date).toDateString() === todayStr; }) : [];
+    var skip = {}; if (today) skip[today.id] = 1; todayOthers.forEach(function (l) { skip[l.id] = 1; });
+    var perDay = {}; H.lessons.forEach(function (x) { if (x.kind === 'lesson') perDay[x.dateText] = (perDay[x.dateText] || 0) + 1; });
+    var row = function (l) {
+      var dn = l.plan.filter(function (x) { return x.done; }).map(function (x) { return x.name; });
+      var dup = l.kind === 'lesson' && perDay[l.dateText] > 1;
+      var ed = l.kind !== 'hw' ? '<div class="hedit"><button class="lnk3" data-hedit="' + esc(l.id) + '">直す</button><button class="lnk3" data-hdel="' + esc(l.id) + '">消す</button></div>' : '';
+      return '<tr class="' + (l.kind !== 'lesson' ? 'hk' : '') + (dup ? ' dup' : '') + '"><td><b>' + kindLabel(l) + '</b>' + ed + '</td><td>' + esc(l.dateText) + (dup ? '<div class="dupmark" title="同じ日に授業が2つあります。2回始めてしまったときは、片方を「消す」で消せます">同じ日に' + perDay[l.dateText] + 'つ</div>' : '') + '</td><td>' + (l.goal ? esc(l.goal) : '<span class="muted">（課題なし）</span>') + (l.content ? '<div class="small muted">' + esc(l.content) + '</div>' : '') + '</td><td>' + sampleThumb(l) + '</td><td>' + esc(l.tpl || (l.kind === 'hw' ? '写真' : '—')) + '</td><td class="small">' + (dn.length ? esc(dn.join('、')) : '—') + '</td><td>' + subLabel(l, H.count) + '</td></tr>' +
+        (T.hEdit && T.hEdit.id === l.id ? '<tr class="hform"><td colspan="7">' + histEditForm(l) + '</td></tr>' : '') +
+        (T.hDel && T.hDel.id === l.id ? '<tr class="hform"><td colspan="7">' + histDelForm(l) + '</td></tr>' : '');
     };
-    return '<div class="panel"><div class="bar"><h2>' + esc(T.cls) + ' の授業</h2><span class="small muted">新しいものが上。' + hint('見本のノートは、評価が終わっている回は評価の高い人のノートを最初に出します（名前・点は出しません）。画像にマウスを乗せて ← → で別の人、押すと大きく見られます。') + ' <span class="lg lg-plan">予定</span><span class="lg lg-today">今日</span><span class="lg lg-done">終わった授業</span></span></div>' +
-      plans + '<div class="bar" style="margin-top:10px"><b>終わった授業</b><span class="pill p-ok">単元：' + esc(cur.name) + '</span>' + (prev.length ? '<button class="btn small" data-histprev="1" style="margin-left:auto">' + (T.histPrev ? '▲ 前の単元を閉じる' : '▼ 前の単元も見る（' + prev.length + '）') + '</button>' : '') + '</div>' +
-      (function () { var t = table(cur); return (started && !put ? '<div class="todayx">' + planPanel(c) + '</div>' : '') + t; })() + (T.histPrev ? prev.map(function (g) { return '<h3 style="margin-top:10px">単元：' + esc(g.name) + '</h3>' + table(g); }).join('') : '') +
-      '</div>';
+    var table = function (list) { /* 新しいものを上に */
+      return '<div class="scroll"><table class="t hist"><tr><th>時</th><th>日</th><th>課題・内容</th><th>見本のノート</th><th>その日のページ</th><th>配ったページ</th><th>提出・評価</th></tr>' + list.slice().reverse().map(row).join('') + '</table></div>';
+    };
+    // いまの授業：今日始めた授業を1つにまとめる（課題・直す・消す・配るページ・提出・見本のノート）
+    var sec2 = '';
+    if (today) {
+      var L = today;
+      sec2 = '<section class="psec sec-now" id="nowsec"><div class="psh"><span class="psi">🟡</span><h2>いまの授業</h2><span class="small muted">日付が変わると「終わった授業」に移ります</span></div>' +
+        (T.lackH || '') + '<div class="nowgrid"><div class="nowmain">' +
+          '<div class="nowtitle"><b class="nown">' + kindLabel(L) + '</b><span class="muted">' + esc(L.dateText) + '</span>' + (perDay[L.dateText] > 1 ? '<span class="dupmark">同じ日に' + perDay[L.dateText] + 'つ</span>' : '') + '</div>' +
+          '<div class="nowgoal">' + (L.goal ? esc(L.goal) : '<span class="muted">（課題なし）</span>') + '</div>' + (L.content ? '<div class="small muted">' + esc(L.content) + '</div>' : '') +
+          '<div class="bar small"><span>その日のページ：' + esc(L.tpl || '—') + '</span>' + subLabel(L, H.count) + '<span class="hedit"><button class="lnk3" data-hedit="' + esc(L.id) + '">直す</button><button class="lnk3" data-hdel="' + esc(L.id) + '">消す</button></span></div>' +
+          (T.hEdit && T.hEdit.id === L.id ? histEditForm(L) : '') + (T.hDel && T.hDel.id === L.id ? histDelForm(L) : '') +
+          '<div class="todayx">' + planPanel(c) + '</div>' +
+        '</div><div class="nowside">' + sampleThumb(L, true) + '</div></div>' +
+        (todayOthers.length ? '<div class="small muted" style="margin-top:8px">今日のほかの授業</div>' + table(todayOthers) : '') +
+        '</section>';
+    }
+    // 終わった授業：昨日まで（今日の授業は「いまの授業」に出す）
+    var G = unitGroups(H).map(function (g) { return { id: g.id, name: g.name, list: g.list.filter(function (l) { return !skip[l.id]; }) }; }).filter(function (g) { return g.list.length; });
+    var sec3;
+    if (!G.length) sec3 = '<section class="psec sec-done"><div class="psh"><span class="psi">📚</span><h2>終わった授業</h2></div><p class="muted small">まだ終わった授業はありません。</p></section>';
+    else {
+      var cur = G.filter(function (g) { return c.last && g.id === c.last.unitId; })[0] || G[G.length - 1], prev = G.filter(function (g) { return g !== cur; }).reverse();
+      sec3 = '<section class="psec sec-done"><div class="psh"><span class="psi">📚</span><h2>終わった授業</h2><span class="pill p-mu">単元：' + esc(cur.name) + '</span><span class="small muted">新しいものが上 ' + hint('見本のノートは、評価が終わっている回は評価の高い人のノートを最初に出します（名前・点は出しません）。画像にマウスを乗せて ← → で別の人、押すと大きく見られます。') + '</span>' +
+        (prev.length ? '<button class="btn small" data-histprev="1" style="margin-left:auto">' + (T.histPrev ? '▲ 前の単元を閉じる' : '▼ 前の単元も見る（' + prev.length + '）') + '</button>' : '') + '</div>' +
+        table(cur.list) + (T.histPrev ? prev.map(function (g) { return '<h3 style="margin-top:10px">単元：' + esc(g.name) + '</h3>' + table(g.list); }).join('') : '') + '</section>';
+    }
+    return sec1 + sec2 + sec3;
   }
+  document.addEventListener('click', function (e) { if (e.target.closest('[data-plansec]')) { T.planSec = !T.planSec; render(); } });
   /* ===== 始めた授業を直す・消す（終わった授業の表から） ===== */
   function histEditForm(l) {
     var E = T.hEdit, units = (T.init.units || []);
@@ -1665,7 +1702,7 @@
     var base = c.last ? c.last.n : 0, SHOW = 3;
     var row = function (d, i) {
       var t = tplById(d.templateId), on = d.id === T.curDraft;
-      return '<div class="prow' + (on ? ' on' : '') + '"><button class="dpick" data-dpick="' + esc(d.id) + '"><span class="pn2">第' + (base + 1 + i) + '時<small>予定' + (i === 0 ? '・次' : '') + '</small></span><b>' + esc(d.goal || '（課題なし）') + '</b><span class="small muted">' + esc(t ? t.name : '') + (d.plan && d.plan.length ? ' ・ あとで配る ' + d.plan.length + 'つ' : '') + '</span><span class="go">' + (on ? '▲ 直しています' : '▼ 直す・開始') + '</span></button>' +
+      return '<div class="prow' + (on ? ' on' : '') + '"><button class="dpick" data-dpick="' + esc(d.id) + '"><span class="pn2">第' + (base + 1 + i) + '時<small>' + (i === 0 ? '<span class="nextmark">次に始める</span>' : '予定') + '</small></span><b>' + esc(d.goal || '（課題なし）') + '</b><span class="small muted">' + esc(t ? t.name : '') + (d.plan && d.plan.length ? ' ・ あとで配る ' + d.plan.length + 'つ' : '') + '</span><span class="go">' + (on ? '▲ 直しています' : '▼ 直す・開始') + '</span></button>' +
         '<button class="lnk3" data-dmv="' + i + '" data-d="1"' + (i < DR.length - 1 ? '' : ' disabled') + ' title="あとに回す">↑</button><button class="lnk3" data-dmv="' + i + '" data-d="-1"' + (i ? '' : ' disabled') + ' title="先にする">↓</button><button class="lnk2" data-ddel="' + esc(d.id) + '">消す</button></div>' +
         (on ? '<div class="pedit">' + form + '</div>' : '');
     };
@@ -2823,6 +2860,9 @@
     });
   }
   function start(btn) {
+    // 同じ日に2つめ：2回押してしまったのか、2時間続きの授業なのかを確かめる
+    var c0 = T.init.classes.filter(function (x) { return x.cls === T.cls; })[0];
+    if (c0 && c0.last && c0.last.today && !confirm('今日はもう ' + T.cls + ' の第' + c0.last.n + '時を始めています。\n2時間続きの授業として、第' + (c0.last.n + 1) + '時を始めますか？\n（同じ授業をもう一度始めると、授業が2つになります）')) return;
     var b = btn || $('start'); [b, $('start'), document.querySelector('[data-start2]')].forEach(function (x) { if (x) { x.disabled = true; x.textContent = '開始しています…'; } });
     clearTimeout(T.dtimer);
     call('api_startLesson', { cls: T.cls, unitId: T.unitId, goal: ((($('goal') || {}).value) || T.goal || '').trim(), templateId: T.tplId, deadline: T.deadline, reflect: T.reflect, plan: (T.init.classes.filter(function (x) { return x.cls === T.cls; })[0] || {}).draft || [], draftId: T.curDraft || '' }).then(function (r) {
