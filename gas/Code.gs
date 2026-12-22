@@ -15,7 +15,7 @@
  */
 
 const APP_NAME = 'マナビバ';
-const APP_VERSION = '0.5.20';
+const APP_VERSION = '0.5.21';
 // 新しい版のお知らせ：公開している版の情報（{ version, url, history: [{ version, date, notes }] }）。先生の画面が読んで、今の版より新しければ知らせる
 const VERSION_URL = 'https://yoshifumi-tsubomoto.github.io/manabiba/version.json';
 
@@ -5595,6 +5595,10 @@ function toiClean_(q) { // 画面から来た問いをそろえる
   return { '文': text, '答え方': type, '選択肢': JSON.stringify(ch), '根拠': !!q.kind, '理由必須': !!q.need, '名前': !!q.names, '場面': String(q.when || '').slice(0, 20) };
 }
 function toiCacheKey_(cls) { return 'toi_' + cls; }
+/* 受付中の問い：クラスでいくつでも（新しい順）。キャッシュには一覧で置く（前の版の1つだけの形も読める） */
+function toiList_(cls) { const v = CacheService.getScriptCache().get(toiCacheKey_(cls)); if (!v) return []; const o = JSON.parse(v); return Array.isArray(o) ? o : (o ? [o] : []); }
+function toiPut_(cls, list) { const c = CacheService.getScriptCache(), k = toiCacheKey_(cls); if (list.length) c.put(k, JSON.stringify(list.slice(0, 8)), 21600); else c.remove(k); }
+function toiEdit_(cls, fn) { const L = fn(toiList_(cls)); toiPut_(cls, L); }
 /** 気づきの箱（仕分けの名前）をそろえる：8つまで・名前は20字まで・空と重なりは除く */
 function toiBoxes_(list) {
   const seen = {};
@@ -5769,7 +5773,7 @@ function api_toiBoxes(id, list) {
     const o = old[Number(a['選択'])], ni = o ? names.indexOf(o.t) : -1, nv = ni >= 0 ? ni : '';
     if (String(nv) !== String(a['選択'])) { const at = ansRowOf_(a['答えID']); if (at) ansSet_(at, { '選択': nv }); }
   });
-  if (q.cls) { const c = CacheService.getScriptCache(), k = toiCacheKey_(q.cls), cur = c.get(k); if (cur) { const v = JSON.parse(cur); if (v.id === id) { v.ch = boxes; c.put(k, JSON.stringify(v), 21600); } } }
+  if (q.cls) toiEdit_(q.cls, function (L) { L.forEach(function (v) { if (v.id === id) v.ch = boxes; }); return L; });
   return boxes;
 }
 function toiPublic_(q) { return { id: q.id, text: q.text, type: q.type, ch: q.ch, kind: q.kind, need: q.need, again: !!q.prev, sc: (q.scenes || []).length }; }
@@ -5780,7 +5784,7 @@ function api_toiInit(cls) {
   const sent = L.filter(function (q) { return q.cls === String(cls); }).sort(function (a, b) { return b.sentAt - a.sentAt; }).slice(0, 30);
   const cnt = {}; if (sent.length) readTable_('答え').forEach(function (a) { cnt[a['問いID']] = (cnt[a['問いID']] || 0) + 1; });
   return { plans: L.filter(function (q) { return !q.cls; }).sort(function (a, b) { return a.order - b.order; }).map(function (q) { delete q.layout; return q; }),
-    sent: sent.map(function (q) { delete q.layout; q.count = cnt[q.id] || 0; return q; }), open: (sent.filter(function (q) { return q.state === '受付中'; })[0] || {}).id || '',
+    sent: sent.map(function (q) { delete q.layout; q.count = cnt[q.id] || 0; return q; }), open: (sent.filter(function (q) { return q.state === '受付中'; })[0] || {}).id || '', opens: sent.filter(function (q) { return q.state === '受付中'; }).map(function (q) { return q.id; }),
     total: classStudents_(String(cls)).length, ai: (function () { const C = aiCfg_(); return { on: C.on, method: C.method }; })() };
 }
 /** 先生：授業の予定の問いを保存する（id がなければ新しく足す）。返す：問いID */
@@ -5810,8 +5814,7 @@ function api_toiDeleteSent(id) {
     deleteWhere_('答え', function (a) { return a['問いID'] === id; });
     deleteWhere_('問い', function (x) { return x['問いID'] === id; });
   });
-  const c = CacheService.getScriptCache(), k = toiCacheKey_(cls), cur = c.get(k);
-  if (cur && JSON.parse(cur).id === id) c.remove(k);
+  toiEdit_(cls, function (L) { return L.filter(function (v) { return v.id !== id; }); });
   return true;
 }
 function api_toiOrder(ids) {
@@ -5825,13 +5828,12 @@ function api_toiSend(cls, q, prev) {
   cls = String(cls || ''); if (!classStudents_(cls).length) throw new Error('クラスが見つかりません。');
   const row = toiClean_(q);
   const id = withLock_(function () {
-    readTable_('問い').forEach(function (r) { if (String(r['クラス']) === cls && r['状態'] === '受付中') updateOnly_('問い', ['問いID'], { '問いID': r['問いID'], '状態': '終了' }); });
     row['問いID'] = newId_('Q'); row['クラス'] = cls; row['状態'] = '受付中'; row['作成日時'] = new Date(); row['送った日時'] = new Date();
     row['前の問いID'] = prev ? String(prev) : '';
     appendRows_('問い', [row]); return row['問いID'];
   });
   const sent = toiRow_(Object.assign({}, row, { '作成日時': new Date() }));
-  CacheService.getScriptCache().put(toiCacheKey_(cls), JSON.stringify(toiPublic_(sent)), 21600);
+  toiEdit_(cls, function (L) { return [toiPublic_(sent)].concat(L); }); // 前の問いも受付中のまま（並行して受け付ける）
   return id;
 }
 /** 先生：受付を終える */
@@ -5839,21 +5841,19 @@ function api_toiClose(id) {
   requireTeacher_();
   const r = readTable_('問い').filter(function (x) { return x['問いID'] === id; })[0]; if (!r) return true;
   withLock_(function () { updateOnly_('問い', ['問いID'], { '問いID': id, '状態': '終了' }); });
-  const c = CacheService.getScriptCache(), k = toiCacheKey_(String(r['クラス'])), cur = c.get(k);
-  if (cur && JSON.parse(cur).id === id) c.remove(k);
+  toiEdit_(String(r['クラス']), function (L) { return L.filter(function (v) { return v.id !== id; }); });
   return true;
 }
-/** 先生：受付を終えた問いを、もう一度受け付ける（出た答え・付箋はそのまま。同じクラスで受付中の別の問いは終える） */
+/** 先生：受付を終えた問いを、もう一度受け付ける（出た答え・付箋はそのまま。ほかの受付中の問いもそのまま） */
 function api_toiReopen(id) {
   requireTeacher_();
   const r = readTable_('問い').filter(function (x) { return x['問いID'] === id; })[0]; if (!r) throw new Error('問いが見つかりません。');
   const cls = String(r['クラス']);
   withLock_(function () {
-    readTable_('問い').forEach(function (x) { if (String(x['クラス']) === cls && x['状態'] === '受付中' && x['問いID'] !== id) updateOnly_('問い', ['問いID'], { '問いID': x['問いID'], '状態': '終了' }); });
     updateOnly_('問い', ['問いID'], { '問いID': id, '状態': '受付中' });
   });
   const q = toiRow_(Object.assign({}, r, { '状態': '受付中' }));
-  CacheService.getScriptCache().put(toiCacheKey_(cls), JSON.stringify(toiPublic_(q)), 21600);
+  toiEdit_(cls, function (L) { return [toiPublic_(q)].concat(L.filter(function (v) { return v.id !== id; })); });
   return true;
 }
 /** 先生：答えを読む。返す：{ q, answers:[{ id, email, no, name, ch, kind, why, note, at, prevCh }], total } */
@@ -5891,7 +5891,9 @@ function api_toiLayout(id, layout) {
   return true;
 }
 /** 生徒：今の問い（キャッシュだけ読む。速い） */
-function toiNow_(me) { const v = CacheService.getScriptCache().get(toiCacheKey_(classLabel_(me.student))); return v ? JSON.parse(v) : null; }
+function toiAll_(me) { return toiList_(classLabel_(me.student)); }
+function toiNow_(me) { return toiAll_(me)[0] || null; } // いちばん新しい受付中の問い（前の版の画面のため）
+function toiFind_(me, id) { return toiAll_(me).filter(function (v) { return v.id === id; })[0] || null; }
 /** 生徒：5秒ごとに呼ぶ。返す：{ toi, memos（班メモ。want のときだけ） } */
 /* ===== 実験データ：先生が実験（横軸・縦軸と単位）を始めると、班ごとに測った値を入れ、クラスのグラフに重ねて見る =====
  * 表「実験」「実験データ」（班ごとに1行。データは [[横, 縦], …] の JSON）。クラスで今している実験は、キャッシュ（expc_クラス）から読む（生徒は5秒ごと） */
@@ -6036,7 +6038,7 @@ function api_helpDone(cls, email) {
   return helpEdit_(String(cls), function (L) { return email ? L.filter(function (x) { return x.e !== String(email).toLowerCase(); }) : []; });
 }
 function api_studentTick(wantMemos) {
-  const me = requireStudent_(true), out = { toi: toiNow_(me), act: groupActive_(classLabel_(me.student)) };
+  const me = requireStudent_(true), tl = toiAll_(me), out = { toi: tl[0] || null, tois: tl, act: groupActive_(classLabel_(me.student)) };
   out.help = helpGet_(classLabel_(me.student)).some(function (x) { return x.e === me.email; });
   try { out.qs = qForStudent_(me); } catch (e) {}
   try { out.exp = expNow_(classLabel_(me.student)); } catch (e) {}
@@ -6045,16 +6047,16 @@ function api_studentTick(wantMemos) {
 }
 /** 生徒：自分の答え（直すとき・開き直したとき） */
 function api_toiMine(id) {
-  const me = requireStudent_(true), now = toiNow_(me);
-  if (now && now.id === id && now.type === 'obs') return { cards: readTable_('答え').filter(function (x) { return x['問いID'] === id && String(x['メールアドレス']).toLowerCase() === me.email; })
+  const me = requireStudent_(true), now = toiFind_(me, id);
+  if (now && now.type === 'obs') return { cards: readTable_('答え').filter(function (x) { return x['問いID'] === id && String(x['メールアドレス']).toLowerCase() === me.email; })
     .map(function (x) { return { id: x['答えID'], t: String(x['理由'] || ''), k: x['根拠'] === '' ? -1 : Number(x['根拠']), b: x['選択'] === '' ? -1 : Number(x['選択']) }; }) };
   const a = readTable_('答え').filter(function (x) { return x['問いID'] === id && String(x['メールアドレス']).toLowerCase() === me.email; })[0];
   return a ? { ch: a['選択'] === '' ? -1 : Number(a['選択']), kind: a['根拠'] === '' ? -1 : Number(a['根拠']), why: String(a['理由'] || ''), note: !!a['ノート'] } : null;
 }
 /** 生徒：答える（もう一度送ると上書き）。a：{ ch, kind, why, lessonId, pageId（ノートで答えるとき） } */
 function api_toiAnswer(id, a) {
-  const me = requireStudent_(), now = toiNow_(me);
-  if (!now || now.id !== id) throw new Error('この問いの受付は終わりました。');
+  const me = requireStudent_(), now = toiFind_(me, id);
+  if (!now) throw new Error('この問いの受付は終わりました。');
   a = a || {};
   const row = { '問いID': id, 'メールアドレス': me.email, '理由': String(a.why || '').trim().slice(0, 500), '日時': new Date(), '選択': '', '根拠': '', 'ノート': '' };
   if (now.type === 'pick') {
@@ -6081,14 +6083,13 @@ function api_toiScene(id, name) {
   const q = toiRow_(r), t = String(name || '').trim().slice(0, 30); if (!t) throw new Error('場面の名前を書いてください。');
   q.scenes.push({ t: t, at: Date.now() });
   withLock_(function () { updateOnly_('問い', ['問いID'], { '問いID': id, '場面の列': JSON.stringify(q.scenes) }); });
-  const c = CacheService.getScriptCache(), k = toiCacheKey_(q.cls), cur = c.get(k);
-  if (cur) { const v = JSON.parse(cur); if (v.id === id) { v.sc = q.scenes.length; c.put(k, JSON.stringify(v), 21600); } }
+  toiEdit_(q.cls, function (L) { L.forEach(function (v) { if (v.id === id) v.sc = q.scenes.length; }); return L; });
   return q.scenes;
 }
 /** 生徒：気づきの付箋を出す・直す・消す。op：{ o:'add', t, k } | { o:'set', aid, t?, k? } | { o:'del', aid }。返す：{ id } */
 function api_toiObs(id, op) {
-  const me = requireStudent_(), now = toiNow_(me);
-  if (!now || now.id !== id) throw new Error('この問いの受付は終わりました。');
+  const me = requireStudent_(), now = toiFind_(me, id);
+  if (!now) throw new Error('この問いの受付は終わりました。');
   if (now.type !== 'obs') throw new Error('この問いでは使えません。');
   op = op || {};
   const kind = function (k) { k = Number(k); return k >= 0 && k <= 2 ? k : ''; };
@@ -6255,7 +6256,7 @@ function api_gpSync(pageId, baseRev, ops, sel, wantMemos) {
   try { c.put(pk, JSON.stringify(pres), 120); } catch (e) {}
   const act = groupActive_(g.cls);
   if (ops && ops.length && act.open) gpApply_(fileId, pageId, me.email, ops); // 班の活動の時間の外は書かない（見るだけ）
-  const out = { toi: toiNow_(me), act: act }, names = gpNames_(g);
+  const out = { toi: toiNow_(me), tois: toiAll_(me), act: act }, names = gpNames_(g);
   if (ops && ops.length && !act.open) baseRev = -1; // 書けなかった分は、記録の全部を送って画面をそろえる
   out.pres = Object.keys(pres).filter(function (e) { return e !== me.email; }).map(function (e) { return { e: e, n: names[e] || e, sel: pres[e].sel }; });
   let ca = null; try { ca = JSON.parse(c.get('gps_' + pageId) || 'null'); } catch (e) {}
@@ -6318,7 +6319,7 @@ function api_groupLive(pageId, known, rev) {
   const row = groupSlideRow_(g.cls, g.unit.id, g.name); if (!row) return { rev: '', others: {}, memos: groupMemos_(g, me) };
   const fileId = row['ファイルID'], f = Slides.Presentations.get(fileId, { fields: 'revisionId,slides.objectId' });
   if ((f.slides || []).map(function (x) { return x.objectId; }).indexOf(pageId) < 0) throw new Error('このページは消されたかもしれません。');
-  const out = { rev: f.revisionId, others: {}, memos: groupMemos_(g, me), toi: toiNow_(me) }; known = known || {}; // 班メモも一緒に返す（呼ぶ回数を減らす）
+  const out = { rev: f.revisionId, others: {}, memos: groupMemos_(g, me), toi: toiNow_(me), tois: toiAll_(me) }; known = known || {}; // 班メモも一緒に返す（呼ぶ回数を減らす）
   if (rev !== f.revisionId) {
     const key = 'gp_' + pageId + '_' + f.revisionId, c = CacheService.getScriptCache();
     let u = c.get(key); if (!u) { u = thumb_(fileId, pageId, 'LARGE'); c.put(key, u, 1500); } out.img = u;

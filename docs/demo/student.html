@@ -635,6 +635,7 @@
   .helppanel{position:fixed;right:16px;bottom:16px;z-index:60;width:280px;max-height:60vh;overflow:auto;background:#fff7ef;color:#3a2a10;border:2px solid #c2671b;border-radius:12px;box-shadow:0 8px 24px rgba(0,0,0,.25);padding:8px 10px}.helppanel .hph{display:flex;gap:8px;align-items:baseline;margin-bottom:4px}.helppanel .hph .lnk3{margin-left:auto;font-size:12px}.helppanel .hpr{display:flex;gap:6px;align-items:center;justify-content:space-between;border-top:1px solid #f0d9c2;padding:5px 0}
   .vapick{position:relative}.vamenu{position:absolute;top:100%;left:0;z-index:40;background:var(--surface);border:1px solid var(--line);border-radius:10px;box-shadow:0 8px 24px rgba(0,0,0,.15);padding:6px;max-height:60vh;overflow:auto;min-width:200px;display:flex;flex-direction:column}.vamenu a{padding:4px 8px;border-radius:6px;color:var(--ink);text-decoration:none;white-space:nowrap}.vamenu a:hover{background:var(--accent-soft)}
   .viewbar{position:sticky;top:0;z-index:90;display:flex;gap:10px;align-items:center;flex-wrap:wrap;background:#5b3fa0;color:#fff;padding:8px 16px}.viewbar span{opacity:.85;font-size:13px}.viewbar .btn{margin-left:auto}
+  .sqtabs{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin-bottom:8px}
   .qbsum{font-size:12px;color:var(--muted);margin:-4px 0 6px}.qaibox{max-width:640px}.qaimask{background:var(--soft,#f3f4f6);border-radius:6px;padding:6px 10px;margin:6px 0;max-height:200px;overflow:auto}.qaimask ul{margin:4px 0 0;padding-left:1.2em}.qaimask mark{background:#ffe58a;color:inherit;padding:0 2px}.qaisus{background:#fff4e5;border:1px solid #f0b46a;border-radius:6px;padding:6px 10px;margin:6px 0;max-height:200px;overflow:auto}.qaisus ul{margin:4px 0 0;padding-left:1.2em}.qaisus mark{background:#ffc27a;color:inherit;padding:0 2px}.qaibox ol{padding-left:1.4em}
   .qboxbar{margin:6px 0;flex-wrap:wrap}.qboxbar input{flex:1;min-width:240px}.obsb{margin-top:4px}.obsbsel{font-size:12px;max-width:110px}
   .cchips{display:flex;gap:4px;flex-wrap:wrap;margin-top:4px}.cchip{border:1px solid var(--line);background:var(--surface);border-radius:999px;padding:1px 8px;font-size:12px;cursor:pointer;color:var(--ink)}.cchip:hover{border-color:var(--accent)}.cchip.off{opacity:.45}
@@ -1095,7 +1096,7 @@
     <div class="panel" id="galPanel" hidden></div>
     <div class="panel" id="hwPanel" hidden></div>
     <div class="panel"><div class="bar"><h2>これまでの授業</h2><button class="btn small" data-nlist="1" style="margin-left:auto">📚 ノートの一覧（全部の単元）</button></div><div id="past"></div></div>
-    <p class="small muted">マナビバ ― 学びのログが集まる場所　バージョン 0.5.20</p>
+    <p class="small muted">マナビバ ― 学びのログが集まる場所　バージョン 0.5.21</p>
   </div>
   <input type="file" id="photoInput" accept="image/*" multiple hidden>
   <input type="file" id="videoInput" accept="video/*" hidden>
@@ -2053,7 +2054,7 @@
     var wantMemos = !!(GP && GP.hasUnit);
     GMPOLL = true;
     call('api_studentTick', wantMemos).then(function (r) {
-      GMPOLL = false; toiSet(r.toi); if (r.act) gactApply(r.act); if (r.help !== undefined && !HELP.busy && HELP.on !== r.help) { HELP.on = r.help; helpRender(); } if (r.qs) qsSet(r.qs); if (r.exp !== undefined) exSet(r.exp);
+      GMPOLL = false; toiSetList(r.tois !== undefined ? r.tois : (r.toi ? [r.toi] : [])); if (r.act) gactApply(r.act); if (r.help !== undefined && !HELP.busy && HELP.on !== r.help) { HELP.on = r.help; helpRender(); } if (r.qs) qsSet(r.qs); if (r.exp !== undefined) exSet(r.exp);
       if (wantMemos && r.memos && JSON.stringify(r.memos) !== JSON.stringify(GP.memos)) { GP.memos = r.memos; renderMemos(); }
     }).catch(function () { GMPOLL = false; });
   }
@@ -2209,6 +2210,19 @@
   /* 気づきの種類（気づきを集める問い）：あとからでも選べる。選んでいないものは灰色 */
   var OBS_K = [['👀', '気づいた', '#2f6fd0', '見た・聞こえた・においなど（事実）'], ['❓', 'ふしぎ', '#e07b24', 'なぜ〜？ 〜はどうなる？'], ['💡', '考え', '#2f9e6b', '〜だと思う・〜かもしれない']], OBS_NONE = '#8a9aa3';
   function obsCol(k) { return OBS_K[k] ? OBS_K[k][2] : OBS_NONE; }
+  /* 受付中の問いがいくつかあるとき：選んでいる問い（なければいちばん新しい問い）を出し、上で切り替えられる */
+  function toiSetList(list) {
+    SQ.list = list || []; var q = SQ.list.filter(function (x) { return x.id === SQ.sel; })[0] || SQ.list[0] || null;
+    var before = (SQ.listKey || ''), key = SQ.list.map(function (x) { return x.id; }).join(',');
+    SQ.listKey = key; toiSet(q); if (before !== key && SQ.q) toiRender();
+  }
+  function toiTabs() {
+    if (!SQ.list || SQ.list.length < 2) return '';
+    return '<div class="sqtabs"><span class="small muted">受付中の問いが ' + SQ.list.length + 'つあります：</span>' + SQ.list.map(function (x, i) {
+      return '<button class="chip' + (SQ.q && SQ.q.id === x.id ? ' on' : '') + '" data-sqsel="' + esc(x.id) + '" title="' + esc(x.text) + '">' + (i + 1) + '. ' + esc(x.text.slice(0, 14)) + (x.text.length > 14 ? '…' : '') + '</button>';
+    }).join('') + '</div>';
+  }
+  document.addEventListener('click', function (e) { var b = e.target.closest && e.target.closest('[data-sqsel]'); if (!b) return; SQ.sel = b.dataset.sqsel; toiSetList(SQ.list); toiRender(); });
   function toiSet(q) {
     var oldId = SQ.q && SQ.q.id; SQ.q = q || null;
     if (!SQ.q) { if (oldId) { SQ.modal = false; toiRender(); } return; }
@@ -2263,7 +2277,7 @@
   });
   function obsFocus() { if ('ontouchstart' in window && !SQ.oedit) return; var el = $('sqObs'); if (el) { el.focus(); var n = el.value.length; try { el.setSelectionRange(n, n); } catch (e) {} } }
   function toiForm() {
-    var q = SQ.q, h = '<div class="qask"><div class="qfrom">先生からの問い' + (q.again ? '（もう一度選ぶ）' : '') + '</div><b>' + esc(q.text) + '</b>';
+    var q = SQ.q, h = toiTabs() + '<div class="qask"><div class="qfrom">先生からの問い' + (q.again ? '（もう一度選ぶ）' : '') + '</div><b>' + esc(q.text) + '</b>';
     if (q.type === 'obs') return obsForm(h);
     if (SQ.mine && !SQ.edit) {
       var m = SQ.mine;
@@ -2288,7 +2302,7 @@
     if (inWs) { // ノートを大きく開いているとき：右下のボタン（押すと答える欄）
       box.hidden = true;
       fab.innerHTML = SQ.modal ? '<div class="toimodal" data-sqclose="1"><div class="toimodal-in">' + toiForm() + '<button class="btn small" data-sqclose="1" style="margin-top:8px">閉じる</button></div></div>'
-        : '<button class="toifab' + (SQ.mine ? ' done' : '') + '" data-sqopen="1">' + (SQ.q.type === 'obs' ? '❓ 気づきを出す' + (SQ.cards.length ? '（' + SQ.cards.length + '枚）' : '') : SQ.mine ? '✓ 問いに答えました' : '❓ 先生からの問い') + '</button>';
+        : '<button class="toifab' + (SQ.mine ? ' done' : '') + '" data-sqopen="1">' + (SQ.q.type === 'obs' ? '❓ 気づきを出す' + (SQ.cards.length ? '（' + SQ.cards.length + '枚）' : '') : SQ.mine ? '✓ 問いに答えました' : '❓ 先生からの問い') + (SQ.list && SQ.list.length > 1 ? '（問い ' + SQ.list.length + 'つ）' : '') + '</button>';
       return;
     }
     var foc = document.activeElement && document.activeElement.id === 'sqObs';
@@ -3252,7 +3266,7 @@
       var N = {}; Object.keys(r.others || {}).forEach(function (k) { var o = r.others[k], old = O[k]; N[k] = { at: o.at, pasted: o.pasted, d: o.d || (old && old.at === o.at ? old.d : null) }; });
       I.others = N; I.rev = r.rev;
       if (r.memos && GP && JSON.stringify(r.memos) !== JSON.stringify(GP.memos)) { GP.memos = r.memos; renderMemos(); } // 班メモも同じ呼び出しで
-      if (r.toi !== undefined && typeof toiSet === 'function') toiSet(r.toi); // 先生からの問いも
+      if (r.toi !== undefined && typeof toiSetList === 'function') toiSetList(r.tois !== undefined ? r.tois : (r.toi ? [r.toi] : [])); // 先生からの問いも
       if (r.img) { var im = new Image(); im.onload = function () { var bg = $('inkBg'); if (INK === I && bg) bg.src = r.img; inkOthersDraw(); }; im.src = r.img; }
       inkOthersDraw();
     }).catch(function () { I.liveBusy = false; });
@@ -3343,7 +3357,7 @@
       gpApplyRemote(I, r);
       if (r && r.act && typeof gactApply === 'function') gactApply(r.act);
       if (r.memos && typeof GP !== 'undefined' && GP && JSON.stringify(r.memos) !== JSON.stringify(GP.memos)) { GP.memos = r.memos; if (typeof renderMemos === 'function') renderMemos(); }
-      if (r.toi !== undefined && typeof toiSet === 'function') toiSet(r.toi);
+      if (r.toi !== undefined && typeof toiSetList === 'function') toiSetList(r.tois !== undefined ? r.tois : (r.toi ? [r.toi] : []));
       I.pres = r.pres || []; if (INK === I) gpPresDraw();
       if (I.syncAgain) { I.syncAgain = false; return gpSync(I); }
     }).catch(function (err) { I.syncing = null; if (ops.length) { I.dirty = true; if (INK === I) inkStatus('つながったら送ります（端末に残しています）'); } throw err; });
