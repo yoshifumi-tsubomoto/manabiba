@@ -900,6 +900,12 @@
   .inkfly .dot{width:20px;height:20px;border-radius:50%}.inkfly .mk{width:22px;height:12px;border-radius:3px;background:rgba(255,212,0,.7)}.inkfly .w1{font-weight:400}.inkfly .w2{font-weight:900}
   .inkfly .fsep{width:1px;height:34px;background:var(--line);margin:0 3px}
   .wscenter{grid-area:note;position:relative;min-height:0;min-width:0;display:flex}
+  .ws.grp{--gn:#0b8a3e}
+  .ws.grp .wstop{background:#e3f3e8;border-bottom:3px solid var(--gn)}
+  .ws.grp .wscenter{background:#f3faf5}.ws.grp .wscenter::after{content:"";position:absolute;inset:0;border:5px solid var(--gn);pointer-events:none;z-index:6}
+  .wstabs button.wsgtab[aria-pressed=true]{background:var(--gn,#0b8a3e);color:#fff}
+  .ws:not(.grp) .wstabs button[data-wstab=me][aria-pressed=true]{box-shadow:0 0 0 2px var(--accent)}
+  @media (prefers-color-scheme:dark){.ws.grp .wstop{background:#12301d}.ws.grp .wscenter{background:#0f2417}}
   .wsink{flex:1;display:flex;min-width:0}.wsink[hidden]{display:none}.wsink .inkstage{flex:1;height:auto;background:var(--bg)}
   .wsgroup{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;padding:10px}.wsgroup[hidden]{display:none}
   .wsgroup img{max-width:100%;max-height:100%;object-fit:contain;background:#fff;border-radius:4px;box-shadow:0 2px 12px rgba(0,0,0,.15)}
@@ -1089,7 +1095,7 @@
     <div class="panel" id="galPanel" hidden></div>
     <div class="panel" id="hwPanel" hidden></div>
     <div class="panel"><div class="bar"><h2>これまでの授業</h2><button class="btn small" data-nlist="1" style="margin-left:auto">📚 ノートの一覧（全部の単元）</button></div><div id="past"></div></div>
-    <p class="small muted">マナビバ ― 学びのログが集まる場所　バージョン 0.5.15</p>
+    <p class="small muted">マナビバ ― 学びのログが集まる場所　バージョン 0.5.16</p>
   </div>
   <input type="file" id="photoInput" accept="image/*" multiple hidden>
   <input type="file" id="videoInput" accept="video/*" hidden>
@@ -1232,7 +1238,7 @@
     if (tab === 'me' && !NV.v) { if (wsHasGroup()) tab = 'grp'; else { toast('今日のノートが開いていません'); return; } }
     var w = $('ws');
     if (!w) { w = document.createElement('div'); w.id = 'ws'; w.className = 'ws'; document.body.appendChild(w); }
-    w.innerHTML = '<div class="wstop"><span class="app">マナビバ</span><div class="wstabs"><button data-wstab="me">📓 ' + (MYNAME ? esc(MYNAME) + ' さんの' : '自分の') + 'ノート</button>' + (wsHasGroup() ? '<button data-wstab="grp">' + esc(GP.name) + 'のノート</button>' : '') + '</div>' +
+    w.innerHTML = '<div class="wstop"><span class="app">マナビバ</span><div class="wstabs"><button data-wstab="me">📓 ' + (MYNAME ? esc(MYNAME) + ' さんの' : '自分の') + 'ノート</button>' + (wsHasGroup() ? '<button data-wstab="grp" class="wsgtab">👥 ' + esc(GP.name) + 'のノート</button>' : '') + '</div>' +
       '<span class="wspg" id="wsPg"></span><span style="flex:1"></span>' +
       (wsHasGroup() ? '<button class="tb" data-wsside="1" title="コメントを出す・隠す">💬 <span id="wsCm">' + GP.memos.length + '</span></button>' : '') +
       '<button class="tb" data-wsmat="1" title="先生が置いた資料を開く・ノートに置く">📎 資料</button><button class="tb" id="wsRp" data-wsrp="1" hidden title="班のノートが、だれがいつ書いたかを、はじめから早送りで見る">⏩ 早送り</button><a class="tb" id="wsSlide" target="_blank">スライドで開く</a>' + (document.documentElement.requestFullscreen || document.documentElement.webkitRequestFullscreen ? '<button class="tb" data-fs="1" title="画面いっぱいに表示する（もう一度押すか Esc で戻る）"></button>' : '') + '<button class="tb pri" data-wsdone="1" title="書いたものは自動で保存しています。閉じると、すぐスライドにも貼ります">閉じる</button></div>' +
@@ -1274,6 +1280,7 @@
   function wsRender() {
     var w = $('ws'); if (!w || w.hidden) return;
     var me = WS.tab === 'me';
+    w.classList.toggle('grp', !me); // 班のノートは緑の枠と帯で、自分のノートとひと目で分ける
     w.querySelectorAll('[data-wstab]').forEach(function (b) { b.setAttribute('aria-pressed', b.dataset.wstab === WS.tab); });
     var inkOn = !!(INK && INK.ws); $('wsInk').hidden = !inkOn && !me; $('wsGroup').hidden = inkOn || me;
     var sl = $('wsSlide'), url = me ? (H && H.today && H.today.noteUrl) : GR.v && GR.v.url;

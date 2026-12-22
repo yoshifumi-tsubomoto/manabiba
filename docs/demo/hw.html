@@ -900,6 +900,12 @@
   .inkfly .dot{width:20px;height:20px;border-radius:50%}.inkfly .mk{width:22px;height:12px;border-radius:3px;background:rgba(255,212,0,.7)}.inkfly .w1{font-weight:400}.inkfly .w2{font-weight:900}
   .inkfly .fsep{width:1px;height:34px;background:var(--line);margin:0 3px}
   .wscenter{grid-area:note;position:relative;min-height:0;min-width:0;display:flex}
+  .ws.grp{--gn:#0b8a3e}
+  .ws.grp .wstop{background:#e3f3e8;border-bottom:3px solid var(--gn)}
+  .ws.grp .wscenter{background:#f3faf5}.ws.grp .wscenter::after{content:"";position:absolute;inset:0;border:5px solid var(--gn);pointer-events:none;z-index:6}
+  .wstabs button.wsgtab[aria-pressed=true]{background:var(--gn,#0b8a3e);color:#fff}
+  .ws:not(.grp) .wstabs button[data-wstab=me][aria-pressed=true]{box-shadow:0 0 0 2px var(--accent)}
+  @media (prefers-color-scheme:dark){.ws.grp .wstop{background:#12301d}.ws.grp .wscenter{background:#0f2417}}
   .wsink{flex:1;display:flex;min-width:0}.wsink[hidden]{display:none}.wsink .inkstage{flex:1;height:auto;background:var(--bg)}
   .wsgroup{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;padding:10px}.wsgroup[hidden]{display:none}
   .wsgroup img{max-width:100%;max-height:100%;object-fit:contain;background:#fff;border-radius:4px;box-shadow:0 2px 12px rgba(0,0,0,.15)}
@@ -1077,7 +1083,7 @@
 
 
   <div class="wrap" id="teachView" style="max-width:none">
-    <div class="bar"><span class="app">マナビバ</span><span class="role r-t">教師用</span><span class="muted small">バージョン 0.5.15</span><span class="muted small" style="margin-left:auto">sensei@example.invalid</span></div>
+    <div class="bar"><span class="app">マナビバ</span><span class="role r-t">教師用</span><span class="muted small">バージョン 0.5.16</span><span class="muted small" style="margin-left:auto">sensei@example.invalid</span></div>
     <div id="tnav"></div>
     <div class="newver" id="newVer" hidden></div>
     <div class="subtabs" id="subtabs" hidden></div>
@@ -1089,7 +1095,7 @@
   var INIT_TAB = "hw";
   /* 新しい版のお知らせ：公開している版の情報を読み、今の版より新しければ授業の画面の上に出す（失敗したら何も出さない。✕で閉じると、次の版まで出さない） */
   (function () {
-    var url = '', cur = "0.5.15";
+    var url = '', cur = "0.5.16";
     function newer(a, b) { var x = String(a).split('.').map(Number), y = String(b).split('.').map(Number); for (var i = 0; i < 3; i++) { if ((x[i] || 0) !== (y[i] || 0)) return (x[i] || 0) > (y[i] || 0); } return false; }
     if (!url || !window.fetch) return;
     setTimeout(function () { // 開く速さに響かないよう、少したってから
@@ -1412,7 +1418,7 @@
       (function () { var n = Object.keys(T.psel || {}).filter(function (k) { return T.psel[k] && list[k]; }).length; return n && !(dj && !dj.done) ? '<div class="bar"><button class="btn pri" data-pmulti="1">チェックした' + n + 'つを、まとめて配る</button><button class="btn small" data-pselclear="1">チェックを外す</button></div>' : (list.length > 1 ? '<div class="small muted">まとめて配る ' + hint('左のチェックで選ぶと、いくつかをまとめて一度に配れます。') + '</div>' : ''); })() +
       planList(list, 'lesson', L.id) + fix;
   }
-  document.addEventListener('click', function (e) { if (e.target.closest('[data-planopen]')) { T.planOpen = true; render(); } });
+  document.addEventListener('click', function (e) { if (e.target.closest('[data-planopen]')) { T.planOpen = true; render(); var a = document.querySelector('[data-padd="lesson"]'); if (a) a.click(); } }); // 1回押すだけで、ページを選ぶ画面まで開く
   document.addEventListener('click', function (e) {
     var b = e.target.closest('[data-btnfix]'); if (!b) return; b.disabled = true;
     call('api_refreshPageButtons', b.dataset.btnfix).then(function (r) {
