@@ -483,6 +483,15 @@
   /* 授業の呼び方：第○時 ／ 家庭学習 */
   function ln(x) { return x.hw ? '宿題' : x.home ? '家庭学習' : '第' + x.n + '時'; }
   function esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
+  /* 描き直しても、横・縦に動かした場所（右の付箋など）と、書いている欄は保つ（問いかけ・教室の画面の両方で使うので、共通の場所に置く） */
+  function keepScrollSet(a, html) {
+    var keep = [], first = function (el) { return el.className.split(' ')[0]; };
+    a.querySelectorAll('*').forEach(function (el) { if ((el.scrollLeft || el.scrollTop) && typeof el.className === 'string' && first(el)) keep.push([first(el), Array.prototype.indexOf.call(a.getElementsByClassName(first(el)), el), el.scrollLeft, el.scrollTop]); });
+    var ae = document.activeElement, fid = ae && a.contains(ae) && ae.id, ss = fid && ae.selectionStart != null ? [ae.selectionStart, ae.selectionEnd] : null; // 書いている欄は、描き直したあとも書き続けられるように
+    a.innerHTML = html;
+    keep.forEach(function (k) { var el = a.getElementsByClassName(k[0])[k[1]]; if (el) { el.scrollLeft = k[2]; el.scrollTop = k[3]; } });
+    if (fid) { var f = document.getElementById(fid); if (f) { try { f.focus({ preventScroll: true }); if (ss) f.setSelectionRange(ss[0], ss[1]); } catch (x) {} } }
+  }
   var toastTimer = null;
   /* 答えの絵：手書き（ノートの「書く」と同じ道具）で描いた絵の画像。{ p: 画像, s: 線（直すとき用） } */
   function drawImg(d, cls) { return d && d.p ? '<img class="' + (cls || 'qdraw') + '" alt="絵" src="' + esc(d.p) + '">' : ''; }
@@ -1217,7 +1226,7 @@
   }
   function setGrade(on, kanten) {
     var L = E.D.lesson;
-    bgSave(call('api_setToGrade', E.lessonId, on, kanten || L.gradeKanten || E.D.kantenList[0]).then(function () { L.toGrade = on; if (kanten) L.gradeKanten = kanten; renderPick(); }), function () {});
+    call('api_setToGrade', E.lessonId, on, kanten || L.gradeKanten || E.D.kantenList[0]).then(function () { L.toGrade = on; if (kanten) L.gradeKanten = kanten; renderPick(); toast('保存しました'); }).catch(function (err) { toast('保存できませんでした：' + err.message); }); // 評価の画面には bgSave がない（先生の画面だけ）;
   }
   document.addEventListener('input', function (e) {
     var t = e.target, d = t.dataset; if (!E.sp || !E.sp.edit) return;

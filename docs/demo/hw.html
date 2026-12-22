@@ -483,6 +483,15 @@
   /* 授業の呼び方：第○時 ／ 家庭学習 */
   function ln(x) { return x.hw ? '宿題' : x.home ? '家庭学習' : '第' + x.n + '時'; }
   function esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
+  /* 描き直しても、横・縦に動かした場所（右の付箋など）と、書いている欄は保つ（問いかけ・教室の画面の両方で使うので、共通の場所に置く） */
+  function keepScrollSet(a, html) {
+    var keep = [], first = function (el) { return el.className.split(' ')[0]; };
+    a.querySelectorAll('*').forEach(function (el) { if ((el.scrollLeft || el.scrollTop) && typeof el.className === 'string' && first(el)) keep.push([first(el), Array.prototype.indexOf.call(a.getElementsByClassName(first(el)), el), el.scrollLeft, el.scrollTop]); });
+    var ae = document.activeElement, fid = ae && a.contains(ae) && ae.id, ss = fid && ae.selectionStart != null ? [ae.selectionStart, ae.selectionEnd] : null; // 書いている欄は、描き直したあとも書き続けられるように
+    a.innerHTML = html;
+    keep.forEach(function (k) { var el = a.getElementsByClassName(k[0])[k[1]]; if (el) { el.scrollLeft = k[2]; el.scrollTop = k[3]; } });
+    if (fid) { var f = document.getElementById(fid); if (f) { try { f.focus({ preventScroll: true }); if (ss) f.setSelectionRange(ss[0], ss[1]); } catch (x) {} } }
+  }
   var toastTimer = null;
   /* 答えの絵：手書き（ノートの「書く」と同じ道具）で描いた絵の画像。{ p: 画像, s: 線（直すとき用） } */
   function drawImg(d, cls) { return d && d.p ? '<img class="' + (cls || 'qdraw') + '" alt="絵" src="' + esc(d.p) + '">' : ''; }
@@ -1093,7 +1102,7 @@
 
 
   <div class="wrap" id="teachView" style="max-width:none">
-    <div class="bar"><span class="app">マナビバ</span><span class="role r-t">教師用</span><span class="muted small">バージョン 0.5.32</span><span class="muted small" style="margin-left:auto">sensei@example.invalid</span></div>
+    <div class="bar"><span class="app">マナビバ</span><span class="role r-t">教師用</span><span class="muted small">バージョン 0.5.33</span><span class="muted small" style="margin-left:auto">sensei@example.invalid</span></div>
     <div id="tnav"></div>
     <div class="newver" id="newVer" hidden></div>
     <div class="subtabs" id="subtabs" hidden></div>
@@ -1105,7 +1114,7 @@
   var INIT_TAB = "hw";
   /* 新しい版のお知らせ：公開している版の情報を読み、今の版より新しければ授業の画面の上に出す（失敗したら何も出さない。✕で閉じると、次の版まで出さない） */
   (function () {
-    var url = '', cur = "0.5.32";
+    var url = '', cur = "0.5.33";
     function newer(a, b) { var x = String(a).split('.').map(Number), y = String(b).split('.').map(Number); for (var i = 0; i < 3; i++) { if ((x[i] || 0) !== (y[i] || 0)) return (x[i] || 0) > (y[i] || 0); } return false; }
     if (!url || !window.fetch) return;
     setTimeout(function () { // 開く速さに響かないよう、少したってから
@@ -1674,7 +1683,7 @@
     if (d.cbtab) { CB.tab = d.cbtab; cbRender(); return; }
     if (d.cbnames) { CB.names = !CB.names; cbRender(); return; }
     if (d.cbtoi) { var D = CB.data; cbClose(); TQ.cls = D.cls; TQ.init = null; TQ.id = d.cbtoi; TQ.data = null; TQ.view = 'ans'; TQ.seat = false; TQ.names = true; teachShow('toi'); return; }
-    if (d.cbrp) { var D2 = CB.data; rpOpen({ cls: D2.cls, grp: d.cbrp, unitId: D2.unitId, day: D2.day }); return; }
+    if (d.cbrp) { var D2 = CB.data; if (typeof rpOpen !== 'function') { toast('早送りは、いまは生徒の画面でだけ見られます（先生の画面では準備中）'); return; } rpOpen({ cls: D2.cls, grp: d.cbrp, unitId: D2.unitId, day: D2.day }); return; }
   });
   document.addEventListener('keydown', function (e) { if (e.key === 'Escape' && CB && !document.getElementById('rp')) cbClose(); });
   /* ===== 始めた授業を直す・消す（終わった授業の表から） ===== */
@@ -1944,15 +1953,6 @@
     var d = T.init; if (!TQ.cls) TQ.cls = T.cls || ((d.classes || [])[0] || {}).cls || '';
     if (!TQ.init && !TQ.loading) tqLoad();
     return '<div id="toiArea">' + tqInner() + '</div>';
-  }
-  /* 描き直しても、横・縦に動かした場所（右の付箋など）は保つ */
-  function keepScrollSet(a, html) {
-    var keep = [], first = function (el) { return el.className.split(' ')[0]; };
-    a.querySelectorAll('*').forEach(function (el) { if ((el.scrollLeft || el.scrollTop) && typeof el.className === 'string' && first(el)) keep.push([first(el), Array.prototype.indexOf.call(a.getElementsByClassName(first(el)), el), el.scrollLeft, el.scrollTop]); });
-    var ae = document.activeElement, fid = ae && a.contains(ae) && ae.id, ss = fid && ae.selectionStart != null ? [ae.selectionStart, ae.selectionEnd] : null; // 書いている欄は、描き直したあとも書き続けられるように
-    a.innerHTML = html;
-    keep.forEach(function (k) { var el = a.getElementsByClassName(k[0])[k[1]]; if (el) { el.scrollLeft = k[2]; el.scrollTop = k[3]; } });
-    if (fid) { var f = document.getElementById(fid); if (f) { try { f.focus({ preventScroll: true }); if (ss) f.setSelectionRange(ss[0], ss[1]); } catch (x) {} } }
   }
   function tqRender() { var a = $('toiArea'); if (a) keepScrollSet(a, tqInner()); }
   function tqWhen(t) { var d = new Date(t); return (d.getMonth() + 1) + '/' + d.getDate() + ' ' + d.getHours() + ':' + ('0' + d.getMinutes()).slice(-2); }
@@ -2961,7 +2961,7 @@
     grSeqPut(g, st.email); render(); grSeqFocus();
   });
   document.addEventListener('click', function (e) {
-    var rt = e.target.closest('[data-rpt]'); if (rt && T.gr) { rpOpen({ cls: T.gr.cls, grp: rt.dataset.rpt }); return; }
+    var rt = e.target.closest('[data-rpt]'); if (rt && T.gr) { if (typeof rpOpen !== 'function') { toast('早送りは、いまは生徒の画面でだけ見られます（先生の画面では準備中）'); return; } rpOpen({ cls: T.gr.cls, grp: rt.dataset.rpt }); return; }
     var g = T.gr;
     if (g && !g.loading && g.lot) { // 席替え：席を押して、動かさない人・男子の席・女子の席を決める
       var ls = e.target.closest('[data-gseat]');
