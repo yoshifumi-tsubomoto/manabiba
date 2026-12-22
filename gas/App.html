@@ -5038,7 +5038,7 @@
     if (T.hz) {
       var l = findHistLesson(T.hz.lid);
       if (e.key === 'Escape') { T.hz = null; zoomRender(); e.preventDefault(); return; }
-      if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') { stepSample(T.hz.lid, e.key === 'ArrowRight' ? 1 : -1); e.preventDefault(); return; }
+      if (e.key === 'ArrowLeft' || e.key === 'ArrowRight' || (!e.ctrlKey && !e.metaKey && (e.key === 'ArrowUp' || e.key === 'ArrowDown'))) { stepSample(T.hz.lid, e.key === 'ArrowRight' || e.key === 'ArrowDown' ? 1 : -1); e.preventDefault(); return; } // ↑↓ でも人（評価の画面と同じ）
       var pd = e.key === 'PageDown' || ((e.ctrlKey || e.metaKey) && e.key === 'ArrowDown') ? 1 : e.key === 'PageUp' || ((e.ctrlKey || e.metaKey) && e.key === 'ArrowUp') ? -1 : 0;
       if (pd && l) { var sm = l.samples[T.sidx[l.id] || 0]; T.hz.page = Math.max(0, Math.min(sm.p - 1, T.hz.page + pd)); zoomRender(); e.preventDefault(); }
       return;
@@ -6836,7 +6836,7 @@
         var hd = d.pres && d.pres.hands && d.pres.hands[r.email] ? ' ✋' : '';
         var see = !B.absMode && !r.abs && r.at, tag = B.absMode || see ? 'button' : 'div'; // 提出した人のカードは、押すと提出したノートを見られる
         return '<' + tag + ' class="tile ' + cls + (B.absMode ? ' pick' : see ? ' pick see' : '') + '"' + (see ? ' title="押すと、提出したノートを大きく見る"' : '') + ' data-email="' + esc(r.email) + '" data-isabs="' + (r.abs ? 1 : 0) + '"><span class="no">' + r.no + hd + '</span><span class="nm">' + (B.names ? esc(r.name) : '&nbsp;') + '</span><span class="st">' + st + '</span></' + tag + '>';
-      }).join('') + '</div><div class="sub small">提出した人のカードを押すと、提出したノートが大きく出ます（← → で前・次の人、Esc で閉じる）。点数・評価は表示しません。提出は数秒ごとに自動で反映します。</div></div>';
+      }).join('') + '</div><div class="sub small">提出した人のカードを押すと、提出したノートが大きく出ます（矢印キーで前・次の人、Esc で閉じる）。点数・評価は表示しません。提出は数秒ごとに自動で反映します。</div></div>';
   }
   function notesView(d) {
     var sh = d.lesson.share || { state: 'hidden' };
@@ -6888,7 +6888,7 @@
       .catch(function (err) { B.data.lesson.share = old; render(); toast('切り替えられませんでした：' + err.message); });
   }
   document.addEventListener('change', function (e) { if (e.target.id === 'smin') { var v = +e.target.value; if (v > 0 && v <= 120) { B.min = v; if (B.data.lesson.share.state === 'timer') setShare('時間'); } } });
-  /* ===== 大きく見る：提出状況（提出したノート）・みんなのノート（今のページ）。← → で前・次の人、↑ ↓ でその人の前・次の枚 ===== */
+  /* ===== 大きく見る：提出状況（提出したノート）・みんなのノート（今のページ）。矢印（↑↓・←→）で前・次の人、Ctrl＋↑↓／PageUp・PageDown でその人の前・次の枚 ===== */
   var PK = null, SUBIMG = {}; // PK：{ kind: 'sub' | 'gal', e: メール, pg }。SUBIMG：読んだ提出の画像（授業・人・版・枚ごと）
   function pkClose() { PK = null; $('peek').hidden = true; $('peek').innerHTML = ''; }
   function pkList() { // 画面に並んでいる順。提出状況は提出した人だけ、みんなのノートは画像がある人だけ
@@ -6912,7 +6912,7 @@
     o.innerHTML = (u && u !== 'loading' ? '<img alt="' + r.no + '番のノート" src="' + esc(u) + '">' : '<div class="pkmsg">' + (PK.err ? esc(PK.err) : n ? '読み込んでいます…' : '動画だけの提出です') + '</div>') +
       '<button class="pkgo l" data-pkgo="-1" aria-label="前の人"' + (i ? '' : ' disabled') + '>‹</button><button class="pkgo r" data-pkgo="1" aria-label="次の人"' + (i < L.length - 1 ? '' : ' disabled') + '>›</button>' +
       '<div class="pkbar"><span class="pkwho"><b>' + who(r.email) + '</b>' + (PK.kind === 'sub' ? ' ' + esc(r.time) + ' 提出' : '') + '<small>' + (i + 1) + ' / ' + L.length + '人</small></span>' +
-      (n > 1 ? '<button class="bbtn" data-pkpg="-1"' + (PK.pg ? '' : ' disabled') + ' aria-label="前の枚">↑</button><span class="pkwho">' + (PK.pg + 1) + ' / ' + n + '枚</span><button class="bbtn" data-pkpg="1"' + (PK.pg < n - 1 ? '' : ' disabled') + ' aria-label="次の枚">↓</button>' : '') +
+      (n > 1 ? '<button class="bbtn" data-pkpg="-1"' + (PK.pg ? '' : ' disabled') + ' title="Ctrl＋↑ ／ PageUp">前の枚</button><span class="pkwho">' + (PK.pg + 1) + ' / ' + n + '枚目</span><button class="bbtn" data-pkpg="1"' + (PK.pg < n - 1 ? '' : ' disabled') + ' title="Ctrl＋↓ ／ PageDown">次の枚</button>' : '') +
       (PK.kind === 'sub' && r.vid ? '<a class="bbtn" data-pkvid="1" target="_blank" rel="noopener" href="https://drive.google.com/file/d/' + encodeURIComponent(r.vid) + '/view">▶ 動画を開く</a>' : '') +
       (PK.kind === 'gal' ? '<button class="bbtn" data-pres="' + esc(r.email) + '">このノートを全員に映す</button>' : '') + '<button class="bbtn">閉じる</button></div>';
     o.hidden = false;
@@ -6923,7 +6923,9 @@
   document.addEventListener('keydown', function (e) {
     if (!$('peek') || $('peek').hidden) return;
     if (e.key === 'Escape') { pkClose(); return; }
-    var go = { ArrowRight: 1, ArrowLeft: -1 }[e.key], pg = { ArrowDown: 1, PageDown: 1, ArrowUp: -1, PageUp: -1 }[e.key];
+    // 評価の画面とそろえる：矢印（↑↓・←→のどちらでも）は人、Ctrl＋↑↓・PageUp／PageDown は枚
+    var ctrl = e.ctrlKey || e.metaKey, pg = { PageDown: 1, PageUp: -1 }[e.key] || (ctrl && { ArrowDown: 1, ArrowUp: -1 }[e.key]) || 0;
+    var go = ctrl || pg ? 0 : { ArrowDown: 1, ArrowRight: 1, ArrowUp: -1, ArrowLeft: -1 }[e.key];
     if (!PK || bHidden() || (!go && !pg)) return;
     e.preventDefault(); if (go) pkGo(go); else pkPage(pg);
   });
