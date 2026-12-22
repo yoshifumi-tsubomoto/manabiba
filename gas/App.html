@@ -115,7 +115,14 @@
   function lsGet(k) { try { var v = localStorage.getItem(LSKEY + k); return v ? JSON.parse(v) : null; } catch (e) { return null; } }
   function lsPut(k, o) { try { localStorage.setItem(LSKEY + k, JSON.stringify(o)); } catch (e) {} }
   /* 振り返り（フォームの答え）：質問と答え。生徒のホームと、評価の画面で使う */
-  function rfQa(r) { return '<dl class="rfqa">' + (r.qa || []).map(function (x) { return '<dt>' + esc(x.q) + '</dt><dd>' + esc(x.a) + '</dd>'; }).join('') + '</dl>'; }
+  function rfShort(x) { return x.q.length <= 14 && x.a.length <= 12 && x.a.indexOf('\n') < 0; } // 日付・時限・5段階などは、1行にまとめる
+  function rfIsHead(x) { return rfShort(x) && /^(月日|日付|日にち|時限|校時)$/.test(x.q.trim()); } // 見出しと同じ行に出す
+  function rfHead(r) { return (r.qa || []).filter(rfIsHead).map(function (x) { return '<span class="rfh">' + esc(x.q) + ' <b>' + esc(x.a) + '</b></span>'; }).join(''); }
+  function rfQa(r) {
+    var L = (r.qa || []).filter(function (x) { return !rfIsHead(x); }), s = L.filter(rfShort), l = L.filter(function (x) { return !rfShort(x); });
+    return (s.length ? '<div class="rfs">' + s.map(function (x) { return '<span>' + esc(x.q) + ' <b>' + esc(x.a) + '</b></span>'; }).join('') + '</div>' : '') +
+      (l.length ? '<dl class="rfqa">' + l.map(function (x) { return '<dt>' + esc(x.q) + '</dt><dd>' + esc(x.a) + '</dd>'; }).join('') + '</dl>' : '');
+  }
   function boot(key, fn, first, again) {
     var old = lsGet(key), shown = false;
     if (old) try { first(old, true); shown = true; } catch (e) { shown = false; }
@@ -787,6 +794,7 @@
   .nvown{background:var(--accent);color:var(--accent-ink);font-weight:700;font-size:17px;padding:8px 16px}
   .newver{position:relative;border:1px solid #e8a33d;background:#fffaf0;color:#3a2a10;border-radius:12px;padding:10px 40px 10px 14px}.newver .nvh{margin-top:6px}.newver ul{margin:2px 0 0;padding-left:1.4em}.newver p{margin:8px 0 0}.newver .nvx{position:absolute;top:6px;right:8px;border:0;background:none;font-size:16px;cursor:pointer;color:inherit}
   .rfb{background:var(--surface);border:1px solid var(--line);border-left:5px solid var(--accent);border-radius:12px;padding:10px 14px;margin-bottom:12px}.rfb[hidden]{display:none}.rfb h2{margin:0;font-size:17px}
+  .rfs{display:flex;flex-wrap:wrap;gap:2px 16px;margin-top:6px;font-size:14px;color:var(--muted)}.rfs b{color:var(--ink)}.rfl{display:flex;flex-wrap:wrap;gap:2px 14px;align-items:baseline}.rfb .rfl:not(:first-child){margin-top:12px}.rfh{font-size:14px;color:var(--muted);margin-right:10px}.rfh b{color:var(--ink)}.rfl .rfh{margin-right:0}
   .rfqa{margin:6px 0 0}.rfqa dt{font-size:13px;font-weight:700;color:var(--muted);margin-top:6px}.rfqa dd{margin:1px 0 0;white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.6}
   .rfd{flex-basis:100%;min-width:0;font-size:14px}.rfd .btn{margin-top:8px}.rfd summary{cursor:pointer;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--muted)}.rfside{max-height:260px;overflow:auto;border:1px solid var(--line);border-radius:8px;padding:6px 10px}
   .notehost{background:var(--surface);border:1px solid var(--line);border-radius:12px;overflow:hidden;margin-bottom:12px}.notehost[hidden]{display:none}
@@ -1811,11 +1819,11 @@
   function rfEdit(r) { return !VIEWONLY && /^https:\/\/docs\.google\.com\//.test(r.edit || '') ? ' <a class="btn small" href="' + esc(r.edit) + '" target="_blank">書き直す</a>' : ''; }
   function rfToday() {
     var b = $('rfToday'), L = H && H.today && H.rfToday || []; b.hidden = !L.length;
-    b.innerHTML = L.length ? '<h2>📝 今日の振り返り</h2>' + L.map(function (r) { return '<div class="small muted" style="margin-top:4px">' + esc(r.at) + ' に出しました' + rfEdit(r) + '</div>' + rfQa(r); }).join('') : '';
+    b.innerHTML = L.length ? L.map(function (r) { return '<div class="rfl"><h2>📝 今日の振り返り</h2>' + rfHead(r) + '<span class="small muted">' + esc(r.at) + ' に出しました</span>' + rfEdit(r) + '</div>' + rfQa(r); }).join('') : '';
   }
   function rfPast(l) {
     return (RFP && RFP[l.id] || []).map(function (r) {
-      return '<details class="rfd"><summary>📝 振り返り（' + esc(r.at) + '） ' + esc(((r.qa || [])[0] || {}).a || '') + '</summary>' + rfQa(r) + rfEdit(r) + '</details>';
+      return '<details class="rfd"><summary>📝 振り返り ' + (rfHead(r) || '（' + esc(r.at) + '）') + ' ' + esc(((r.qa || []).filter(function (x) { return !rfShort(x); })[0] || (r.qa || [])[0] || {}).a || '') + '</summary>' + rfQa(r) + rfEdit(r) + '</details>';
     }).join('');
   }
   function rfLoad() { // 前の授業の分・フォームを出したあとの新しい分
@@ -7658,7 +7666,7 @@
       rate: E.S.map(function (x, k) { return rateRow(r, k, true); }).join('') + (nS() > 1 ? '<div><b>合計 ' + (done(r) ? totalOf(r) : '—') + ' / ' + maxTotal() + '点</b></div>' : ''),
       exempt: '<div><button class="btn small' + (r.exempt ? ' pri' : '') + '" data-exempt="' + esc(r.email) + '" title="欠席などで成績に入れない">免除</button></div>',
       mark: '<div class="bar"><button class="btn" data-evmark="' + esc(r.email) + '">✎ 書き込む</button>' + (evHasMark(r.email) ? '<span class="small" style="color:var(--warn)">書き込みあり</span>' : '') + '</div>',
-      rf: E.D.rows.some(function (x) { return (x.rf || []).length; }) ? '<div class="small muted">📝 振り返り</div>' + ((r.rf || []).length ? '<div class="rfside">' + r.rf.map(function (x) { return '<div class="small muted">' + esc(x.at) + '</div>' + rfQa(x); }).join('') + '</div>' : '<div class="small">まだ出していません</div>') : '',
+      rf: E.D.rows.some(function (x) { return (x.rf || []).length; }) ? ((r.rf || []).length ? '<div class="rfside">' + r.rf.map(function (x) { return '<div class="rfl"><b>📝 振り返り</b>' + (rfHead(x) || '<span class="small muted">' + esc(x.at) + '</span>') + '</div>' + rfQa(x); }).join('') + '</div>' : '<div class="small muted">📝 振り返り　まだ出していません</div>') : '',
       words: E.wd ? '<div class="small muted">言葉のスタンプ</div>' + wordChips(E.wd.words, E.wd.map[r.email], 'evw', r.email) : '',
       save: '<div class="small muted">保存状態 <span class="sv" data-sv="' + esc(r.email) + '"></span></div>',
       nav: '<div class="arrows"><span></span><button class="btn" data-nav="-1">↑ 前の人</button><span></span><button class="btn" data-adj="-1">← 1つ下げる</button><button class="btn" data-nav="1">↓ 次の人</button><button class="btn" data-adj="1">→ 1つ上げる</button></div>',

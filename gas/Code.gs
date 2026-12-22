@@ -15,7 +15,7 @@
  */
 
 const APP_NAME = 'マナビバ';
-const APP_VERSION = '0.5.38';
+const APP_VERSION = '0.5.39';
 // 新しい版のお知らせ：公開している版の情報（{ version, url, history: [{ version, date, notes }] }）。先生の画面が読んで、今の版より新しければ知らせる
 const VERSION_URL = 'https://yoshifumi-tsubomoto.github.io/manabiba/version.json';
 
@@ -5154,7 +5154,7 @@ function reflectToNote_(email, at, qa, respId, editUrl) {
   try { CacheService.getScriptCache().put('rf_' + email, String(Date.now()), 21600); } catch (e) {}
   const note = readTable_('ノート').filter(function (r) { return r['単元ID'] === last.unitId && String(r['メールアドレス']).toLowerCase() === email; })[0];
   if (!note) return { lessonId: last.id };
-  const title = (kept || same ? '第' + last.n + '時 ' : '') + '振り返り（' + Utilities.formatDate(at, 'Asia/Tokyo', 'M/d') + '）';
+  const title = (kept || same ? '第' + last.n + '時 ' : '') + '振り返り', day = Utilities.formatDate(at, 'Asia/Tokyo', 'M/d');
   // 生徒ごとにノートが別なので、ロックはかけない
   const fileId = note['ファイルID'], N = noteSlides_(fileId), have = N.ids.filter(function (id) { return N.rf[id] === respId; })[0];
   const pres = SlidesApp.openById(fileId);
@@ -5170,7 +5170,7 @@ function reflectToNote_(email, at, qa, respId, editUrl) {
     sl = to >= 0 ? pres.insertSlide(to, SlidesApp.PredefinedLayout.BLANK) : pres.appendSlide(SlidesApp.PredefinedLayout.BLANK);
     sl.getNotesPage().getSpeakerNotesShape().getText().setText('mnb-reflect:' + respId);
   }
-  reflectFill_(sl, pres.getPageWidth(), pres.getPageHeight(), title, qa);
+  reflectFill_(sl, pres.getPageWidth(), pres.getPageHeight(), title, qa, day);
   const pageId = sl.getObjectId();
   pres.saveAndClose();
   return { lessonId: last.id, fileId: fileId, pageId: pageId };
@@ -5191,14 +5191,43 @@ function reflectOf_(me) {
 }
 /** 生徒：自分の振り返り（全部の授業の分） */
 function api_myReflections() { return reflectOf_(requireStudent_(true)); }
-function reflectFill_(sl, W, H, title, qa) {
-  const m = 28, t = sl.insertTextBox(title, m, m * 0.6, W - m * 2, 40);
-  t.getText().getTextStyle().setFontSize(24).setBold(true).setForegroundColor('#1d6a85');
-  const body = qa.map(function (x) { return x.q + '\n' + x.a; }).join('\n\n') || '（答えがありません）';
-  const n = body.length, fs = n < 200 ? 20 : n < 400 ? 16 : n < 800 ? 13 : n < 1400 ? 10 : 8;
-  const b = sl.insertTextBox(body, m, m * 0.6 + 52, W - m * 2, H - m * 1.6 - 52);
-  const tx = b.getText(); tx.getTextStyle().setFontSize(fs).setBold(false).setForegroundColor('#222222');
-  let pos = 0; qa.forEach(function (x) { const end = pos + x.q.length; if (x.q.length) tx.getRange(pos, end).getTextStyle().setBold(true).setForegroundColor('#1d6a85'); pos = end + 1 + x.a.length + 2; });
+/** 短い答え（日付・時限・5段階など）か。まとめて1行に出す（画面側の rfShort と同じ決まり） */
+function reflectShort_(x) { return x.q.length <= 14 && x.a.length <= 12 && x.a.indexOf('\n') < 0; }
+/** 見出しと同じ行に出す答え（月日・時限） */
+function reflectHead_(x) { return reflectShort_(x) && /^(月日|日付|日にち|時限|校時)$/.test(x.q.trim()); }
+function reflectFill_(sl, W, H, title, qa, day) {
+  const m = 28, hd = qa.filter(reflectHead_), hasDay = hd.some(function (x) { return /日/.test(x.q); });
+  const h1 = title + (hasDay ? '' : '（' + day + '）'), h2 = hd.map(function (x) { return '　' + x.q.trim() + '：' + x.a; }).join('');
+  const tt = sl.insertTextBox(h1 + h2, m, m * 0.6, W - m * 2, 40).getText();
+  tt.getTextStyle().setFontSize(24).setBold(true).setForegroundColor('#1d6a85');
+  if (h2) tt.getRange(h1.length, h1.length + h2.length).getTextStyle().setFontSize(15).setForegroundColor('#222222');
+  let y = m * 0.6 + 44;
+  const top = qa.filter(function (x) { return reflectShort_(x) && !reflectHead_(x); }), long = qa.filter(function (x) { return !reflectShort_(x); });
+  // 文字の幅：全角は字の大きさ、半角はその6割と見て、行の数を数える（箱の内側の余白 14.4pt を引く）
+  const lines = function (str, fs) {
+    const w = W - m * 2 - 15;
+    return String(str).split('\n').reduce(function (n, l) { let k = 0; for (let i = 0; i < l.length; i++) k += l.charCodeAt(i) < 256 ? 0.6 : 1; return n + Math.max(1, Math.ceil(k * fs * 1.04 / w)); }, 0);
+  };
+  if (top.length) { // 短い答えは、質問（色つき）と答えを横に並べる
+    const parts = top.map(function (x) { return [x.q + '：', x.a]; }), str = parts.map(function (p) { return p.join(''); }).join('　　');
+    const n = lines(str, 13), h = n * 16.5 + 15;
+    const tx = sl.insertTextBox(str, m, y, W - m * 2, h).getText(); tx.getTextStyle().setFontSize(13).setBold(false).setForegroundColor('#222222');
+    let pos = 0; parts.forEach(function (p) { tx.getRange(pos, pos + p[0].length).getTextStyle().setForegroundColor('#1d6a85'); if (p[1]) tx.getRange(pos + p[0].length, pos + p[0].length + p[1].length).getTextStyle().setBold(true); pos += p[0].length + p[1].length + 2; });
+    y += h;
+  }
+  if (!long.length && qa.length) return;
+  // 文章の答え：入りきる、いちばん大きな字にする
+  const room = H - y - m * 0.6 - 15, qs = function (fs) { return Math.max(7, Math.min(13, Math.round(fs * 0.75))); };
+  const need = function (fs) { return long.reduce(function (h, x, i) { return h + lines(x.q, qs(fs)) * qs(fs) * 1.25 + lines(x.a, fs) * fs * 1.25 + (i ? fs * 0.8 : 0); }, 0); };
+  let fs = 20; while (fs > 6 && need(fs) > room) fs--;
+  const body = long.map(function (x) { return x.q + '\n' + x.a; }).join('\n\n') || '（答えがありません）';
+  const tx = sl.insertTextBox(body, m, y, W - m * 2, H - y - m * 0.6).getText();
+  tx.getTextStyle().setFontSize(fs).setBold(false).setForegroundColor('#222222');
+  let pos = 0; long.forEach(function (x, i) {
+    if (i) tx.getRange(pos - 1, pos).getTextStyle().setFontSize(Math.max(6, Math.round(fs * 0.6))); // 間の空行は低く
+    if (x.q.length) tx.getRange(pos, pos + x.q.length).getTextStyle().setBold(true).setFontSize(qs(fs)).setForegroundColor('#1d6a85');
+    pos += x.q.length + 1 + x.a.length + 2;
+  });
 }
 
 
