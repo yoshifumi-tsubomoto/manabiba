@@ -15,7 +15,7 @@
  */
 
 const APP_NAME = 'マナビバ';
-const APP_VERSION = '0.5.40';
+const APP_VERSION = '0.5.41';
 // 新しい版のお知らせ：公開している版の情報（{ version, url, history: [{ version, date, notes }] }）。先生の画面が読んで、今の版より新しければ知らせる
 const VERSION_URL = 'https://yoshifumi-tsubomoto.github.io/manabiba/version.json';
 
@@ -5083,7 +5083,7 @@ function api_devSubmitHomework(lessonId, rate) {
 /* ===================== 振り返りのフォーム → 生徒のノートに入れる ===================== */
 /*
  * 先生が「入れる」を押すと、振り返りのフォームが送信されたときに onReflectSubmit が動く（先生のアカウントで）。
- * 答えは「振り返り」シートに残し（生徒のホーム・評価の画面に出す）、その日の授業（なければ、そのクラスの最後の授業）のページのすぐ後ろに「振り返り」のページを足す。
+ * 答えは「振り返り」シートに残し（生徒のホーム・評価の画面に出す）、「月日」の答えの日の授業（なければ送信した日の授業、それもなければ最後の授業）のページのすぐ後ろに「振り返り」のページを足す。
  * 振り返りのページは提出するページに数えない（submitPages_）ので、教室の画面には出ない。
  * 同じ回答を直して出し直したときは、同じページを書き直す（スピーカーノートに回答IDを残す）。
  */
@@ -5140,11 +5140,13 @@ function reflectToNote_(email, at, qa, respId, editUrl) {
   if (!st) return null; // 名簿にない人
   const cls = classLabel_(st);
   const L = lessons_().filter(function (l) { return l.cls === cls && !l.hw && !l.home; });
-  // 出し直しは、はじめに出した授業のまま（翌日に直しても、次の授業に移さない）
+  // 1.「月日」の答えの日の授業 2. 出し直しは、はじめに出した授業のまま 3. 送信した日の授業 4. 最後の授業
+  const onDay = function (d) { return d && L.filter(function (l) { return sameDay_(l.date, d); }).sort(function (a, b) { return b.date - a.date || b.n - a.n; })[0]; };
+  const said = onDay(reflectDay_(qa, at));
   const old = readTable_('振り返り').filter(function (r) { return String(r['回答ID']) === respId; })[0];
   const kept = old && L.filter(function (l) { return l.id === old['授業ID']; })[0];
-  const same = L.filter(function (l) { return sameDay_(l.date, at); }).sort(function (a, b) { return b.date - a.date || b.n - a.n; })[0];
-  const last = kept || same || L.sort(function (a, b) { return b.date - a.date; })[0];
+  const same = onDay(at);
+  const last = said || kept || same || L.sort(function (a, b) { return b.date - a.date; })[0];
   if (!last) return null;
   // 先に文字で残す（生徒のホームには、これがすぐ出る）。40人が一度に出しても取りこぼさないよう、順番が来るまで待つ
   const row = { '回答ID': respId, '授業ID': last.id, 'メールアドレス': email, '日時': at, '答え': JSON.stringify(qa), '直すURL': editUrl || '' };
@@ -5152,9 +5154,15 @@ function reflectToNote_(email, at, qa, respId, editUrl) {
     try { withLock_(function () { upsert_('振り返り', ['回答ID'], row); }); break; } catch (e) { if (i >= 5) throw e; Utilities.sleep(500 + Math.random() * 1500); }
   }
   try { CacheService.getScriptCache().put('rf_' + email, String(Date.now()), 21600); } catch (e) {}
-  const note = readTable_('ノート').filter(function (r) { return r['単元ID'] === last.unitId && String(r['メールアドレス']).toLowerCase() === email; })[0];
+  const notes = readTable_('ノート').filter(function (r) { return String(r['メールアドレス']).toLowerCase() === email; });
+  // 「月日」を直して、ちがう授業になったとき：前のページを消してから入れ直す
+  if (old && old['授業ID'] !== last.id) {
+    const was = L.filter(function (l) { return l.id === old['授業ID']; })[0], n0 = was && notes.filter(function (r) { return r['単元ID'] === was.unitId; })[0];
+    if (n0) try { const N0 = noteSlides_(n0['ファイルID']), pr = SlidesApp.openById(n0['ファイルID']); N0.ids.forEach(function (id) { if (N0.rf[id] === respId) pr.getSlideById(id).remove(); }); pr.saveAndClose(); } catch (e) { console.warn('前の振り返りのページを消せませんでした：' + e.message); }
+  }
+  const note = notes.filter(function (r) { return r['単元ID'] === last.unitId; })[0];
   if (!note) return { lessonId: last.id };
-  const title = (kept || same ? '第' + last.n + '時 ' : '') + '振り返り', day = Utilities.formatDate(at, 'Asia/Tokyo', 'M/d');
+  const title = (said || kept || same ? '第' + last.n + '時 ' : '') + '振り返り', day = Utilities.formatDate(at, 'Asia/Tokyo', 'M/d');
   // 生徒ごとにノートが別なので、ロックはかけない
   const fileId = note['ファイルID'], N = noteSlides_(fileId), have = N.ids.filter(function (id) { return N.rf[id] === respId; })[0];
   const pres = SlidesApp.openById(fileId);
@@ -5174,6 +5182,14 @@ function reflectToNote_(email, at, qa, respId, editUrl) {
   const pageId = sl.getObjectId();
   pres.saveAndClose();
   return { lessonId: last.id, fileId: fileId, pageId: pageId };
+}
+/** 「月日」の答えの日（2026-12-16・12-16・12/16・12月16日）。年がないときは、送信した日より先にならない年にする。なければ null */
+function reflectDay_(qa, at) {
+  const x = qa.filter(function (q) { return /^(月日|日付|日にち)$/.test(q.q.trim()); })[0]; if (!x) return null;
+  const m = x.a.normalize('NFKC').trim().match(/^(?:(\d{4})[-\/.年])?\s*(\d{1,2})[-\/.月]\s*(\d{1,2})日?/); if (!m) return null;
+  const mk = function (y) { return new Date(y + '-' + ('0' + m[2]).slice(-2) + '-' + ('0' + m[3]).slice(-2) + 'T12:00:00+09:00'); };
+  let d = mk(m[1] || at.getFullYear()); if (!m[1] && d.getTime() > at.getTime() + 86400000) d = mk(at.getFullYear() - 1);
+  return isNaN(d.getTime()) ? null : d;
 }
 /** 「振り返り」シートの全部：[{ id, lid, email, at, when, qa, edit }]（古い順） */
 function reflectRows_() {

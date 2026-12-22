@@ -6298,7 +6298,7 @@
   function reflectAutoBox() {
     if (!T.ra) { T.ra = 'loading'; call('api_reflectAuto').then(function (r) { T.ra = r; render(); }).catch(function (err) { T.ra = { on: false, err: err.message }; render(); }); }
     var r = T.ra === 'loading' ? null : T.ra;
-    return '<div class="rabox"><b>答えをマナビバに入れる</b>（生徒のホーム・ノート・評価の画面） ' + hint('生徒がフォームを出すと、答えが、その生徒のホーム（今日のノートのすぐ下・これまでの授業）と、評価の画面のノートの横に出ます。ノートのスライドにも、その日のページのすぐ後ろに「第○時 振り返り（日付）」のページを足します。教室の画面には出ません。フォームで「回答の編集を許可する」をオンにすると、生徒のホームに「書き直す」が出ます。書き直して出し直したときは、同じページを直します。フォームで「メールアドレスを収集する」をオンにしておいてください。これまでの回答は入れません。') + '<br>' +
+    return '<div class="rabox"><b>答えをマナビバに入れる</b>（生徒のホーム・ノート・評価の画面） ' + hint('生徒がフォームを出すと、答えが、その生徒のホーム（今日のノートのすぐ下・これまでの授業）と、評価の画面のノートの横に出ます。ノートのスライドにも、その日のページのすぐ後ろに「第○時 振り返り（日付）」のページを足します。フォームに「月日」の質問があれば、その日の授業の分として入ります（なければ、出した日の授業）。教室の画面には出ません。フォームで「回答の編集を許可する」をオンにすると、生徒のホームに「書き直す」が出ます。書き直して出し直したときは、同じページを直します。フォームで「メールアドレスを収集する」をオンにしておいてください。これまでの回答は入れません。') + '<br>' +
       (!r ? '<span class="muted small">読み込んでいます…</span>' : r.noAuth ? '<div class="warnbox small">まだ権限がありません。Apps Script エディタで関数「authorize」を選んで「実行」し、許可してから、この画面を開き直してください。</div>' : r.on
         ? '<span class="pill p-ok">入れています</span> <span class="small">' + esc(r.title || '') + '</span>' + (r.mail === false ? ' <span class="pill p-warn">このフォームはメールアドレスを集めていません</span>' : '') + ' <button class="btn small" data-raoff="1">やめる</button>'
         : '<input id="raUrl" type="url" style="width:60%" placeholder="フォームの編集画面のURL（https://docs.google.com/forms/d/…/edit）"> <button class="btn small pri" data-raon="1">入れるようにする</button>' +

@@ -1,7 +1,14 @@
 {
-  "version": "0.5.40",
+  "version": "0.5.41",
   "url": "https://github.com/yoshifumi-tsubomoto/manabiba/blob/main/guide/03-koushin.md",
   "history": [
+    {
+      "version": "0.5.41",
+      "date": "2026-12-23",
+      "notes": [
+        "振り返りが、フォームの「月日」の答えの日の授業に入るようになりました（後日に出しても、その日の授業のページのすぐ後ろに入ります）。その日に授業がないときや「月日」の質問がないときは、今までどおり送信した日で決めます"
+      ]
+    },
     {
       "version": "0.5.40",
       "date": "2026-12-23",
