@@ -1,7 +1,15 @@
 {
-  "version": "0.5.24",
+  "version": "0.5.25",
   "url": "https://github.com/yoshifumi-tsubomoto/manabiba/blob/main/guide/03-koushin.md",
   "history": [
+    {
+      "version": "0.5.25",
+      "date": "2026-12-22",
+      "notes": [
+        "ヘルプ：箱に出すのは、今開いているクラス（授業・問いかけ・教室の画面で選んでいるクラス）の分だけにしました",
+        "ヘルプ：教室の画面から別のタブに移っても、箱が隠れないようにしました"
+      ]
+    },
     {
       "version": "0.5.24",
       "date": "2026-12-22",

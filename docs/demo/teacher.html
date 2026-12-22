@@ -1087,7 +1087,7 @@
 
 
   <div class="wrap" id="teachView" style="max-width:none">
-    <div class="bar"><span class="app">マナビバ</span><span class="role r-t">教師用</span><span class="muted small">バージョン 0.5.24</span><span class="muted small" style="margin-left:auto">sensei@example.invalid</span></div>
+    <div class="bar"><span class="app">マナビバ</span><span class="role r-t">教師用</span><span class="muted small">バージョン 0.5.25</span><span class="muted small" style="margin-left:auto">sensei@example.invalid</span></div>
     <div id="tnav"></div>
     <div class="newver" id="newVer" hidden></div>
     <div class="subtabs" id="subtabs" hidden></div>
@@ -1099,7 +1099,7 @@
   var INIT_TAB = "";
   /* 新しい版のお知らせ：公開している版の情報を読み、今の版より新しければ授業の画面の上に出す（失敗したら何も出さない。✕で閉じると、次の版まで出さない） */
   (function () {
-    var url = '', cur = "0.5.24";
+    var url = '', cur = "0.5.25";
     function newer(a, b) { var x = String(a).split('.').map(Number), y = String(b).split('.').map(Number); for (var i = 0; i < 3; i++) { if ((x[i] || 0) !== (y[i] || 0)) return (x[i] || 0) > (y[i] || 0); } return false; }
     if (!url || !window.fetch) return;
     setTimeout(function () { // 開く速さに響かないよう、少したってから
@@ -2574,10 +2574,11 @@
   });
   document.addEventListener('keydown', function (e) { if (e.key === 'Enter' && e.target.closest && e.target.closest('#kmArea') && e.target.isContentEditable) { e.preventDefault(); e.target.blur(); } });
   /* 授業・宿題を出す・準備・教室を、読み込み直さずに切り替える（教室は同じページの中に入れてある） */
+  window.helpCurCls = function () { return (T.tab === 'toi' ? TQ.cls : '') || T.cls || ''; }; // ヘルプに出すクラス（授業・問いかけで今開いているクラス）
   function teachShow(tab) {
     var bv = $('boardView'), tv = $('teachView');
     if (tab === 'board' && bv && !EVALG) { tv.hidden = true; bv.hidden = false; window.scrollTo(0, 0); if (window.boardShow) window.boardShow(); if (window.helpShow) window.helpShow(); return; }
-    if (bv) bv.hidden = true; tv.hidden = false; T.tab = tab; render(); var hp = $('helpPanel'); if (hp) hp.hidden = true; // 教室を離れたら、ヘルプの一覧も隠す
+    if (bv) bv.hidden = true; tv.hidden = false; T.tab = tab; render(); if (window.helpShow) window.helpShow(); // ヘルプは、どのタブでも今開いているクラスの分を出す
   }
   /* 開いて少したったら、ほかのタブのデータも裏で読んでおく（切り替えたときに待たないように） */
   setTimeout(function () {
@@ -3391,7 +3392,7 @@
     }).catch(function (e) { toast(e.message); });
   }
   /* ヘルプの一覧：教室の画面の右下に、押した順で出す。名前を隠しているとき（映しているとき）は出さない */
-  /* ヘルプ：教師用のどの画面を開いていても、右下（動かせる）に出す。新しく押されたら、箱が光って、タブの名前にも出る */
+  /* ヘルプ：教師用のどの画面を開いていても、今開いているクラスの分を右下（動かせる）に出す。新しく押されたら、箱が光って、タブの名前にも出る */
   var HP = { all: {}, n: 0, hide: false, pos: null, last: '' };
   try { HP.hide = localStorage.getItem('manabiba_helphide') === '1'; HP.pos = JSON.parse(localStorage.getItem('manabiba_helppos') || 'null'); } catch (e) {}
   var HP_TITLE = document.title;
@@ -3410,12 +3411,14 @@
           HP.all[c].map(function (x) { return '<div class="hpr"><span><b>' + esc(nm ? x.no + ' ' + x.name : x.no + '番') + '</b>' + (x.grp && nm ? '<span class="small"> ・' + esc(x.grp) + '</span>' : '') + '<span class="small muted"> ' + ago(x.at) + '</span></span><button class="btn small" data-helpdone="' + esc(x.e) + '" data-hcls="' + esc(c) + '">対応した</button></div>'; }).join('');
       }).join('') + (C.length === 1 && !(typeof B !== 'undefined' && B.cls && B.cls !== C[0]) ? '<div class="hpc"><span></span><button class="lnk3" data-helpall="' + esc(C[0]) + '">全部消す</button></div>' : '');
   }
+  function helpCls() { var bv = $('boardView'); return (bv && !bv.hidden ? B.cls : (window.helpCurCls && window.helpCurCls())) || B.cls || ''; } // 今開いているクラス
   function helpBeep() { try { var A = window.AudioContext || window.webkitAudioContext; if (!A) return; var a = HP.ac || (HP.ac = new A()), o = a.createOscillator(), g = a.createGain(); o.frequency.value = 880; g.gain.value = 0.08; o.connect(g); g.connect(a.destination); o.start(); o.stop(a.currentTime + 0.18); } catch (e) {} }
   function helpPoll() {
     if (document.visibilityState !== 'visible' && HP.n === 0) return;
-    call('api_helpAll').then(function (all) {
+    var cls = helpCls(); if (!cls) { HP.all = {}; HP.n = 0; HP.last = ''; helpPanel(); return; }
+    call('api_helpList', cls).then(function (L) { var all = {}; if (L.length) all[cls] = L;
       var key = JSON.stringify(all), keys = {}; Object.keys(all).forEach(function (c) { all[c].forEach(function (x) { keys[c + '|' + x.e] = 1; }); });
-      var fresh = Object.keys(keys).some(function (k) { return !(HP.seen || {})[k]; });
+      var fresh = HP.cls === cls && Object.keys(keys).some(function (k) { return !(HP.seen || {})[k]; }); HP.cls = cls; // クラスを切り替えただけのときは光らせない
       HP.seen = keys; HP.all = all; HP.n = Object.keys(keys).length;
       if (key !== HP.last) { HP.last = key; helpPanel(); }
       if (fresh && HP.n) { var el = $('helpPanel'); if (el) { el.classList.remove('flash'); void el.offsetWidth; el.classList.add('flash'); } helpBeep(); }
@@ -3615,7 +3618,7 @@
     if (e.target.closest('#peek') && !e.target.closest('[data-pres]')) { $('peek').hidden = true; return; }
     if (e.target.closest('[data-ppeek]')) { $('peek').innerHTML = '<img alt="" src="' + esc(B.data.pres.img.url) + '">'; $('peek').hidden = false; return; }
     var b = e.target.closest('button'); if (!b) return; var dd = b.dataset;
-    if (dd.bcls) { B.q = null; B.exp = null; B.cls = dd.bcls; try { localStorage.setItem('manabiba_board_cls', B.cls); } catch (err) {} load(); return; }
+    if (dd.bcls) { B.q = null; B.exp = null; B.cls = dd.bcls; try { localStorage.setItem('manabiba_board_cls', B.cls); } catch (err) {} load(); helpPoll(); return; }
     if (dd.bmode) { B.mode = dd.bmode; clearTimeout(B.galTimer); B.galTimer = null; if (B.mode === 'q') { B.q = null; qPoll(true); } if (B.mode === 'exp') { B.exp = null; expPoll(true); } load(); return; }
     if (dd.ord) { B.order = dd.ord; render(); return; }
     if (dd.nm) { B.names = dd.nm === '1'; render(); helpPanel(); return; }
