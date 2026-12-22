@@ -15,7 +15,7 @@
  */
 
 const APP_NAME = 'マナビバ';
-const APP_VERSION = '0.5.37';
+const APP_VERSION = '0.5.38';
 // 新しい版のお知らせ：公開している版の情報（{ version, url, history: [{ version, date, notes }] }）。先生の画面が読んで、今の版より新しければ知らせる
 const VERSION_URL = 'https://yoshifumi-tsubomoto.github.io/manabiba/version.json';
 
@@ -5136,8 +5136,8 @@ function onReflectSubmit(e) {
 /** 振り返りの答えを「振り返り」シートに残し、その生徒のノートの、その日のページのすぐ後ろに入れる。返す：{ lessonId, fileId, pageId } か null（入れる先がない） */
 function reflectToNote_(email, at, qa, respId, editUrl) {
   migrate_(); // 版を上げたあと、まだだれも画面を開いていないとき
-  const st = findStudentByEmail_(email);
-  if (!st) return null; // 名簿にない人（先生のテストなど）
+  const st = findStudentByEmail_(email) || checkerStudent_(email); // 確認用の生徒（先生が試すとき）も受け取る
+  if (!st) return null; // 名簿にない人
   const cls = classLabel_(st);
   const L = lessons_().filter(function (l) { return l.cls === cls && !l.hw && !l.home; });
   // 出し直しは、はじめに出した授業のまま（翌日に直しても、次の授業に移さない）

@@ -1,7 +1,14 @@
 {
-  "version": "0.5.37",
+  "version": "0.5.38",
   "url": "https://github.com/yoshifumi-tsubomoto/manabiba/blob/main/guide/03-koushin.md",
   "history": [
+    {
+      "version": "0.5.38",
+      "date": "2026-12-23",
+      "notes": [
+        "「確認用の生徒」で出した振り返りのフォームの答えも、生徒のホームに出るようにしました（先生が、クラスで使う前に試せます）"
+      ]
+    },
     {
       "version": "0.5.37",
       "date": "2026-12-23",
