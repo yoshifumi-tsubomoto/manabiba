@@ -1,7 +1,15 @@
 {
-  "version": "0.5.21",
+  "version": "0.5.22",
   "url": "https://github.com/yoshifumi-tsubomoto/manabiba/blob/main/guide/03-koushin.md",
   "history": [
+    {
+      "version": "0.5.22",
+      "date": "2026-12-22",
+      "notes": [
+        "問いかけ（映す）：問いの文が灰色の大きな箱で出て、場所を取っていたのを直しました",
+        "映すときの問いの字の大きさを、問いの長さで自動で変えます（短い問いは大きく、長い問いは少し小さく）"
+      ]
+    },
     {
       "version": "0.5.21",
       "date": "2026-12-22",
