@@ -5080,8 +5080,10 @@
   function keepScrollSet(a, html) {
     var keep = [], first = function (el) { return el.className.split(' ')[0]; };
     a.querySelectorAll('*').forEach(function (el) { if ((el.scrollLeft || el.scrollTop) && typeof el.className === 'string' && first(el)) keep.push([first(el), Array.prototype.indexOf.call(a.getElementsByClassName(first(el)), el), el.scrollLeft, el.scrollTop]); });
+    var ae = document.activeElement, fid = ae && a.contains(ae) && ae.id, ss = fid && ae.selectionStart != null ? [ae.selectionStart, ae.selectionEnd] : null; // 書いている欄は、描き直したあとも書き続けられるように
     a.innerHTML = html;
     keep.forEach(function (k) { var el = a.getElementsByClassName(k[0])[k[1]]; if (el) { el.scrollLeft = k[2]; el.scrollTop = k[3]; } });
+    if (fid) { var f = document.getElementById(fid); if (f) { try { f.focus({ preventScroll: true }); if (ss) f.setSelectionRange(ss[0], ss[1]); } catch (x) {} } }
   }
   function tqRender() { var a = $('toiArea'); if (a) keepScrollSet(a, tqInner()); }
   function tqWhen(t) { var d = new Date(t); return (d.getMonth() + 1) + '/' + d.getDate() + ' ' + d.getHours() + ':' + ('0' + d.getMinutes()).slice(-2); }
@@ -6662,8 +6664,8 @@
     if (!X) { expPoll(true); return '<div class="board">' + head(d, '') + '<div class="sub">読み込んでいます…</div></div>'; }
     var E = X.exp;
     if (!E) return '<div class="board">' + head(d, '') + '<div class="expform"><div class="ttl" style="font-size:20px">実験を始める</div><div class="sub">班ごとに測った値を入れ、クラスのグラフに重ねて見ます。生徒のホームに入れる欄が出ます。</div>' +
-      '<div class="ef"><label>実験の名前<input id="exN" placeholder="例：電圧と電流"></label></div><div class="ef"><label>横軸<input id="exX" placeholder="例：電圧"></label><label>単位<input id="exXU" placeholder="V" style="width:80px"></label></div>' +
-      '<div class="ef"><label>縦軸<input id="exY" placeholder="例：電流"></label><label>単位<input id="exYU" placeholder="mA" style="width:80px"></label></div><button class="bbtn" data-exstart="1">始める</button></div></div>';
+      '<div class="ef"><label>実験の名前<input id="exN" value="' + esc((B.exDraft || {}).exN || '') + '" placeholder="例：電圧と電流"></label></div><div class="ef"><label>横軸<input id="exX" value="' + esc((B.exDraft || {}).exX || '') + '" placeholder="例：電圧"></label><label>単位<input id="exXU" value="' + esc((B.exDraft || {}).exXU || '') + '" placeholder="V" style="width:80px"></label></div>' +
+      '<div class="ef"><label>縦軸<input id="exY" value="' + esc((B.exDraft || {}).exY || '') + '" placeholder="例：電流"></label><label>単位<input id="exYU" value="' + esc((B.exDraft || {}).exYU || '') + '" placeholder="mA" style="width:80px"></label></div><button class="bbtn" data-exstart="1">始める</button></div></div>';
     var cnt = function (g) { return (E.data[g] || []).filter(function (r) { return r[0] != null && r[1] != null; }).length; };
     var gs = X.groups.concat(Object.keys(E.data).filter(function (g) { return X.groups.indexOf(g) < 0; }));
     return '<div class="board">' + head(d, '<div class="bar" style="margin-left:auto"><button class="bbtn" data-exend="1">実験を終える</button></div>') +
@@ -6672,6 +6674,8 @@
       '<details class="sub small"><summary>数の表を見る</summary><table class="t extab2"><tr><th>班</th><th>' + esc(E.x) + '</th><th>' + esc(E.y) + '</th></tr>' + gs.map(function (g) { return (E.data[g] || []).map(function (r) { return '<tr><td>' + esc(g) + '</td><td>' + (r[0] == null ? '' : r[0]) + '</td><td>' + (r[1] == null ? '' : r[1]) + '</td></tr>'; }).join(''); }).join('') + '</table></details>' +
       '<div class="sub small">5秒ごとに新しくなります。</div></div>';
   }
+  /* 実験の設定の欄：書いた途中の文字は覚えておき、5秒ごとの描き直しで消えないようにする */
+  document.addEventListener('input', function (e) { var id = e.target && e.target.id; if (/^ex(N|X|XU|Y|YU)$/.test(id || '')) { B.exDraft = B.exDraft || {}; B.exDraft[id] = e.target.value; } });
   function expPoll(now) {
     clearTimeout(B.expTimer);
     var go = function () {
@@ -6686,7 +6690,7 @@
     var b = e.target.closest && e.target.closest('[data-exstart],[data-exend]'); if (!b || bHidden()) return;
     if (b.dataset.exend) { if (!confirm('実験を終えますか？（データは残ります。生徒は入れられなくなります）')) return; call('api_expEnd', B.cls).then(function (r) { B.exp = r; render(); }).catch(function (err) { toast(err.message); }); return; }
     var v = function (id) { return ($(id) || {}).value || ''; }; b.disabled = true;
-    call('api_expStart', B.cls, { name: v('exN'), x: v('exX'), xu: v('exXU'), y: v('exY'), yu: v('exYU') }).then(function (r) { B.exp = r; render(); toast('実験を始めました。生徒のホームに入れる欄が出ます'); }).catch(function (err) { b.disabled = false; toast(err.message); });
+    call('api_expStart', B.cls, { name: v('exN'), x: v('exX'), xu: v('exXU'), y: v('exY'), yu: v('exYU') }).then(function (r) { B.exp = r; B.exDraft = {}; render(); toast('実験を始めました。生徒のホームに入れる欄が出ます'); }).catch(function (err) { b.disabled = false; toast(err.message); });
   });
   function presBar(d) {
     var p = d.pres || {}, hands = Object.keys(p.hands || {}).sort(function (a, b) { return p.hands[a] - p.hands[b]; });

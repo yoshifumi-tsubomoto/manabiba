@@ -1,7 +1,15 @@
 {
-  "version": "0.5.23",
+  "version": "0.5.24",
   "url": "https://github.com/yoshifumi-tsubomoto/manabiba/blob/main/guide/03-koushin.md",
   "history": [
+    {
+      "version": "0.5.24",
+      "date": "2026-12-22",
+      "notes": [
+        "教室の画面（実験）：実験の名前・横軸・縦軸を書いている途中で、数秒ごとの画面の描き直しで文字が消えていたのを直しました",
+        "教室の画面：描き直しても、書いている欄から外れないようにしました"
+      ]
+    },
     {
       "version": "0.5.23",
       "date": "2026-12-22",
