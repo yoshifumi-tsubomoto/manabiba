@@ -15,7 +15,7 @@
  */
 
 const APP_NAME = 'マナビバ';
-const APP_VERSION = '0.5.34';
+const APP_VERSION = '0.5.35';
 // 新しい版のお知らせ：公開している版の情報（{ version, url, history: [{ version, date, notes }] }）。先生の画面が読んで、今の版より新しければ知らせる
 const VERSION_URL = 'https://yoshifumi-tsubomoto.github.io/manabiba/version.json';
 
@@ -2606,7 +2606,8 @@ function api_getBoard(cls) {
   const rows = classStudents_(cls).map(function (s) {
     const sub = subs[s.email];
     return { no: s.no, name: s.name, email: s.email, abs: !!abs[s.email],
-      time: sub ? Utilities.formatDate(sub.at, 'Asia/Tokyo', 'H:mm') : '', at: sub ? sub.at.getTime() : 0, late: sub ? sub.late : false, ver: sub ? sub.ver : 0 };
+      time: sub ? Utilities.formatDate(sub.at, 'Asia/Tokyo', 'H:mm') : '', at: sub ? sub.at.getTime() : 0, late: sub ? sub.late : false, ver: sub ? sub.ver : 0,
+      np: sub ? sub.images.split(',').filter(String).length : 0, vid: sub ? sub.video : '' }; // 提出した枚数・動画（カードを押して見るとき）
   });
   return { lesson: { id: lesson.id, n: lesson.n, dateText: lesson.dateText, goal: lesson.goal, deadline: lesson.deadline, share: shareInfo_(lesson) }, rows: rows, pres: presInfo_(lesson.id),
     version: CacheService.getScriptCache().get('bv_' + lesson.id) || '0' };

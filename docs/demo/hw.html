@@ -1002,7 +1002,10 @@
   .pkfoot{position:sticky;bottom:-16px;background:var(--surface);border-top:1px solid var(--line);padding:10px 0;display:flex;gap:10px;align-items:center}
   .tpickb{position:relative}.tpickb.on{outline:3px solid var(--accent);outline-offset:-3px}.selno{position:absolute;top:6px;left:6px;background:var(--accent);color:#fff;border-radius:999px;min-width:26px;height:26px;display:grid;place-items:center;font-weight:700;z-index:1}
   .newpg{border:2px solid var(--accent);background:var(--accent-soft)}
-  .peek .pkbar{position:fixed;bottom:18px;left:50%;transform:translateX(-50%);display:flex;gap:10px}
+  .peek .pkbar{position:fixed;bottom:18px;left:50%;transform:translateX(-50%);display:flex;gap:10px;align-items:center;flex-wrap:wrap;justify-content:center;max-width:94vw}
+  .peek .pkwho{background:rgba(16,26,31,.88);color:#fff;border-radius:8px;padding:8px 12px;white-space:nowrap}.peek .pkwho small{margin-left:8px;opacity:.75}.peek .pkbar .bbtn:disabled{opacity:.35}.peek .pkmsg{color:#fff;font-size:20px}
+  .peek .pkgo{position:fixed;top:50%;transform:translateY(-50%);width:52px;height:84px;border:0;border-radius:10px;background:rgba(16,26,31,.7);color:#fff;font-size:38px;line-height:1;cursor:pointer}.peek .pkgo.l{left:12px}.peek .pkgo.r{right:12px}.peek .pkgo:disabled{opacity:.2;cursor:default}
+  .tile.see:hover,.tile.see:focus-visible{outline:3px solid #7fe0a8;outline-offset:1px}
   .presbox{border:2px solid #f0b35e}.presbox .presimg{width:100%;border-radius:8px;border:1px solid #ddd;cursor:zoom-in}
   .tnav{display:flex;flex-wrap:wrap;gap:4px;border-bottom:2px solid var(--line);padding-bottom:0}
   .tn{border:0;background:none;color:var(--muted);font:inherit;font-weight:700;padding:8px 14px;border-radius:8px 8px 0 0;cursor:pointer;text-decoration:none;margin-bottom:-2px;border-bottom:3px solid transparent}
@@ -1536,7 +1539,7 @@
 
 
   <div class="wrap" id="teachView" style="max-width:none">
-    <div class="bar"><span class="app">マナビバ</span><span class="role r-t">教師用</span><span class="muted small">バージョン 0.5.34</span><span class="muted small" style="margin-left:auto">sensei@example.invalid</span></div>
+    <div class="bar"><span class="app">マナビバ</span><span class="role r-t">教師用</span><span class="muted small">バージョン 0.5.35</span><span class="muted small" style="margin-left:auto">sensei@example.invalid</span></div>
     <div id="tnav"></div>
     <div class="newver" id="newVer" hidden></div>
     <div class="subtabs" id="subtabs" hidden></div>
@@ -1548,7 +1551,7 @@
   var INIT_TAB = "hw";
   /* 新しい版のお知らせ：公開している版の情報を読み、今の版より新しければ授業の画面の上に出す（失敗したら何も出さない。✕で閉じると、次の版まで出さない） */
   (function () {
-    var url = '', cur = "0.5.34";
+    var url = '', cur = "0.5.35";
     function newer(a, b) { var x = String(a).split('.').map(Number), y = String(b).split('.').map(Number); for (var i = 0; i < 3; i++) { if ((x[i] || 0) !== (y[i] || 0)) return (x[i] || 0) > (y[i] || 0); } return false; }
     if (!url || !window.fetch) return;
     setTimeout(function () { // 開く速さに響かないよう、少したってから
@@ -4050,7 +4053,7 @@
   function statusView(d) {
     var rows = d.rows.slice();
     if (B.order === 'time') rows.sort(function (a, b) { var ka = a.abs ? 3e15 : a.at || 2e15, kb = b.abs ? 3e15 : b.at || 2e15; return ka - kb || a.no - b.no; });
-    var present = d.rows.filter(function (r) { return !r.abs; }), got = present.filter(function (r) { return r.at; }).length, tag = B.absMode ? 'button' : 'div';
+    var present = d.rows.filter(function (r) { return !r.abs; }), got = present.filter(function (r) { return r.at; }).length;
     return '<div class="board">' + head(d, '<div class="count">' + got + '<small> / ' + present.length + '人 提出</small></div><div class="bar" style="margin-left:auto">' +
       bseg('ord', [['no', '出席番号順'], ['time', '提出順']], B.order) + bseg('nm', [['1', '名前を表示'], ['0', '名前を隠す']], B.names ? '1' : '0') +
       '<div class="bseg"><button data-abs="1" class="' + (B.absMode ? 'on' : '') + '">' + (B.absMode ? '欠席の記録を終える' : '欠席を記録') + '</button></div></div>') +
@@ -4059,8 +4062,9 @@
         var cls = r.abs ? 'abs' : r.at ? (r.late ? 'late' : 'got') : '';
         var st = r.abs ? '欠席' : r.at ? '✓ ' + r.time + (r.late ? ' 遅れ' : '') + (r.ver > 1 ? ' 第' + r.ver + '版' : '') : '未提出';
         var hd = d.pres && d.pres.hands && d.pres.hands[r.email] ? ' ✋' : '';
-        return '<' + tag + ' class="tile ' + cls + (B.absMode ? ' pick' : '') + '" data-email="' + esc(r.email) + '" data-isabs="' + (r.abs ? 1 : 0) + '"><span class="no">' + r.no + hd + '</span><span class="nm">' + (B.names ? esc(r.name) : '&nbsp;') + '</span><span class="st">' + st + '</span></' + tag + '>';
-      }).join('') + '</div><div class="sub small">「提出状況」には点数・評価・ノートの中身を表示しません。提出は数秒ごとに自動で反映します。</div></div>';
+        var see = !B.absMode && !r.abs && r.at, tag = B.absMode || see ? 'button' : 'div'; // 提出した人のカードは、押すと提出したノートを見られる
+        return '<' + tag + ' class="tile ' + cls + (B.absMode ? ' pick' : see ? ' pick see' : '') + '"' + (see ? ' title="押すと、提出したノートを大きく見る"' : '') + ' data-email="' + esc(r.email) + '" data-isabs="' + (r.abs ? 1 : 0) + '"><span class="no">' + r.no + hd + '</span><span class="nm">' + (B.names ? esc(r.name) : '&nbsp;') + '</span><span class="st">' + st + '</span></' + tag + '>';
+      }).join('') + '</div><div class="sub small">提出した人のカードを押すと、提出したノートが大きく出ます（← → で前・次の人、Esc で閉じる）。点数・評価は表示しません。提出は数秒ごとに自動で反映します。</div></div>';
   }
   function notesView(d) {
     var sh = d.lesson.share || { state: 'hidden' };
@@ -4080,8 +4084,10 @@
   }
   document.addEventListener('click', function (e) {
     if (bHidden()) return;
-    if (e.target.closest('#peek') && !e.target.closest('[data-pres]')) { $('peek').hidden = true; return; }
-    if (e.target.closest('[data-ppeek]')) { $('peek').innerHTML = '<img alt="" src="' + esc(B.data.pres.img.url) + '">'; $('peek').hidden = false; return; }
+    var mv = e.target.closest('#peek [data-pkgo],#peek [data-pkpg]'); if (mv) { if (mv.dataset.pkgo) pkGo(+mv.dataset.pkgo); else pkPage(+mv.dataset.pkpg); return; }
+    if (e.target.closest('#peek [data-pkvid]')) return; // 動画は別のタブで開く
+    if (e.target.closest('#peek') && !e.target.closest('[data-pres]')) { pkClose(); return; }
+    if (e.target.closest('[data-ppeek]')) { PK = null; $('peek').innerHTML = '<img alt="" src="' + esc(B.data.pres.img.url) + '">'; $('peek').hidden = false; return; }
     var b = e.target.closest('button'); if (!b) return; var dd = b.dataset;
     if (dd.bcls) { B.q = null; B.exp = null; B.cls = dd.bcls; try { localStorage.setItem('manabiba_board_cls', B.cls); } catch (err) {} load(); helpPoll(); return; }
     if (dd.bmode) { B.mode = dd.bmode; clearTimeout(B.galTimer); B.galTimer = null; if (B.mode === 'q') { B.q = null; qPoll(true); } if (B.mode === 'exp') { B.exp = null; expPoll(true); } load(); return; }
@@ -4090,11 +4096,12 @@
     if (dd.gsz) { B.gsz = dd.gsz; try { localStorage.setItem('manabiba_board_gsz', B.gsz); } catch (err) {} render(); return; }
     if (dd.abs) { B.absMode = !B.absMode; render(); return; }
     if (dd.email && B.absMode) { call('api_markAbsent', B.data.lesson.id, dd.email, dd.isabs !== '1').then(load).catch(function (err) { toast(err.message); }); return; }
+    if (dd.email) { PK = { kind: 'sub', e: dd.email, pg: 0 }; pkRender(); return; }
     if (dd.smin) { B.min = +dd.smin; if (B.data.lesson.share.state === 'timer') setShare('時間'); else render(); return; }
     if (dd.share) { setShare(dd.share); return; }
     if (dd.snm) { var sh = B.data.lesson.share; setShare({ hidden: '見せない', timer: '時間', open: '公開' }[sh.state], dd.snm === '1', true); return; }
-    if (dd.big) { var g = B.gal[dd.big]; if (!g) { toast('画像を作っています。少し待ってください'); return; } $('peek').innerHTML = '<img alt="" src="' + esc(g.url) + '"><div class="pkbar"><button class="bbtn" data-pres="' + esc(dd.big) + '">' + who(dd.big) + ' のノートを全員に映す</button><button class="bbtn">閉じる</button></div>'; $('peek').hidden = false; return; }
-    if (dd.pres !== undefined) { $('peek').hidden = true; setPres(dd.pres); return; }
+    if (dd.big) { if (!B.gal[dd.big]) { toast('画像を作っています。少し待ってください'); return; } PK = { kind: 'gal', e: dd.big, pg: 0 }; pkRender(); return; }
+    if (dd.pres !== undefined) { pkClose(); setPres(dd.pres); return; }
     if (dd.ppg !== undefined) { var pr = B.data.pres; pr.page = +dd.ppg; pr.img = pr.urls && pr.urls[pr.page] ? { url: pr.urls[pr.page] } : null; render();
       call('api_setPresPage', B.data.lesson.id, +dd.ppg).then(function (q) { B.data.pres = q; render(); presTick(); }).catch(function (err) { toast(err.message); }); return; }
   });
@@ -4109,7 +4116,45 @@
       .catch(function (err) { B.data.lesson.share = old; render(); toast('切り替えられませんでした：' + err.message); });
   }
   document.addEventListener('change', function (e) { if (e.target.id === 'smin') { var v = +e.target.value; if (v > 0 && v <= 120) { B.min = v; if (B.data.lesson.share.state === 'timer') setShare('時間'); } } });
-  document.addEventListener('keydown', function (e) { if (e.key === 'Escape' && $('peek')) $('peek').hidden = true; });
+  /* ===== 大きく見る：提出状況（提出したノート）・みんなのノート（今のページ）。← → で前・次の人、↑ ↓ でその人の前・次の枚 ===== */
+  var PK = null, SUBIMG = {}; // PK：{ kind: 'sub' | 'gal', e: メール, pg }。SUBIMG：読んだ提出の画像（授業・人・版・枚ごと）
+  function pkClose() { PK = null; $('peek').hidden = true; $('peek').innerHTML = ''; }
+  function pkList() { // 画面に並んでいる順。提出状況は提出した人だけ、みんなのノートは画像がある人だけ
+    var L = B.data.rows.filter(function (r) { return !r.abs && (PK.kind === 'sub' ? r.at : B.gal[r.email]); });
+    if (PK.kind === 'sub' && B.order === 'time') L.sort(function (a, b) { return a.at - b.at || a.no - b.no; });
+    return L;
+  }
+  function pkImg(r, pg) { // 提出の画像。読めたら描き直す
+    var lid = B.data.lesson.id, k = [lid, r.email, r.ver, pg].join('|');
+    if (SUBIMG[k] === undefined) {
+      SUBIMG[k] = 'loading';
+      call('api_evalImage', lid, r.email, pg).then(function (u) { SUBIMG[k] = u; }, function (err) { delete SUBIMG[k]; if (PK && PK.e === r.email && PK.pg === pg) { PK.err = err.message; } }).then(function () { if (PK && PK.kind === 'sub' && PK.e === r.email && PK.pg === pg) pkRender(); });
+    }
+    return SUBIMG[k];
+  }
+  function pkPages(r) { return PK.kind === 'sub' ? (r.np == null ? 1 : r.np) : 1; }
+  function pkRender() {
+    var o = $('peek'), L = pkList(), i = L.map(function (r) { return r.email; }).indexOf(PK.e), r = L[i];
+    if (!r) { pkClose(); return; }
+    var n = pkPages(r), u = PK.kind === 'gal' ? B.gal[r.email].url : n && !PK.err ? pkImg(r, PK.pg) : '';
+    o.innerHTML = (u && u !== 'loading' ? '<img alt="' + r.no + '番のノート" src="' + esc(u) + '">' : '<div class="pkmsg">' + (PK.err ? esc(PK.err) : n ? '読み込んでいます…' : '動画だけの提出です') + '</div>') +
+      '<button class="pkgo l" data-pkgo="-1" aria-label="前の人"' + (i ? '' : ' disabled') + '>‹</button><button class="pkgo r" data-pkgo="1" aria-label="次の人"' + (i < L.length - 1 ? '' : ' disabled') + '>›</button>' +
+      '<div class="pkbar"><span class="pkwho"><b>' + who(r.email) + '</b>' + (PK.kind === 'sub' ? ' ' + esc(r.time) + ' 提出' : '') + '<small>' + (i + 1) + ' / ' + L.length + '人</small></span>' +
+      (n > 1 ? '<button class="bbtn" data-pkpg="-1"' + (PK.pg ? '' : ' disabled') + ' aria-label="前の枚">↑</button><span class="pkwho">' + (PK.pg + 1) + ' / ' + n + '枚</span><button class="bbtn" data-pkpg="1"' + (PK.pg < n - 1 ? '' : ' disabled') + ' aria-label="次の枚">↓</button>' : '') +
+      (PK.kind === 'sub' && r.vid ? '<a class="bbtn" data-pkvid="1" target="_blank" rel="noopener" href="https://drive.google.com/file/d/' + encodeURIComponent(r.vid) + '/view">▶ 動画を開く</a>' : '') +
+      (PK.kind === 'gal' ? '<button class="bbtn" data-pres="' + esc(r.email) + '">このノートを全員に映す</button>' : '') + '<button class="bbtn">閉じる</button></div>';
+    o.hidden = false;
+    if (PK.kind === 'sub' && u && u !== 'loading') { var nx = L[i + 1]; if (PK.pg < n - 1) pkImg(r, PK.pg + 1); if (nx && pkPages(nx)) pkImg(nx, 0); } // 次に見るものを先に読んでおく
+  }
+  function pkGo(d) { var L = pkList(), i = L.map(function (r) { return r.email; }).indexOf(PK.e) + d; if (!L[i]) return; PK = { kind: PK.kind, e: L[i].email, pg: 0 }; pkRender(); }
+  function pkPage(d) { var r = B.data.rows.filter(function (x) { return x.email === PK.e; })[0], p = PK.pg + d; if (!r || p < 0 || p >= pkPages(r)) return; PK = { kind: PK.kind, e: PK.e, pg: p }; pkRender(); }
+  document.addEventListener('keydown', function (e) {
+    if (!$('peek') || $('peek').hidden) return;
+    if (e.key === 'Escape') { pkClose(); return; }
+    var go = { ArrowRight: 1, ArrowLeft: -1 }[e.key], pg = { ArrowDown: 1, PageDown: 1, ArrowUp: -1, PageUp: -1 }[e.key];
+    if (!PK || bHidden() || (!go && !pg)) return;
+    e.preventDefault(); if (go) pkGo(go); else pkPage(pg);
+  });
 })();
 </script>
 

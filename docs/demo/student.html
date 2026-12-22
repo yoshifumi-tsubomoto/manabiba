@@ -1002,7 +1002,10 @@
   .pkfoot{position:sticky;bottom:-16px;background:var(--surface);border-top:1px solid var(--line);padding:10px 0;display:flex;gap:10px;align-items:center}
   .tpickb{position:relative}.tpickb.on{outline:3px solid var(--accent);outline-offset:-3px}.selno{position:absolute;top:6px;left:6px;background:var(--accent);color:#fff;border-radius:999px;min-width:26px;height:26px;display:grid;place-items:center;font-weight:700;z-index:1}
   .newpg{border:2px solid var(--accent);background:var(--accent-soft)}
-  .peek .pkbar{position:fixed;bottom:18px;left:50%;transform:translateX(-50%);display:flex;gap:10px}
+  .peek .pkbar{position:fixed;bottom:18px;left:50%;transform:translateX(-50%);display:flex;gap:10px;align-items:center;flex-wrap:wrap;justify-content:center;max-width:94vw}
+  .peek .pkwho{background:rgba(16,26,31,.88);color:#fff;border-radius:8px;padding:8px 12px;white-space:nowrap}.peek .pkwho small{margin-left:8px;opacity:.75}.peek .pkbar .bbtn:disabled{opacity:.35}.peek .pkmsg{color:#fff;font-size:20px}
+  .peek .pkgo{position:fixed;top:50%;transform:translateY(-50%);width:52px;height:84px;border:0;border-radius:10px;background:rgba(16,26,31,.7);color:#fff;font-size:38px;line-height:1;cursor:pointer}.peek .pkgo.l{left:12px}.peek .pkgo.r{right:12px}.peek .pkgo:disabled{opacity:.2;cursor:default}
+  .tile.see:hover,.tile.see:focus-visible{outline:3px solid #7fe0a8;outline-offset:1px}
   .presbox{border:2px solid #f0b35e}.presbox .presimg{width:100%;border-radius:8px;border:1px solid #ddd;cursor:zoom-in}
   .tnav{display:flex;flex-wrap:wrap;gap:4px;border-bottom:2px solid var(--line);padding-bottom:0}
   .tn{border:0;background:none;color:var(--muted);font:inherit;font-weight:700;padding:8px 14px;border-radius:8px 8px 0 0;cursor:pointer;text-decoration:none;margin-bottom:-2px;border-bottom:3px solid transparent}
@@ -1548,7 +1551,7 @@
     <div class="panel" id="galPanel" hidden></div>
     <div class="panel" id="hwPanel" hidden></div>
     <div class="panel"><div class="bar"><h2>これまでの授業</h2><button class="btn small" data-nlist="1" style="margin-left:auto">📚 ノートの一覧（全部の単元）</button></div><div id="past"></div></div>
-    <p class="small muted">マナビバ ― 学びのログが集まる場所　バージョン 0.5.34</p>
+    <p class="small muted">マナビバ ― 学びのログが集まる場所　バージョン 0.5.35</p>
   </div>
   <input type="file" id="photoInput" accept="image/*" multiple hidden>
   <input type="file" id="videoInput" accept="video/*" hidden>
