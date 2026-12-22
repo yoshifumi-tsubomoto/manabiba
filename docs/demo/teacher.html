@@ -847,7 +847,7 @@
   .kmchips{display:flex;gap:4px;flex-wrap:wrap}.kmles{color:#fff;border:0}.k-plan{background:#1d6a86}.kmlinked{background:#eef4f6;border-radius:6px;padding:0 4px;color:#1d6a86}
   .kmops{float:right}.kmops button{border:1px solid var(--line);background:#fff;border-radius:4px;cursor:pointer;margin-left:2px}
   .kmhist{margin:0;padding-left:0;list-style:none;font-size:13px}.kmhist li{padding:3px 0;border-bottom:1px solid var(--line)}.kmhist b{margin-right:6px}.kk{font-size:11px;border-radius:8px;padding:0 6px;margin-right:6px;color:#fff}.k-today{background:#e07b24}.k-rec{background:#6b7b83}
-  .kmstu .kmcenter{margin:0 0 8px;max-width:none}.kmtodayb{background:#fff4e8;border:2px solid #e07b24;border-radius:10px;padding:6px 10px;margin-bottom:8px}.kmtodayb small{display:block;color:#e07b24}
+  .kmstu .kmcenter{margin:0 0 8px;max-width:none}.kmtodayb{background:#fff4e8;border:2px solid #e07b24;border-radius:10px;padding:6px 10px;margin-bottom:8px}.kmtodayb small{display:block;color:#e07b24}.kmtodayb b{display:block}
   .kmmini{display:flex;gap:6px;flex-wrap:wrap}.kmmini .kmsub{flex:1 1 180px;padding:6px;border-top-width:6px}.kmmini .kmttl{font-size:13px}.kmmini .kmstat{align-self:flex-start;cursor:default}
   body.gclosed .gmin,body.gclosed [data-gphoto],body.gclosed [data-gvideo],body.gclosed [data-gfile],body.gclosed [data-gaddpg]{display:none!important}
   body.gclosed .gmh{flex-wrap:wrap}body.gclosed .gmh::after{content:'今は書けません（先生が班の活動を始めると書けます）';flex-basis:100%;font-size:12px;color:#b25e00;margin-top:2px}
@@ -1088,7 +1088,7 @@
 
 
   <div class="wrap" id="teachView" style="max-width:none">
-    <div class="bar"><span class="app">マナビバ</span><span class="role r-t">教師用</span><span class="muted small">バージョン 0.5.26</span><span class="muted small" style="margin-left:auto">sensei@example.invalid</span></div>
+    <div class="bar"><span class="app">マナビバ</span><span class="role r-t">教師用</span><span class="muted small">バージョン 0.5.27</span><span class="muted small" style="margin-left:auto">sensei@example.invalid</span></div>
     <div id="tnav"></div>
     <div class="newver" id="newVer" hidden></div>
     <div class="subtabs" id="subtabs" hidden></div>
@@ -1100,7 +1100,7 @@
   var INIT_TAB = "";
   /* 新しい版のお知らせ：公開している版の情報を読み、今の版より新しければ授業の画面の上に出す（失敗したら何も出さない。✕で閉じると、次の版まで出さない） */
   (function () {
-    var url = '', cur = "0.5.26";
+    var url = '', cur = "0.5.27";
     function newer(a, b) { var x = String(a).split('.').map(Number), y = String(b).split('.').map(Number); for (var i = 0; i < 3; i++) { if ((x[i] || 0) !== (y[i] || 0)) return (x[i] || 0) > (y[i] || 0); } return false; }
     if (!url || !window.fetch) return;
     setTimeout(function () { // 開く速さに響かないよう、少したってから
@@ -2458,15 +2458,16 @@
   }
   function kmRender() { var a = $('kmArea'); if (a) { a.innerHTML = kmInner(); requestAnimationFrame(kmLines); } }
   function kmId() { return 'K' + Date.now().toString(36) + Math.floor(Math.random() * 1e4).toString(36); }
+  function kmHas(list, id) { return !!id && String(list || '').split(',').indexOf(id) >= 0; } // 小課題は「,」でつないでいくつでも
   function kmTodayLesson() { var F = KM.d && KM.d.flow; return F ? F.lessons.filter(function (l) { return l.today; }).pop() : null; }
   function kmChips(s) { // この小課題を扱った授業・予定
     var F = KM.d.flow; if (!F) return '';
-    var L = F.lessons.filter(function (l) { return l.sub === s.id; }), D = F.drafts.filter(function (d) { return d.sub === s.id; });
+    var L = F.lessons.filter(function (l) { return kmHas(l.sub, s.id); }), D = F.drafts.filter(function (d) { return kmHas(d.sub, s.id); });
     if (!L.length && !D.length) return '<div class="kmchips"><span class="chip">まだ授業で扱っていない</span></div>';
     return '<div class="kmchips">' + L.map(function (l) { return '<span class="chip kmles ' + (l.today ? 'k-today' : 'k-rec') + '">第' + l.n + '時 ' + (l.today ? '今日' : '記録') + '</span>'; }).join('') + D.map(function () { return '<span class="chip kmles k-plan">予定</span>'; }).join('') + '</div>';
   }
   function kmSubHtml(s, i) {
-    var tl = kmTodayLesson(), st = kmStOf(s.st), M = KM.d.map, isT = tl && tl.sub ? tl.sub === s.id : M.today && M.today.sub === s.id && M.today.day === kmToday(), past = M.hist.filter(function (h) { return h.sub === s.id && h.day !== kmToday(); }), open = KM.open[s.id];
+    var tl = kmTodayLesson(), st = kmStOf(s.st), M = KM.d.map, isT = tl && tl.sub ? kmHas(tl.sub, s.id) : M.today && kmHas(M.today.sub, s.id) && M.today.day === kmToday(), past = M.hist.filter(function (h) { return kmHas(h.sub, s.id) && h.day !== kmToday(); }), open = KM.open[s.id];
     return '<div class="kmsub' + (isT ? ' today' : '') + '" style="--sc:' + st[2] + '"><div class="kmttl" contenteditable="true" data-kmt="' + i + '">' + esc(s.t) + '</div>' +
       '<div class="kmmeta"><button class="kmstat" data-kmst="' + i + '" title="押すと「まだ→取り組み中→わかった」と変わります">' + st[1] + '</button>' +
       (s.src.length ? '<button class="chip" data-kmsrc="' + esc(s.id) + '">気づき ' + s.src.length + '件 ' + (open ? '▴' : '▾') + '</button>' : '') +
@@ -2474,8 +2475,8 @@
       '<button class="kmx" data-kmdel="' + i + '" title="この小課題を消す">×</button></div>' +
       (open ? '<div class="kmsrcs">' + s.src.map(function (c, j) { return '<div class="kmn" style="--c:' + obsCol(c.k) + '">' + esc(c.t) + '<button data-kmunsrc="' + i + ':' + j + '" title="この付箋を外す">×</button></div>'; }).join('') + '</div>' : '') +
       kmChips(s) +
-      '<div class="kmacts">' + (isT ? '<b class="kmtoday">★ 今日の課題</b><button class="btn small" data-kmtoday="">やめる</button>' : '<button class="btn small" data-kmtoday="' + esc(s.id) + '">今日の課題にする</button>') +
-      (KM.d.flow && !KM.d.flow.drafts.some(function (x) { return x.sub === s.id; }) && !isT ? '<button class="btn small" data-kmplan="' + esc(s.id) + '" title="授業の予定の最後に、この小課題を課題にした予定を入れます">予定に入れる</button>' : '') +
+      '<div class="kmacts">' + (isT ? '<b class="kmtoday">★ 今日の課題</b><button class="btn small" data-kmtoday="-' + esc(s.id) + '" title="この小課題だけ、今日の課題から外します">外す</button>' : '<button class="btn small" data-kmtoday="' + esc(s.id) + '" title="今日の課題に足します（いくつでも）">今日の課題にする</button>') +
+      (KM.d.flow && !KM.d.flow.drafts.some(function (x) { return kmHas(x.sub, s.id); }) && !isT ? '<button class="btn small" data-kmplan="' + esc(s.id) + '" title="授業の予定の最後に、この小課題を課題にした予定を入れます">予定に入れる</button>' : '') +
       (past.length ? '<span class="small muted">扱った日：' + past.map(function (h) { return h.day.slice(5).replace('-', '/'); }).join('・') + '</span>' : '') + '</div></div>';
   }
   function kmSrcPanel() {
@@ -2496,10 +2497,10 @@
     return h;
   }
   function kmFlowHtml() {
-    var F = KM.d.flow, M = KM.d.map, nm = function (id) { var s = M.subs.filter(function (x) { return x.id === id; })[0]; return s ? s.t : ''; };
+    var F = KM.d.flow, M = KM.d.map, nm = function (ids) { return String(ids || '').split(',').map(function (id) { var s = M.subs.filter(function (x) { return x.id === id; })[0]; return s ? s.t : ''; }).filter(String).join('／'); };
     if (!F) return '';
     var h = '<h4>授業の流れ</h4><ol class="kmhist">' + F.lessons.map(function (l) {
-      return '<li><b>第' + l.n + '時</b><span class="kk ' + (l.today ? 'k-today">今日' : 'k-rec">記録') + '</span><span class="small muted">' + l.day.slice(5).replace('-', '/') + '</span> ' + esc(l.goal || nm(l.sub) || '（課題なし）') + (l.sub ? ' <small class="kmlinked">小課題</small>' : '') + '</li>';
+      return '<li><b>第' + l.n + '時</b><span class="kk ' + (l.today ? 'k-today">今日' : 'k-rec">記録') + '</span><span class="small muted">' + l.day.slice(5).replace('-', '/') + '</span> ' + esc(l.goal || nm(l.sub) || '（課題なし）') + (l.sub ? ' <small class="kmlinked">小課題' + (String(l.sub).split(',').length > 1 ? ' ' + String(l.sub).split(',').length + 'つ' : '') + '</small>' : '') + '</li>';
     }).join('') + F.drafts.map(function (d, i) {
       return '<li><span class="kk k-plan">予定</span>' + esc(d.goal || '（課題なし）') + (d.sub ? ' <small class="kmlinked">小課題</small>' : '') + (d.tpl ? '' : ' <small class="muted">ページの種類はまだ</small>') +
         '<span class="kmops">' + (i ? '<button data-kmdup="' + i + '" title="上へ">▲</button>' : '') + (d.id ? '<button data-kmddel="' + esc(d.id) + '" title="予定から消す">×</button>' : '') + '</span></li>';
@@ -2548,12 +2549,15 @@
     if (d.kmddel) { if (!confirm('この予定を消しますか？')) return; KM.d.flow.drafts = KM.d.flow.drafts.filter(function (x) { return x.id !== d.kmddel; }); kmRender(); call('api_deleteLessonDraft', d.kmddel).then(kmLoadFlow).catch(function (err) { toast(err.message); kmLoadFlow(); }); return; }
     if (d.kmdup) { var Dd = KM.d.flow.drafts, iu = +d.kmdup; Dd.splice(iu - 1, 0, Dd.splice(iu, 1)[0]); kmRender(); call('api_orderLessonDrafts', KM.cls, Dd.map(function (x) { return x.id; })).catch(function (err) { toast(err.message); }); return; }
     if (d.kmgo) { teachShow('start'); return; }
-    if (d.kmtoday !== undefined) {
-      var tl = kmTodayLesson();
-      if (tl) { tl.sub = d.kmtoday; call('api_kmapLinkLesson', tl.id, d.kmtoday).catch(function (err) { toast(err.message); }); } // 今日の授業があれば、その授業をつなぐ
-      var day = kmToday(); M.hist = M.hist.filter(function (h) { return h.day !== day; });
-      if (d.kmtoday) { M.today = { sub: d.kmtoday, day: day }; M.hist.push({ sub: d.kmtoday, day: day }); var st2 = M.subs.filter(function (x) { return x.id === d.kmtoday; })[0]; if (st2 && st2.st === 'todo') st2.st = 'doing'; toast('今日の課題にしました。生徒のホームに出ます'); }
-      else M.today = null;
+    if (d.kmtoday !== undefined) { // 今日の課題：押すと足す（いくつでも）、「外す」でその小課題だけ外す
+      var tl = kmTodayLesson(), day = kmToday(), off = d.kmtoday.charAt(0) === '-', sid = off ? d.kmtoday.slice(1) : d.kmtoday;
+      var cur = (tl && tl.sub) || (M.today && M.today.day === day ? M.today.sub : '') || '';
+      var list = String(cur).split(',').filter(function (x) { return x && x !== sid; }); if (!off) list.push(sid);
+      var joined = list.join(',');
+      if (tl) { tl.sub = joined; call('api_kmapLinkLesson', tl.id, joined).catch(function (err) { toast(err.message); }); } // 今日の授業があれば、その授業にもつなぐ
+      M.hist = M.hist.filter(function (h) { return h.day !== day; }); list.forEach(function (x) { M.hist.push({ sub: x, day: day }); });
+      M.today = list.length ? { sub: joined, day: day } : null;
+      if (!off) { var st2 = M.subs.filter(function (x) { return x.id === sid; })[0]; if (st2 && st2.st === 'todo') st2.st = 'doing'; toast('今日の課題に足しました（今日の課題 ' + list.length + 'つ）。生徒のホームに出ます'); }
       kmRender(); kmSave(); return;
     }
     if (d.kmkf) { KM.kf = d.kmkf; kmRender(); return; }

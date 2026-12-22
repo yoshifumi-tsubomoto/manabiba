@@ -15,7 +15,7 @@
  */
 
 const APP_NAME = 'マナビバ';
-const APP_VERSION = '0.5.26';
+const APP_VERSION = '0.5.27';
 // 新しい版のお知らせ：公開している版の情報（{ version, url, history: [{ version, date, notes }] }）。先生の画面が読んで、今の版より新しければ知らせる
 const VERSION_URL = 'https://yoshifumi-tsubomoto.github.io/manabiba/version.json';
 
@@ -5295,7 +5295,8 @@ function kmapClean_(m) {
       src: (Array.isArray(x && x.src) ? x.src : []).slice(0, 60).map(function (c) { return { a: String((c && c.a) || '').slice(0, 30), t: String((c && c.t) || '').slice(0, 200), k: Number(c && c.k) >= 0 && Number(c.k) <= 2 ? Number(c.k) : -1 }; }) };
   });
   const day = function (d) { return /^\d{4}-\d{2}-\d{2}$/.test(String(d)) ? String(d) : ''; };
-  const today = m.today && ids[m.today.sub] && day(m.today.day) ? { sub: m.today.sub, day: day(m.today.day) } : null;
+  const tsub = String((m.today && m.today.sub) || '').split(',').filter(function (id) { return ids[id]; }); // 今日の小課題：いくつでも（「,」でつなぐ）
+  const today = tsub.length && day(m.today.day) ? { sub: tsub.join(','), day: day(m.today.day) } : null;
   const hist = (Array.isArray(m.hist) ? m.hist : []).filter(function (h) { return h && ids[h.sub] && day(h.day); }).slice(-60).map(function (h) { return { sub: h.sub, day: h.day }; });
   return { center: String(m.center || '').trim().slice(0, 200), subs: subs, today: today, hist: hist };
 }
