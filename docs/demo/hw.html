@@ -1083,7 +1083,7 @@
 
 
   <div class="wrap" id="teachView" style="max-width:none">
-    <div class="bar"><span class="app">マナビバ</span><span class="role r-t">教師用</span><span class="muted small">バージョン 0.5.16</span><span class="muted small" style="margin-left:auto">sensei@example.invalid</span></div>
+    <div class="bar"><span class="app">マナビバ</span><span class="role r-t">教師用</span><span class="muted small">バージョン 0.5.17</span><span class="muted small" style="margin-left:auto">sensei@example.invalid</span></div>
     <div id="tnav"></div>
     <div class="newver" id="newVer" hidden></div>
     <div class="subtabs" id="subtabs" hidden></div>
@@ -1095,7 +1095,7 @@
   var INIT_TAB = "hw";
   /* 新しい版のお知らせ：公開している版の情報を読み、今の版より新しければ授業の画面の上に出す（失敗したら何も出さない。✕で閉じると、次の版まで出さない） */
   (function () {
-    var url = '', cur = "0.5.16";
+    var url = '', cur = "0.5.17";
     function newer(a, b) { var x = String(a).split('.').map(Number), y = String(b).split('.').map(Number); for (var i = 0; i < 3; i++) { if ((x[i] || 0) !== (y[i] || 0)) return (x[i] || 0) > (y[i] || 0); } return false; }
     if (!url || !window.fetch) return;
     setTimeout(function () { // 開く速さに響かないよう、少したってから

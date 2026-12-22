@@ -15,7 +15,7 @@
  */
 
 const APP_NAME = 'マナビバ';
-const APP_VERSION = '0.5.16';
+const APP_VERSION = '0.5.17';
 // 新しい版のお知らせ：公開している版の情報（{ version, url, history: [{ version, date, notes }] }）。先生の画面が読んで、今の版より新しければ知らせる
 const VERSION_URL = 'https://yoshifumi-tsubomoto.github.io/manabiba/version.json';
 
@@ -5611,7 +5611,8 @@ const AI_YEN = 150; // 1ドルの目安
 function aiCfg_() {
   const P = PropertiesService.getScriptProperties(), model = String(getSetting_('AIのモデル') || '');
   return { on: String(getSetting_('AIを使う') || '').toUpperCase() === 'TRUE', method: String(getSetting_('AIの方法') || '') === 'claude' ? 'claude' : 'gemini',
-    model: AI_MODELS[model] ? model : 'claude-haiku-5-5', // 初めは Claude Haiku 5.5（付箋の仕分けには十分で、いちばん安い） cap: Number(getSetting_('AIの上限（円）')) || 0, hasKey: !!P.getProperty('ANTHROPIC_API_KEY'),
+    model: AI_MODELS[model] ? model : 'claude-haiku-5-5', // 初めは Claude Haiku 5.5（付箋の仕分けには十分で、いちばん安い）
+    cap: Number(getSetting_('AIの上限（円）')) || 0, hasKey: !!P.getProperty('ANTHROPIC_API_KEY'),
     used: Math.round(Number(P.getProperty('ai_yen_' + Utilities.formatDate(new Date(), 'Asia/Tokyo', 'yyyyMM'))) || 0) };
 }
 function api_getAi() { requireTeacher_(); return aiCfg_(); }

@@ -1,7 +1,15 @@
 {
-  "version": "0.5.16",
+  "version": "0.5.17",
   "url": "https://github.com/yoshifumi-tsubomoto/manabiba/blob/main/guide/03-koushin.md",
   "history": [
+    {
+      "version": "0.5.17",
+      "date": "2026-12-22",
+      "notes": [
+        "AI の設定：API キーを保存しても「まだキーがありません」と出ていたのを直しました（キーは保存されていました）",
+        "AI の設定：1か月の利用額の上限が効いていなかったのを直しました。上限を決めていた人は、セットアップの画面の「AI」で金額が入っているか確かめてください"
+      ]
+    },
     {
       "version": "0.5.16",
       "date": "2026-12-22",
