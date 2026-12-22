@@ -484,6 +484,35 @@
   function ln(x) { return x.hw ? '宿題' : x.home ? '家庭学習' : '第' + x.n + '時'; }
   function esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
   var toastTimer = null;
+  /* ===== 答えの絵（小さな手書き）：線の記録 { w, h, s:[[色, 太さ, [x,y,x,y…]]…] } を SVG で見せる・描く欄 ===== */
+  function drawSvg(d, cls) {
+    if (!d || !d.s) return '';
+    return '<svg class="' + (cls || 'qdraw') + '" viewBox="0 0 ' + (d.w || 640) + ' ' + (d.h || 400) + '" preserveAspectRatio="xMidYMid meet"><rect width="100%" height="100%" fill="#fff"/>' + d.s.map(function (st) {
+      var p = st[2], pts = []; for (var i = 0; i + 1 < p.length; i += 2) pts.push(p[i] + ',' + p[i + 1]);
+      return pts.length === 1 ? '<circle cx="' + p[0] + '" cy="' + p[1] + '" r="' + st[1] / 2 + '" fill="' + st[0] + '"/>' : '<polyline points="' + pts.join(' ') + '" fill="none" stroke="' + st[0] + '" stroke-width="' + st[1] + '" stroke-linecap="round" stroke-linejoin="round"/>';
+    }).join('') + '</svg>';
+  }
+  function drawPad(d0, onSave) { // 描く欄（モーダル）。保存で onSave(絵 または null)
+    var DP = { s: d0 && d0.s ? JSON.parse(JSON.stringify(d0.s)) : [], c: '#222222', w: 4, cur: null };
+    var o = document.createElement('div'); o.className = 'toimodal dpad'; document.body.appendChild(o);
+    var C = [['#222222', '黒'], ['#d63c3c', '赤'], ['#2f6fd0', '青'], ['#2f9e6b', '緑']];
+    o.innerHTML = '<div class="toimodal-in"><b>✏ 絵を描く</b><div class="bar small">' + C.map(function (c) { return '<button class="dpc" data-dpc="' + c[0] + '" style="--c:' + c[0] + '" title="' + c[1] + '"></button>'; }).join('') +
+      '<button class="btn small" data-dpw="2">細</button><button class="btn small" data-dpw="4">中</button><button class="btn small" data-dpw="9">太</button><button class="btn small" data-dpc="#ffffff">消しゴム</button><button class="btn small" data-dpu="1">↶ 戻す</button><button class="btn small" data-dpx="1">全部消す</button></div>' +
+      '<svg class="dpsvg" viewBox="0 0 640 400"></svg><div class="bar"><button class="btn pri" data-dpok="1">これで付ける</button>' + (d0 ? '<button class="btn" data-dpdel="1">絵を外す</button>' : '') + '<button class="btn" data-dpno="1">やめる</button></div></div>';
+    var sv = o.querySelector('.dpsvg');
+    var paint = function () { sv.innerHTML = drawSvg({ w: 640, h: 400, s: DP.s.concat(DP.cur ? [DP.cur] : []) }, 'x').replace(/^<svg[^>]*>|<\/svg>$/g, ''); o.querySelectorAll('[data-dpc]').forEach(function (b) { b.classList.toggle('on', b.dataset.dpc === DP.c); }); o.querySelectorAll('[data-dpw]').forEach(function (b) { b.classList.toggle('on', +b.dataset.dpw === DP.w); }); };
+    var pt = function (e) { var r = sv.getBoundingClientRect(); return [Math.round((e.clientX - r.left) / r.width * 640), Math.round((e.clientY - r.top) / r.height * 400)]; };
+    sv.addEventListener('pointerdown', function (e) { if (e.pointerType === 'touch' && e.width > 30) return; e.preventDefault(); sv.setPointerCapture(e.pointerId); var p = pt(e); DP.cur = [DP.c, DP.c === '#ffffff' ? Math.max(DP.w * 3, 18) : DP.w, [p[0], p[1]]]; paint(); });
+    sv.addEventListener('pointermove', function (e) { if (!DP.cur) return; var p = pt(e), a = DP.cur[2], n = a.length; if (Math.abs(a[n - 2] - p[0]) + Math.abs(a[n - 1] - p[1]) < 3) return; a.push(p[0], p[1]); paint(); });
+    var end = function () { if (DP.cur) { DP.s.push(DP.cur); DP.cur = null; paint(); } }; sv.addEventListener('pointerup', end); sv.addEventListener('pointercancel', end);
+    o.addEventListener('click', function (e) {
+      var b = e.target.closest('button'); if (!b) return; var d = b.dataset;
+      if (d.dpc) DP.c = d.dpc; if (d.dpw) { DP.w = +d.dpw; if (DP.c === '#ffffff') DP.c = '#222222'; } if (d.dpu) DP.s.pop(); if (d.dpx && (!DP.s.length || confirm('描いた絵を全部消しますか？'))) DP.s = [];
+      if (d.dpok || d.dpdel || d.dpno) { o.remove(); if (d.dpok) onSave(DP.s.length ? { w: 640, h: 400, s: DP.s } : null); if (d.dpdel) onSave(null); return; }
+      paint();
+    });
+    paint();
+  }
   /* 全画面：どの画面でも、上の行の右に「⛶ 全画面」を出す。もう一度押すか Esc で戻る */
   function fsOn() { return !!(document.fullscreenElement || document.webkitFullscreenElement); }
   function fsBtn() {
@@ -637,6 +666,9 @@
   .helppanel{position:fixed;right:16px;bottom:16px;z-index:60;width:280px;max-height:60vh;overflow:auto;background:#fff7ef;color:#3a2a10;border:2px solid #c2671b;border-radius:12px;box-shadow:0 8px 24px rgba(0,0,0,.25);padding:8px 10px}.helppanel .hph{display:flex;gap:8px;align-items:baseline;margin-bottom:4px}.helppanel .hph .lnk3{margin-left:auto;font-size:12px}.helppanel .hpr{display:flex;gap:6px;align-items:center;justify-content:space-between;border-top:1px solid #f0d9c2;padding:5px 0}
   .vapick{position:relative}.vamenu{position:absolute;top:100%;left:0;z-index:40;background:var(--surface);border:1px solid var(--line);border-radius:10px;box-shadow:0 8px 24px rgba(0,0,0,.15);padding:6px;max-height:60vh;overflow:auto;min-width:200px;display:flex;flex-direction:column}.vamenu a{padding:4px 8px;border-radius:6px;color:var(--ink);text-decoration:none;white-space:nowrap}.vamenu a:hover{background:var(--accent-soft)}
   .viewbar{position:sticky;top:0;z-index:90;display:flex;gap:10px;align-items:center;flex-wrap:wrap;background:#5b3fa0;color:#fff;padding:8px 16px}.viewbar span{opacity:.85;font-size:13px}.viewbar .btn{margin-left:auto}
+  .qdraw{display:block;width:100%;max-height:170px;border:1px solid var(--line);border-radius:6px;background:#fff;margin:4px 0;cursor:zoom-in}.qdraw.sm{max-height:90px;width:auto;max-width:160px}.qdraw.big{max-height:80vh;cursor:default}
+  .dpad .toimodal-in{max-width:min(96vw,760px)}.dpsvg{display:block;width:100%;aspect-ratio:16/10;border:1px solid var(--line);border-radius:8px;background:#fff;touch-action:none;margin:8px 0;cursor:crosshair}
+  .dpc{width:30px;height:30px;border-radius:50%;background:var(--c);border:2px solid #cfd6da;cursor:pointer}.dpc.on,.dpad .btn.on{outline:3px solid var(--accent,#1d6a86);outline-offset:1px}
   .sqtabs{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin-bottom:8px}
   .qbsum{font-size:12px;color:var(--muted);margin:-4px 0 6px}.qaibox{max-width:640px}.qaimask{background:var(--soft,#f3f4f6);border-radius:6px;padding:6px 10px;margin:6px 0;max-height:200px;overflow:auto}.qaimask ul{margin:4px 0 0;padding-left:1.2em}.qaimask mark{background:#ffe58a;color:inherit;padding:0 2px}.qaisus{background:#fff4e5;border:1px solid #f0b46a;border-radius:6px;padding:6px 10px;margin:6px 0;max-height:200px;overflow:auto}.qaisus ul{margin:4px 0 0;padding-left:1.2em}.qaisus mark{background:#ffc27a;color:inherit;padding:0 2px}.qaibox ol{padding-left:1.4em}
   .qboxbar{margin:6px 0;flex-wrap:wrap}.qboxbar input{flex:1;min-width:240px}.obsb{margin-top:4px}.obsbsel{font-size:12px;max-width:110px}
@@ -1088,7 +1120,7 @@
 
 
   <div class="wrap" id="teachView" style="max-width:none">
-    <div class="bar"><span class="app">マナビバ</span><span class="role r-t">教師用</span><span class="muted small">バージョン 0.5.28</span><span class="muted small" style="margin-left:auto">sensei@example.invalid</span></div>
+    <div class="bar"><span class="app">マナビバ</span><span class="role r-t">教師用</span><span class="muted small">バージョン 0.5.29</span><span class="muted small" style="margin-left:auto">sensei@example.invalid</span></div>
     <div id="tnav"></div>
     <div class="newver" id="newVer" hidden></div>
     <div class="subtabs" id="subtabs" hidden></div>
@@ -1100,7 +1132,7 @@
   var INIT_TAB = "hw";
   /* 新しい版のお知らせ：公開している版の情報を読み、今の版より新しければ授業の画面の上に出す（失敗したら何も出さない。✕で閉じると、次の版まで出さない） */
   (function () {
-    var url = '', cur = "0.5.28";
+    var url = '', cur = "0.5.29";
     function newer(a, b) { var x = String(a).split('.').map(Number), y = String(b).split('.').map(Number); for (var i = 0; i < 3; i++) { if ((x[i] || 0) !== (y[i] || 0)) return (x[i] || 0) > (y[i] || 0); } return false; }
     if (!url || !window.fetch) return;
     setTimeout(function () { // 開く速さに響かないよう、少したってから
@@ -1962,7 +1994,7 @@
       tqRender(); if (then) then(); if (TQ.view === 'ans' && TQ.id) tqAnswers();
     }).catch(function (e) { TQ.loading = false; toast(e.message); });
   }
-  function tqFromQ(q) { var obs = q.type === 'obs'; return { id: q.cls ? '' : q.id, text: q.text, type: q.type, ch: obs ? [{ t: '' }, { t: '' }, { t: '' }] : (q.ch || []).map(function (c) { return { t: c.t, c: c.c }; }), boxes: obs ? (q.ch || []).map(function (c) { return c.t; }).join('、') : '', kind: q.kind, need: q.need, names: q.names, when: q.when }; }
+  function tqFromQ(q) { var obs = q.type === 'obs'; return { id: q.cls ? '' : q.id, text: q.text, type: q.type, ch: obs ? [{ t: '' }, { t: '' }, { t: '' }] : (q.ch || []).map(function (c) { return { t: c.t, c: c.c }; }), boxes: obs ? (q.ch || []).map(function (c) { return c.t; }).join('、') : '', kind: q.kind, need: q.need, names: q.names, draw: q.draw, when: q.when }; }
   function tqBoxParse(s) { var seen = {}; return String(s || '').split(/[、,，\n]/).map(function (x) { return x.trim().slice(0, 20); }).filter(function (x) { if (!x || seen[x]) return false; seen[x] = 1; return true; }).slice(0, 8); }
   function tqMkOut(m) { return Object.assign({}, m, { ch: m.type === 'obs' ? tqBoxParse(m.boxes).map(function (t) { return { t: t }; }) : m.ch.map(function (c, i) { return { t: c.t, c: tqCol(m.ch, i) }; }) }); }
   /* 答えを読む（開いている間は3秒ごと。動かしている間・名前を書いている間は待つ） */
@@ -1975,12 +2007,22 @@
       if (!TQ.data || TQ.data.q.id !== id) TQ.layout = r.q.layout || { g: {}, names: {}, star: [] };
       TQ.data = r;
       if (!same && !TQD && !(document.activeElement && document.activeElement.closest && document.activeElement.closest('#toiArea [contenteditable], #tqHist'))) tqRender(); // 書いている間・問いの一覧を開いている間は描き直さない
-      tqNoteImgs();
+      tqNoteImgs(); tqDraws();
     }).catch(function (e) { toast(e.message); }).then(function () {
       if (TQ.id === id && T.tab === 'toi' && TQ.view === 'ans' && !$('teachView').hidden) TQ.timer = setTimeout(tqAnswers, document.visibilityState === 'visible' ? 3000 : 15000);
       else if (TQ.id === id) TQ.polling = false;
     });
   }
+  /* 答え・付箋の絵：見る分だけ、少しずつ読む（描き直したら、時刻が変わるので読み直す） */
+  function tqDraws() {
+    TQ.draws = TQ.draws || {};
+    var need = ((TQ.data && TQ.data.answers) || []).filter(function (a) { return a.draw && !TQ.draws[a.id + ':' + a.at]; }).slice(0, 20);
+    if (!need.length || TQ.drawBusy) return;
+    TQ.drawBusy = true; need.forEach(function (a) { TQ.draws[a.id + ':' + a.at] = 'loading'; });
+    call('api_toiDrawGet', need.map(function (a) { return a.id; })).then(function (m) { need.forEach(function (a) { TQ.draws[a.id + ':' + a.at] = m[a.id] || null; }); TQ.drawBusy = false; tqRender(); tqDraws(); }).catch(function () { TQ.drawBusy = false; });
+  }
+  document.addEventListener('click', function (e) { var z = e.target.closest && e.target.closest('[data-qdzoom]'); if (!z || !TQ.draws) return; var d = TQ.draws[z.dataset.qdzoom]; if (!d || d === 'loading') return;
+    var o = document.createElement('div'); o.className = 'toimodal'; o.innerHTML = '<div class="toimodal-in" style="max-width:min(92vw,1100px)">' + drawSvg(d, 'qdraw big') + '<button class="btn small" style="margin-top:8px">閉じる</button></div>'; o.onclick = function () { o.remove(); }; document.body.appendChild(o); });
   function tqNoteImgs() {
     var need = ((TQ.data && TQ.data.answers) || []).filter(function (a) { return a.note && !TQ.imgs[a.id]; }).map(function (a) { return a.id; }).slice(0, 6);
     if (!need.length || TQ.imgBusy) return;
@@ -2024,7 +2066,7 @@
     });
     var rank = function (k) { return /:none$/.test(k) ? 2 : /:solo$/.test(k) ? 1 : 0; };
     order.sort(function (x, y) { return rank(x) - rank(y) || G[y].length - G[x].length; });
-    return order.map(function (k) { var ak = k.split(':')[1]; return { key: k, items: G[k], name: L.names[k] || (ak === 'none' ? '理由なし' : ak === 'solo' ? 'ほかの考え（1人ずつ）' : /^new/.test(ak) ? '新しいまとまり' : auto._names[ak] || '似ている考え') }; });
+    return order.map(function (k) { var ak = k.split(':')[1]; return { key: k, items: G[k], name: L.names[k] || (ak === 'none' ? (G[k].every(function (a) { return a.draw; }) ? '絵だけ' : '理由なし') : ak === 'solo' ? 'ほかの考え（1人ずつ）' : /^new/.test(ak) ? '新しいまとまり' : auto._names[ak] || '似ている考え') }; });
   }
   function tqName(a) { return TQ.names && !TQ.proj ? '<span class="qwho">' + esc(a.no ? a.no + ' ' + a.name : a.name) + '</span>' : ''; }
   function tqNote(a, c) {
@@ -2033,6 +2075,8 @@
     var moved = a.prevCh != null && a.prevCh !== a.ch && a.ch >= 0;
     var kind = q.type === 'obs' ? '<span class="qtag" style="--c:' + c + '">' + (OBS_K[tqObsKey(a)] ? OBS_K[tqObsKey(a)][0] + ' ' + OBS_K[tqObsKey(a)][1] : 'まだ') + '</span>' : q.type === 'pick' && q.kind ? (a.why ? '<span class="qtag">' + (TQ_KIND[a.kind] || 'その他') + '</span>' : '<span class="qtag qnone">理由なし</span>') : '';
     var img = a.note ? (TQ.imgs[a.id] && TQ.imgs[a.id] !== 'loading' ? '<img alt="" src="' + esc(TQ.imgs[a.id]) + '">' : '<span class="qimg">ノートの画像を読んでいます…</span>') : '';
+    var dk = a.id + ':' + a.at, dw = (TQ.draws || {})[dk];
+    if (a.draw) img += dw && dw !== 'loading' ? '<span data-qdzoom="' + esc(dk) + '">' + drawSvg(dw, 'qdraw') + '</span>' : '<span class="qimg">絵を読んでいます…</span>';
     return '<div class="qnote" data-qn="' + esc(a.id) + '"' + (TQ.proj ? '' : ' data-qdrag="n:' + esc(a.id) + '"') + ' style="--c:' + c + '">' + tqName(a) + img + esc(a.why || (q.type === 'pick' ? '（理由なし）' : '')) + kind +
       (moved ? '<span class="qchg">' + TQ_LET[a.prevCh] + '→' + TQ_LET[a.ch] + '</span>' : '') +
       (TQ.proj ? '' : '<span class="qstar" data-qstar="' + esc(a.id) + '">' + (TQ.layout.star.indexOf(a.id) >= 0 ? '★' : '☆') + '</span>') + '</div>';
@@ -2242,7 +2286,7 @@
         '<div class="qkinds" style="margin-top:8px"><span class="qlbl">よく使う形：</span><button class="qkind" data-tqtpl="0">重くなる・軽くなる・変わらない・わからない</button><button class="qkind" data-tqtpl="1">はい・いいえ</button><button class="qkind" data-tqtpl="2">ア〜エ（文字なし）</button></div>' +
         '<p class="small muted">記号の丸を押すと色を選べます。色だけでなく記号も出すので、色が見分けにくい人にも伝わります。</p>' +
         ck('kind', '根拠の種類（経験・習ったこと・実験・その他）を選ばせる') + ck('need', '理由を必ず書かせる') : '') +
-      ck('names', '映すときも名前を出す') +
+      (m.type !== 'note' ? ck('draw', '絵でも答えられる（答え・付箋に小さな絵を描ける）') : '') + ck('names', '映すときも名前を出す') +
       '<div class="qlbl">場面（予定の中での目印。なくてもよい）</div><input type="text" id="tqWhen" value="' + esc(m.when || '') + '" placeholder="例：導入・実験の後" style="max-width:240px">' +
       '<div class="qsend"><span class="small muted">送り先：' + esc(TQ.cls) + '</span><button class="btn" data-tqsave="1">' + (m.id ? '予定の問いを直す' : '予定に入れる') + '</button><button class="btn pri" data-tqsend="1">今すぐ送る</button></div></section>' +
       '<section><div class="qlbl">生徒の画面での見え方</div><div class="qphone" id="tqPv">' + tqPreview() + '</div></section></div>';
