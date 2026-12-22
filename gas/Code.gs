@@ -15,7 +15,7 @@
  */
 
 const APP_NAME = 'マナビバ';
-const APP_VERSION = '0.5.27';
+const APP_VERSION = '0.5.28';
 // 新しい版のお知らせ：公開している版の情報（{ version, url, history: [{ version, date, notes }] }）。先生の画面が読んで、今の版より新しければ知らせる
 const VERSION_URL = 'https://yoshifumi-tsubomoto.github.io/manabiba/version.json';
 
@@ -5666,7 +5666,7 @@ function api_aiTest() {
   return { ok: true, text: String(t).slice(0, 40), used: aiCfg_().used };
 }
 /* 気づきの付箋をAIで分ける：頼み方は Claude API と Gemini で同じ。付箋は番号で渡し、名前は渡さない */
-const AI_GROUP_SYS = '中学校の理科の授業で、演示を見た生徒が出した気づき・疑問の付箋を、先生が授業で使えるように仕分けます。' +
+const AI_GROUP_SYS = '中学校の授業で、先生の問いに生徒が書いた答え（気づき・疑問・考え・意見の付箋）を、先生が授業で使えるように仕分けます。' +
   '似た内容の付箋を3〜7個の箱にまとめ、箱には中学生にもわかる短い名前（10字まで）と、1行のまとめ（40字まで）を付けます。' +
   '1〜2人だけの考えでも、授業で取り上げる価値がありそうなものは、無理にほかの箱に入れず「少数だけど大事かも」という箱（minority を true）に入れます。' +
   '付箋の番号は、すべてちょうど1回ずつ、どれかの箱に入れてください。付箋の言葉は書きかえず、評価もしません。';
@@ -5676,7 +5676,7 @@ const AI_GROUP_SCHEMA = { type: 'object', additionalProperties: false, required:
 function aiCards_(id) {
   const C = aiCfg_(); if (!C.on) throw new Error('AIを使う設定になっていません（セットアップの画面の「AI」）。');
   const r = readTable_('問い').filter(function (x) { return x['問いID'] === id; })[0]; if (!r) throw new Error('問いが見つかりません。');
-  const q = toiRow_(r); if (q.type !== 'obs') throw new Error('AIで分けるのは「気づきを集める」の問いだけです。');
+  const q = toiRow_(r); if (q.type !== 'obs' && q.type !== 'text') throw new Error('AIで分けるのは「気づきを集める」と「文字で答える」の問いだけです。');
   const KIND = ['気づいた', 'ふしぎ', '考え'];
   const cards = readTable_('答え').filter(function (a) { return a['問いID'] === id && String(a['理由'] || '').trim(); })
     .map(function (a) { const k = a['根拠'] === '' ? -1 : Number(a['根拠']); return { id: a['答えID'], t: String(a['理由']).trim().slice(0, 200), k: KIND[k] || '' }; });

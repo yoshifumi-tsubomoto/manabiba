@@ -5111,7 +5111,7 @@
       var same = TQ.data && JSON.stringify(TQ.data.answers) === JSON.stringify(r.answers) && TQ.data.q.state === r.q.state;
       if (!TQ.data || TQ.data.q.id !== id) TQ.layout = r.q.layout || { g: {}, names: {}, star: [] };
       TQ.data = r;
-      if (!same && !TQD && !(document.activeElement && document.activeElement.closest && document.activeElement.closest('#toiArea [contenteditable]'))) tqRender();
+      if (!same && !TQD && !(document.activeElement && document.activeElement.closest && document.activeElement.closest('#toiArea [contenteditable], #tqHist'))) tqRender(); // 書いている間・問いの一覧を開いている間は描き直さない
       tqNoteImgs();
     }).catch(function (e) { toast(e.message); }).then(function () {
       if (TQ.id === id && T.tab === 'toi' && TQ.view === 'ans' && !$('teachView').hidden) TQ.timer = setTimeout(tqAnswers, document.visibilityState === 'visible' ? 3000 : 15000);
@@ -5226,6 +5226,12 @@
   document.addEventListener('click', function (e) { var b = e.target.closest && e.target.closest('[data-tqqfull]'); if (!b || b.classList.contains('qbig')) return; TQ.qfull = !TQ.qfull; b.classList.toggle('full', TQ.qfull); });
   function tqAiApply(r) {
     var q = TQ.data.q, L = TQ.layout;
+    if (q.type === 'text') { // 文字で答える問い：箱は作らず、まとまり（layout.g）に分けて名前を付ける
+      L.g = {}; L.names = L.names || {}; Object.keys(L.names).forEach(function (k) { if (/^t:/.test(k)) delete L.names[k]; });
+      r.boxes.forEach(function (b, i) { L.names['t:ai' + i] = b.t + (b.sum ? '　―　' + b.sum : ''); });
+      Object.keys(r.assign).forEach(function (id) { L.g[id] = 't:ai' + r.assign[id]; });
+      TQ.ai = null; tqSaveLayout(); tqRender(); toast('AIが ' + r.boxes.length + ' つのまとまりに分けました。ドラッグで直せます'); return Promise.resolve();
+    }
     L.bx = r.assign; L.bsum = {}; r.boxes.forEach(function (b) { if (b.sum) L.bsum[b.t] = b.sum; });
     return call('api_toiBoxes', q.id, r.boxes.map(function (b) { return { t: b.t }; })).then(function (bx) { q.ch = bx; TQ.ov = 'box'; TQ.ai = null; tqSaveLayout(); tqRender(); toast('AIが ' + bx.length + ' つの箱に分けました。ドラッグで直せます'); });
   }
@@ -5251,7 +5257,7 @@
     var d = b.dataset, q = TQ.data.q;
     if (d.tqaiclose) { if (b.classList.contains('toimodal') && e.target !== b) return; TQ.ai = null; tqRender(); return; }
     if (d.tqai) {
-      if ((q.ch || []).length && !confirm('今の箱を、AI が作った箱に置きかえます。よいですか？')) return;
+      if (q.type === 'obs' ? (q.ch || []).length && !confirm('今の箱を、AI が作った箱に置きかえます。よいですか？') : Object.keys(TQ.layout.g || {}).length && !confirm('今のまとまり（動かしたものも）を、AI が分けたまとまりに置きかえます。よいですか？')) return;
       TQ.ai = { n: 0, prompt: '', method: TQ.init.ai.method }; tqRender();
       call('api_toiAiPrompt', q.id).then(function (r) { if (TQ.ai) { TQ.ai = r; tqRender(); } }).catch(function (err) { TQ.ai = null; tqRender(); toast(err.message); });
       return;
@@ -5312,6 +5318,7 @@
           '<button class="btn small' + (tqOv(q) === 'box' ? ' on' : '') + '" data-tqov="box">箱ごと</button><button class="btn small' + (tqOv(q) === 'scene' ? ' on' : '') + '" data-tqov="scene">場面ごと</button>' +
           (!(q.ch || []).length ? '<button class="btn small' + (tqOv(q) === 'sim' ? ' on' : '') + '" data-tqov="sim" title="文字の重なりで分け方の候補を出します（箱がないときだけ）">分け方の候補</button>' : '') +
           (TQ.init && TQ.init.ai && TQ.init.ai.on ? '<button class="btn small pri" data-tqai="1" title="付箋の文と種類だけを AI に渡して、箱に分けます（名前は渡しません。文の中の名簿の名前は○○にします）">🤖 AIで分ける</button>' : '') : '') +
+        (q.type === 'text' && !TQ.seat && TQ.init && TQ.init.ai && TQ.init.ai.on ? '<button class="btn small pri" data-tqai="1" title="答えの文だけを AI に渡して、まとまりに分けます（名前は渡しません。文の中の名簿の名前は○○にします）">🤖 AIで分ける</button>' : '') +
         (q.type === 'pick' || q.type === 'text' ? '<button class="btn small' + (TQ.seat ? '' : ' on') + '" data-tqseat="0">' + (q.type === 'pick' ? '列' : '付箋') + '</button><button class="btn small' + (TQ.seat ? ' on' : '') + '" data-tqseat="1">座席</button>' : '') +
         '<button class="btn small" data-tqnames="1">' + (TQ.names ? '名前を隠す' : '名前を出す') + '</button><button class="btn small" data-tqproj="1">映す</button>' +
         (open ? '<button class="btn small" data-tqclose="1">受付をやめる</button>' : '<button class="btn small" data-tqreopen="1" title="生徒がまた答えを出せるようにします（出た答えはそのまま）">受付を再開</button>') +
