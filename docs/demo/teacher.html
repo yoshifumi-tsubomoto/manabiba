@@ -1093,7 +1093,7 @@
 
 
   <div class="wrap" id="teachView" style="max-width:none">
-    <div class="bar"><span class="app">マナビバ</span><span class="role r-t">教師用</span><span class="muted small">バージョン 0.5.31</span><span class="muted small" style="margin-left:auto">sensei@example.invalid</span></div>
+    <div class="bar"><span class="app">マナビバ</span><span class="role r-t">教師用</span><span class="muted small">バージョン 0.5.32</span><span class="muted small" style="margin-left:auto">sensei@example.invalid</span></div>
     <div id="tnav"></div>
     <div class="newver" id="newVer" hidden></div>
     <div class="subtabs" id="subtabs" hidden></div>
@@ -1105,7 +1105,7 @@
   var INIT_TAB = "";
   /* 新しい版のお知らせ：公開している版の情報を読み、今の版より新しければ授業の画面の上に出す（失敗したら何も出さない。✕で閉じると、次の版まで出さない） */
   (function () {
-    var url = '', cur = "0.5.31";
+    var url = '', cur = "0.5.32";
     function newer(a, b) { var x = String(a).split('.').map(Number), y = String(b).split('.').map(Number); for (var i = 0; i < 3; i++) { if ((x[i] || 0) !== (y[i] || 0)) return (x[i] || 0) > (y[i] || 0); } return false; }
     if (!url || !window.fetch) return;
     setTimeout(function () { // 開く速さに響かないよう、少したってから
@@ -2046,11 +2046,11 @@
     var q = TQ.data.q;
     if (q.type === 'obs') c = obsCol(tqObsKey(a));
     var moved = a.prevCh != null && a.prevCh !== a.ch && a.ch >= 0;
-    var kind = q.type === 'obs' ? '<span class="qtag" style="--c:' + c + '">' + (OBS_K[tqObsKey(a)] ? OBS_K[tqObsKey(a)][0] + ' ' + OBS_K[tqObsKey(a)][1] : 'まだ') + '</span>' : q.type === 'pick' && q.kind ? (a.why ? '<span class="qtag">' + (TQ_KIND[a.kind] || 'その他') + '</span>' : '<span class="qtag qnone">理由なし</span>') : '';
+    var kind = q.type === 'obs' ? '<span class="qtag" style="--c:' + c + '">' + (OBS_K[tqObsKey(a)] ? OBS_K[tqObsKey(a)][0] + ' ' + OBS_K[tqObsKey(a)][1] : 'まだ') + '</span>' : q.type === 'pick' && q.kind ? (a.why ? '<span class="qtag">' + (TQ_KIND[a.kind] || 'その他') + '</span>' : a.draw ? '<span class="qtag">✏ 絵</span>' : '<span class="qtag qnone">理由なし</span>') : '';
     var img = a.note ? (TQ.imgs[a.id] && TQ.imgs[a.id] !== 'loading' ? '<img alt="" src="' + esc(TQ.imgs[a.id]) + '">' : '<span class="qimg">ノートの画像を読んでいます…</span>') : '';
     var dk = a.id + ':' + a.at, dw = (TQ.draws || {})[dk];
     if (a.draw) img += dw && dw !== 'loading' ? '<span data-qdzoom="' + esc(dk) + '">' + drawImg(dw, 'qdraw') + '</span>' : '<span class="qimg">絵を読んでいます…</span>';
-    return '<div class="qnote" data-qn="' + esc(a.id) + '"' + (TQ.proj ? '' : ' data-qdrag="n:' + esc(a.id) + '"') + ' style="--c:' + c + '">' + tqName(a) + img + esc(a.why || (q.type === 'pick' ? '（理由なし）' : '')) + kind +
+    return '<div class="qnote" data-qn="' + esc(a.id) + '"' + (TQ.proj ? '' : ' data-qdrag="n:' + esc(a.id) + '"') + ' style="--c:' + c + '">' + tqName(a) + img + esc(a.why || (q.type === 'pick' && !a.draw ? '（理由なし）' : '')) + kind +
       (moved ? '<span class="qchg">' + TQ_LET[a.prevCh] + '→' + TQ_LET[a.ch] + '</span>' : '') +
       (TQ.proj ? '' : '<span class="qstar" data-qstar="' + esc(a.id) + '">' + (TQ.layout.star.indexOf(a.id) >= 0 ? '★' : '☆') + '</span>') + '</div>';
   }

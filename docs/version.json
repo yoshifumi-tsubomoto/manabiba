@@ -1,7 +1,14 @@
 {
-  "version": "0.5.31",
+  "version": "0.5.32",
   "url": "https://github.com/yoshifumi-tsubomoto/manabiba/blob/main/guide/03-koushin.md",
   "history": [
+    {
+      "version": "0.5.32",
+      "date": "2026-12-22",
+      "notes": [
+        "問いかけ（先生の画面）：絵の付いた答えには「（理由なし）」を出さず、「✏ 絵」の印を付けるようにしました"
+      ]
+    },
     {
       "version": "0.5.31",
       "date": "2026-12-22",
