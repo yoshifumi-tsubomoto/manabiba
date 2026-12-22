@@ -1077,7 +1077,7 @@
 
 
   <div class="wrap" id="teachView" style="max-width:none">
-    <div class="bar"><span class="app">マナビバ</span><span class="role r-t">教師用</span><span class="muted small">バージョン 0.5.14</span><span class="muted small" style="margin-left:auto">sensei@example.invalid</span></div>
+    <div class="bar"><span class="app">マナビバ</span><span class="role r-t">教師用</span><span class="muted small">バージョン 0.5.15</span><span class="muted small" style="margin-left:auto">sensei@example.invalid</span></div>
     <div id="tnav"></div>
     <div class="newver" id="newVer" hidden></div>
     <div class="subtabs" id="subtabs" hidden></div>
@@ -1089,7 +1089,7 @@
   var INIT_TAB = "hw";
   /* 新しい版のお知らせ：公開している版の情報を読み、今の版より新しければ授業の画面の上に出す（失敗したら何も出さない。✕で閉じると、次の版まで出さない） */
   (function () {
-    var url = '', cur = "0.5.14";
+    var url = '', cur = "0.5.15";
     function newer(a, b) { var x = String(a).split('.').map(Number), y = String(b).split('.').map(Number); for (var i = 0; i < 3; i++) { if ((x[i] || 0) !== (y[i] || 0)) return (x[i] || 0) > (y[i] || 0); } return false; }
     if (!url || !window.fetch) return;
     setTimeout(function () { // 開く速さに響かないよう、少したってから
@@ -1358,6 +1358,15 @@
       '<div class="bar small"><a class="btn small" href="' + esc(slideEditUrl(ct.fileId, ct.pageId)) + '" target="_blank">スライドで開いて直す</a><button class="btn small" data-lprefresh="' + esc(ct.id) + '">直したので画像を新しくする</button><button class="btn small" data-ppromote="' + esc(ct.id) + '">テンプレートに追加</button></div>' +
       '<div class="small muted">下のテンプレートを選ぶと、元の形に戻ります。</div></div></div>';
   }
+  /* 予定のページを、この授業用に写してスライドで直す（元のテンプレートは変わらない） */
+  function planFix(mode, x) {
+    var P = x.pages && x.pages.length ? x.pages : [{ fileId: x.fileId, pageId: x.pageId }];
+    makeLessonPages(P, x.name.replace('（授業用）', ''), function (r) {
+      x.pages = r.pages.map(function (y) { return { fileId: y.fileId, pageId: y.pageId }; }); x.fileId = x.pages[0].fileId; x.pageId = x.pages[0].pageId;
+      x.src = 'slide'; x.tplId = r.pages.length === 1 ? r.pages[0].id : ''; if (x.name.indexOf('（授業用）') < 0) x.name += '（授業用）';
+      planSave(mode); render();
+    });
+  }
   function makeLessonPages(pages, name, done) {
     var w = window.open('about:blank', '_blank');
     call('api_makeLessonPages', pages, name).then(function (r) {
@@ -1373,14 +1382,7 @@
       call('api_pageThumbs', [{ fileId: t.fileId, pageId: t.pageId }], true).then(function (m) { Object.keys(m).forEach(function (k) { T.pth[k] = m[k]; }); render(); }); return; }
     if (d.ppromote) { var t2 = tplById(d.ppromote), nm = prompt('テンプレートの名前', t2.name.replace('（授業用）', '')); if (nm === null) return;
       call('api_promoteTemplate', d.ppromote, nm).then(function (list) { T.init.templates = list; render(); toast('テンプレートに追加しました（分類：自分で直した）'); }).catch(function (err) { toast(err.message); }); return; }
-    if (d.pfix !== undefined) {
-      var L = planOf(d.pm), x = L[+d.pfix], P = x.pages && x.pages.length ? x.pages : [{ fileId: x.fileId, pageId: x.pageId }];
-      makeLessonPages(P, x.name.replace('（授業用）', ''), function (r) {
-        x.pages = r.pages.map(function (y) { return { fileId: y.fileId, pageId: y.pageId }; }); x.fileId = x.pages[0].fileId; x.pageId = x.pages[0].pageId;
-        x.src = 'slide'; x.tplId = r.pages.length === 1 ? r.pages[0].id : ''; if (x.name.indexOf('（授業用）') < 0) x.name += '（授業用）';
-        planSave(d.pm); render();
-      });
-      return;
+    if (d.pfix !== undefined) { planFix(d.pm, planOf(d.pm)[+d.pfix]); return;
     }
   });
   function planList(list, mode, lessonId) {
@@ -1473,8 +1475,8 @@
       '<div class="small muted">押した順に番号が付きます。何枚でも選べて、配るときは一緒にこの順で足します（テンプレートとスライドを混ぜてもよい）。</div>' + body +
       '<div class="pkfoot"><b>' + P.sel.length + '枚 選んでいます</b>' + (P.sel.length ? '<button class="btn small" data-pkclear="1">選び直す</button>' : '') +
       (P.one ? '<button class="btn" data-pkok="1" data-pkfix="1"' + (P.sel.length ? '' : ' disabled') + ' style="margin-left:auto" title="選んだページを写して、スライドで直してから配ります（元のテンプレートは変わりません）">✎ 直してから配る</button><button class="btn pri" data-pkok="1"' + (P.sel.length ? '' : ' disabled') + '>このまま宿題のページにする</button>' :
-      P.sel.length > 1 ? '<button class="btn" data-pkok="each" style="margin-left:auto">1枚ずつ別の予定として足す（' + P.sel.length + '行）</button><button class="btn pri" data-pkok="1">1つにまとめて足す（一緒に配る）</button>'
-        : '<button class="btn pri" data-pkok="1"' + (P.sel.length ? '' : ' disabled') + ' style="margin-left:auto">予定に足す</button>') + '</div></div>';
+      P.sel.length > 1 ? '<button class="btn" data-pkok="each" style="margin-left:auto">1枚ずつ別の予定として足す（' + P.sel.length + '行）</button><button class="btn" data-pkok="1" data-pkfix="1" title="選んだページをまとめてこの授業用に写し、スライドで直してから配ります">✎ まとめて直してから足す</button><button class="btn pri" data-pkok="1">1つにまとめて足す（一緒に配る）</button>'
+        : '<button class="btn" data-pkok="1" data-pkfix="1"' + (P.sel.length ? '' : ' disabled') + ' style="margin-left:auto" title="選んだページをこの授業用に写して、スライドで直してから配ります（元のテンプレートは変わりません）">✎ 直してから予定に足す</button><button class="btn pri" data-pkok="1"' + (P.sel.length ? '' : ' disabled') + '>このまま予定に足す</button>') + '</div></div>';
   }
   function selMark(fileId, pageId) {
     var i = T.pk.sel.findIndex(function (x) { return x.fileId === fileId && x.pageId === pageId; });
@@ -1499,7 +1501,7 @@
     var ck = e.target.closest('[data-psel]'); if (ck) { T.psel = T.psel || {}; T.psel[ck.dataset.psel] = ck.checked; render(); return; }
     var b = e.target.closest('[data-padd],[data-pmulti],[data-pselclear],[data-pmv],[data-pdel],[data-pdeliver],[data-pkclose],[data-pktab],[data-ppt],[data-pps],[data-src],[data-srcdel],[data-srcadd],[data-pkok],[data-pkclear]'); if (!b) return;
     var d = b.dataset;
-    if (d.padd) { var mode = d.padd; openPicker(function (it) { [].concat(it).forEach(function (x) { planOf(mode).push(x); }); planSave(mode); render(); }); /* いくつかでも保存は1回 */ return; }
+    if (d.padd) { var mode = d.padd; openPicker(function (it, fix) { [].concat(it).forEach(function (x) { planOf(mode).push(x); }); planSave(mode); render(); if (fix && !Array.isArray(it)) planFix(mode, it); }); /* いくつかでも保存は1回 */ return; }
     if (d.pmv !== undefined) { T.psel = {}; var l = planOf(d.pm), i = +d.pmv, j = i + (+d.d); var t = l[i]; l[i] = l[j]; l[j] = t; planSave(d.pm); render(); return; }
     if (d.pdel !== undefined) { T.psel = {}; planOf(d.pm).splice(+d.pdel, 1); planSave(d.pm); render(); return; }
     if (d.pdeliver !== undefined) { deliver(+d.pdeliver); return; }
