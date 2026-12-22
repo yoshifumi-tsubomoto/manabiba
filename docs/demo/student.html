@@ -484,35 +484,8 @@
   function ln(x) { return x.hw ? '宿題' : x.home ? '家庭学習' : '第' + x.n + '時'; }
   function esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
   var toastTimer = null;
-  /* ===== 答えの絵（小さな手書き）：線の記録 { w, h, s:[[色, 太さ, [x,y,x,y…]]…] } を SVG で見せる・描く欄 ===== */
-  function drawSvg(d, cls) {
-    if (!d || !d.s) return '';
-    return '<svg class="' + (cls || 'qdraw') + '" viewBox="0 0 ' + (d.w || 640) + ' ' + (d.h || 400) + '" preserveAspectRatio="xMidYMid meet"><rect width="100%" height="100%" fill="#fff"/>' + d.s.map(function (st) {
-      var p = st[2], pts = []; for (var i = 0; i + 1 < p.length; i += 2) pts.push(p[i] + ',' + p[i + 1]);
-      return pts.length === 1 ? '<circle cx="' + p[0] + '" cy="' + p[1] + '" r="' + st[1] / 2 + '" fill="' + st[0] + '"/>' : '<polyline points="' + pts.join(' ') + '" fill="none" stroke="' + st[0] + '" stroke-width="' + st[1] + '" stroke-linecap="round" stroke-linejoin="round"/>';
-    }).join('') + '</svg>';
-  }
-  function drawPad(d0, onSave) { // 描く欄（モーダル）。保存で onSave(絵 または null)
-    var DP = { s: d0 && d0.s ? JSON.parse(JSON.stringify(d0.s)) : [], c: '#222222', w: 4, cur: null };
-    var o = document.createElement('div'); o.className = 'toimodal dpad'; document.body.appendChild(o);
-    var C = [['#222222', '黒'], ['#d63c3c', '赤'], ['#2f6fd0', '青'], ['#2f9e6b', '緑']];
-    o.innerHTML = '<div class="toimodal-in"><b>✏ 絵を描く</b><div class="bar small">' + C.map(function (c) { return '<button class="dpc" data-dpc="' + c[0] + '" style="--c:' + c[0] + '" title="' + c[1] + '"></button>'; }).join('') +
-      '<button class="btn small" data-dpw="2">細</button><button class="btn small" data-dpw="4">中</button><button class="btn small" data-dpw="9">太</button><button class="btn small" data-dpc="#ffffff">消しゴム</button><button class="btn small" data-dpu="1">↶ 戻す</button><button class="btn small" data-dpx="1">全部消す</button></div>' +
-      '<svg class="dpsvg" viewBox="0 0 640 400"></svg><div class="bar"><button class="btn pri" data-dpok="1">これで付ける</button>' + (d0 ? '<button class="btn" data-dpdel="1">絵を外す</button>' : '') + '<button class="btn" data-dpno="1">やめる</button></div></div>';
-    var sv = o.querySelector('.dpsvg');
-    var paint = function () { sv.innerHTML = drawSvg({ w: 640, h: 400, s: DP.s.concat(DP.cur ? [DP.cur] : []) }, 'x').replace(/^<svg[^>]*>|<\/svg>$/g, ''); o.querySelectorAll('[data-dpc]').forEach(function (b) { b.classList.toggle('on', b.dataset.dpc === DP.c); }); o.querySelectorAll('[data-dpw]').forEach(function (b) { b.classList.toggle('on', +b.dataset.dpw === DP.w); }); };
-    var pt = function (e) { var r = sv.getBoundingClientRect(); return [Math.round((e.clientX - r.left) / r.width * 640), Math.round((e.clientY - r.top) / r.height * 400)]; };
-    sv.addEventListener('pointerdown', function (e) { if (e.pointerType === 'touch' && e.width > 30) return; e.preventDefault(); sv.setPointerCapture(e.pointerId); var p = pt(e); DP.cur = [DP.c, DP.c === '#ffffff' ? Math.max(DP.w * 3, 18) : DP.w, [p[0], p[1]]]; paint(); });
-    sv.addEventListener('pointermove', function (e) { if (!DP.cur) return; var p = pt(e), a = DP.cur[2], n = a.length; if (Math.abs(a[n - 2] - p[0]) + Math.abs(a[n - 1] - p[1]) < 3) return; a.push(p[0], p[1]); paint(); });
-    var end = function () { if (DP.cur) { DP.s.push(DP.cur); DP.cur = null; paint(); } }; sv.addEventListener('pointerup', end); sv.addEventListener('pointercancel', end);
-    o.addEventListener('click', function (e) {
-      var b = e.target.closest('button'); if (!b) return; var d = b.dataset;
-      if (d.dpc) DP.c = d.dpc; if (d.dpw) { DP.w = +d.dpw; if (DP.c === '#ffffff') DP.c = '#222222'; } if (d.dpu) DP.s.pop(); if (d.dpx && (!DP.s.length || confirm('描いた絵を全部消しますか？'))) DP.s = [];
-      if (d.dpok || d.dpdel || d.dpno) { o.remove(); if (d.dpok) onSave(DP.s.length ? { w: 640, h: 400, s: DP.s } : null); if (d.dpdel) onSave(null); return; }
-      paint();
-    });
-    paint();
-  }
+  /* 答えの絵：手書き（ノートの「書く」と同じ道具）で描いた絵の画像。{ p: 画像, s: 線（直すとき用） } */
+  function drawImg(d, cls) { return d && d.p ? '<img class="' + (cls || 'qdraw') + '" alt="絵" src="' + esc(d.p) + '">' : ''; }
   /* 全画面：どの画面でも、上の行の右に「⛶ 全画面」を出す。もう一度押すか Esc で戻る */
   function fsOn() { return !!(document.fullscreenElement || document.webkitFullscreenElement); }
   function fsBtn() {
@@ -667,8 +640,7 @@
   .vapick{position:relative}.vamenu{position:absolute;top:100%;left:0;z-index:40;background:var(--surface);border:1px solid var(--line);border-radius:10px;box-shadow:0 8px 24px rgba(0,0,0,.15);padding:6px;max-height:60vh;overflow:auto;min-width:200px;display:flex;flex-direction:column}.vamenu a{padding:4px 8px;border-radius:6px;color:var(--ink);text-decoration:none;white-space:nowrap}.vamenu a:hover{background:var(--accent-soft)}
   .viewbar{position:sticky;top:0;z-index:90;display:flex;gap:10px;align-items:center;flex-wrap:wrap;background:#5b3fa0;color:#fff;padding:8px 16px}.viewbar span{opacity:.85;font-size:13px}.viewbar .btn{margin-left:auto}
   .qdraw{display:block;width:100%;max-height:170px;border:1px solid var(--line);border-radius:6px;background:#fff;margin:4px 0;cursor:zoom-in}.qdraw.sm{max-height:90px;width:auto;max-width:160px}.qdraw.big{max-height:80vh;cursor:default}
-  .dpad .toimodal-in{max-width:min(96vw,760px)}.dpsvg{display:block;width:100%;aspect-ratio:16/10;border:1px solid var(--line);border-radius:8px;background:#fff;touch-action:none;margin:8px 0;cursor:crosshair}
-  .dpc{width:30px;height:30px;border-radius:50%;background:var(--c);border:2px solid #cfd6da;cursor:pointer}.dpc.on,.dpad .btn.on{outline:3px solid var(--accent,#1d6a86);outline-offset:1px}
+
   .sqtabs{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin-bottom:8px}
   .qbsum{font-size:12px;color:var(--muted);margin:-4px 0 6px}.qaibox{max-width:640px}.qaimask{background:var(--soft,#f3f4f6);border-radius:6px;padding:6px 10px;margin:6px 0;max-height:200px;overflow:auto}.qaimask ul{margin:4px 0 0;padding-left:1.2em}.qaimask mark{background:#ffe58a;color:inherit;padding:0 2px}.qaisus{background:#fff4e5;border:1px solid #f0b46a;border-radius:6px;padding:6px 10px;margin:6px 0;max-height:200px;overflow:auto}.qaisus ul{margin:4px 0 0;padding-left:1.2em}.qaisus mark{background:#ffc27a;color:inherit;padding:0 2px}.qaibox ol{padding-left:1.4em}
   .qboxbar{margin:6px 0;flex-wrap:wrap}.qboxbar input{flex:1;min-width:240px}.obsb{margin-top:4px}.obsbsel{font-size:12px;max-width:110px}
@@ -818,6 +790,7 @@
   .sced{border:1px solid var(--line);border-radius:10px;padding:10px;display:flex;flex-direction:column;gap:6px}
   .pths{display:flex;gap:4px}.pth{width:72px;height:42px;border:1px solid var(--line);border-radius:4px;background:var(--surface2);overflow:hidden;display:inline-block}.pth img{width:100%;height:100%;object-fit:cover;display:block}
   .lpage{display:flex;gap:12px;align-items:center;border:2px solid var(--accent);border-radius:10px;padding:8px;margin-bottom:8px;background:var(--accent-soft)}.pth.big{width:180px;height:102px}
+  .inkwrap.inklocal{z-index:90}
   .inkwrap{position:fixed;inset:0;z-index:50;background:#e9eef0;display:flex;flex-direction:column}.inkwrap[hidden]{display:none}
   .inkwrap.inkinline{position:relative;inset:auto;z-index:auto;border:1px solid var(--line);border-radius:12px;overflow:hidden;margin-bottom:12px}
   .inkwrap.inkinline .inkstage{flex:none}
@@ -1132,7 +1105,7 @@
     <div class="panel" id="galPanel" hidden></div>
     <div class="panel" id="hwPanel" hidden></div>
     <div class="panel"><div class="bar"><h2>これまでの授業</h2><button class="btn small" data-nlist="1" style="margin-left:auto">📚 ノートの一覧（全部の単元）</button></div><div id="past"></div></div>
-    <p class="small muted">マナビバ ― 学びのログが集まる場所　バージョン 0.5.29</p>
+    <p class="small muted">マナビバ ― 学びのログが集まる場所　バージョン 0.5.30</p>
   </div>
   <input type="file" id="photoInput" accept="image/*" multiple hidden>
   <input type="file" id="videoInput" accept="video/*" hidden>
@@ -2278,7 +2251,7 @@
       '<div class="obsin"><input id="sqObs" autocomplete="off" maxlength="200" placeholder="' + (ed ? '直して Enter' : '気づいたことを書いて Enter') + '" value="' + esc(SQ.otx || '') + '"><button class="btn pri" data-sqobs="1">' + (ed ? '直す' : '出す') + '</button>' + (ed ? '<button class="btn" data-sqoedc="1">やめる</button>' : '') + (!ed && SQ.q.draw ? '<button class="btn" data-sqobsdraw="1" title="絵を描いて、付箋として出す（文字は書いてもよい）">✏ 絵で出す</button>' : '') + '</div>' +
       (SQ.cards.length ? '<div class="small muted" style="margin-top:6px">出した付箋 ' + SQ.cards.length + ' 枚（新しい順）</div><div class="obslist">' + SQ.cards.slice().reverse().map(function (c) {
         var key = c.id || c.tmp;
-        return '<div class="obscard" style="--c:' + obsCol(c.k) + '"><span class="obst">' + esc(c.t) + (c.draw ? drawSvg(c.draw, 'qdraw sm') : c.d ? '<span class="small muted">（絵あり）</span>' : '') + '</span><span class="obsops">' + OBS_K.map(function (k, i) { return '<button class="' + (c.k === i ? 'on' : '') + '" data-sqck="' + esc(key) + ':' + i + '" title="' + k[1] + '">' + k[0] + '</button>'; }).join('') +
+        return '<div class="obscard" style="--c:' + obsCol(c.k) + '"><span class="obst">' + esc(c.t) + (c.draw ? drawImg(c.draw, 'qdraw sm') : c.d ? '<span class="small muted">（絵あり）</span>' : '') + '</span><span class="obsops">' + OBS_K.map(function (k, i) { return '<button class="' + (c.k === i ? 'on' : '') + '" data-sqck="' + esc(key) + ':' + i + '" title="' + k[1] + '">' + k[0] + '</button>'; }).join('') +
           (SQ.q.ch && SQ.q.ch.length ? '<select class="obsbsel" data-sqcb="' + esc(key) + '" title="箱"><option value="-1">箱：なし</option>' + SQ.q.ch.map(function (b, i) { return '<option value="' + i + '"' + (c.b === i ? ' selected' : '') + '>' + esc(b.t) + '</option>'; }).join('') + '</select>' : '') +
           (SQ.q.draw ? '<button data-sqcdraw="' + esc(key) + '" title="絵を描く・直す">✏</button>' : '') + '<button data-sqoed="' + esc(key) + '" title="直す">✎</button><button data-sqodel="' + esc(key) + '" title="消す">×</button></span></div>';
       }).join('') + '</div>' : '') + '</div>';
@@ -2345,7 +2318,7 @@
       return h + '<div class="qlbl" style="color:var(--ok)">送りました ✓</div>' +
         (q.type === 'pick' && m.ch >= 0 ? '<div><b style="color:' + (q.ch[m.ch].c || SQ_COL[m.ch]) + '">' + SQ_LET[m.ch] + ' ' + esc(q.ch[m.ch].t) + '</b>' + (q.kind ? '<span class="qtag" style="--c:#888">' + SQ_KIND[m.kind] + '</span>' : '') + '</div>' : '') +
         (m.note ? '<div class="small">ノートのページで答えました</div>' : '') + (m.why ? '<p style="margin:6px 0">' + esc(m.why) + '</p>' : '') +
-        (q.draw && SQ.myDraw ? drawSvg(SQ.myDraw, 'qdraw') : '') +
+        (q.draw && SQ.myDraw ? drawImg(SQ.myDraw, 'qdraw') : '') +
         '<div class="bar"><button class="btn small" data-sqedit="1">直す</button>' + (q.draw ? '<button class="btn small" data-sqdraw="1">✏ ' + (SQ.myDraw ? '絵を直す' : '絵を付ける') + '</button>' : '') + '</div></div>';
     }
     if (q.type === 'pick') {
@@ -2354,7 +2327,7 @@
         '<div class="qlbl">理由' + (q.need ? '（必ず書く）' : '（書かなくても送れます）') + '</div><textarea id="sqWhy" placeholder="そう考えた理由を書く">' + esc(SQ.why) + '</textarea>';
     } else if (q.type === 'text') h += '<textarea id="sqWhy" placeholder="答えを書く">' + esc(SQ.why) + '</textarea>';
     else h += '<p class="small">今日のノートの、今開いているページで答えます。書いてから送ってください。</p><div class="qlbl">ひとこと（書かなくてもよい）</div><textarea id="sqWhy">' + esc(SQ.why) + '</textarea>';
-    if (q.draw && q.type !== 'note') h += '<div class="bar" style="margin-top:6px"><button class="btn small" data-sqdraw="1">✏ ' + (SQ.pendDraw || SQ.myDraw ? '絵を直す（付いています）' : '絵を描く（なくてもよい）') + '</button></div>' + (SQ.pendDraw || SQ.myDraw ? drawSvg(SQ.pendDraw || SQ.myDraw, 'qdraw') : '');
+    if (q.draw && q.type !== 'note') h += '<div class="bar" style="margin-top:6px"><button class="btn small" data-sqdraw="1">✏ ' + (SQ.pendDraw || SQ.myDraw ? '絵を直す（付いています）' : '絵を描く（なくてもよい）') + '</button></div>' + (SQ.pendDraw || SQ.myDraw ? drawImg(SQ.pendDraw || SQ.myDraw, 'qdraw') : '');
     return h + '<button class="btn pri" style="width:100%;margin-top:8px" data-sqsend="1"' + (SQ.busy || (q.type === 'pick' && SQ.pick < 0) ? ' disabled' : '') + '>' + (SQ.busy ? '送っています…' : q.type === 'note' ? 'このページで答える' : '送る') + '</button></div>';
   }
   function toiRender() {
@@ -2609,6 +2582,31 @@
       else if (useLocal) { I.dirty = true; inkSaveSoon(200); }
     }).catch(function (err) { toast(err.message); inkClose(true); });
   }
+  /* 答えの絵を描く：ノートの「書く」と同じ道具で、白い紙に書く。閉じると onSave({ p: 画像, s: 線 } または null) */
+  var INK_BLANK = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+ip1sAAAAASUVORK5CYII=';
+  function drawPad(prev, onSave) {
+    var go = function () {
+      var pf = inkPrefs();
+      INK = { local: { done: onSave, had: !!prev }, lid: 'D', idx: 0, loading: false, tool: 'pen', color: pf.color, width: pf.width, glow: false, strokes: prev && prev.s ? JSON.parse(JSON.stringify(prev.s)) : [], undo: [], redo: [], sel: null, pts: {}, penSeen: false, status: '', host: null, full: false, ws: false, aspect: 0.625, count: 1, pageId: 'D', gr: {} };
+      INK.PW = 1000; INK.PH = 625;
+      inkShell(); $('ink').classList.add('inklocal'); inkBar(); inkStage(INK_BLANK);
+    };
+    if (INK && !INK.local) { toast('ノートを保存してから、絵を描く画面を開きます'); inkClose(); var n = 0, t = setInterval(function () { if (!INK || ++n > 50) { clearInterval(t); if (!INK) go(); } }, 200); }
+    else go();
+  }
+  function inkLocalPng(I) { // 線を画像にする（先生の画面で見る用。小さめ）
+    var c = document.createElement('canvas'), k = 0.5; c.width = I.PW * k; c.height = I.PH * k;
+    var ctx = c.getContext('2d'); ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, c.width, c.height); ctx.setTransform(k, 0, 0, k, 0, 0);
+    var keep = INK; INK = { fake: 1, PW: I.PW, PH: I.PH, glow: false, edit: null, strokes: I.strokes };
+    try { inkRender(ctx, I.strokes, null, null, true); } finally { INK = keep; }
+    var u = c.toDataURL('image/png'); if (u.length > 40000) u = c.toDataURL('image/jpeg', 0.75); return u;
+  }
+  function inkLocalEnd(I, mode) { // mode：ok（付ける）・del（外す）・no（やめる）
+    INK = null; document.body.style.overflow = ''; var o = $('ink'); if (o) { o.hidden = true; o.innerHTML = ''; o.classList.remove('inklocal'); } if (typeof inkFlyClose === 'function') { var f = $('inkFly'); if (f) f.hidden = true; }
+    if (mode === 'no') return;
+    if (mode === 'del' || !I.strokes.length) { I.local.done(null); return; }
+    I.local.done({ p: inkLocalPng(I), s: I.strokes });
+  }
   function inkInlineSize() {
     var o = INK && INK.host, st = $('inkStage'); if (!o || !st || INK.full || INK.ws) return;
     var w = o.getBoundingClientRect().width || 800;
@@ -2642,6 +2640,11 @@
     h += '<span class="ispace"></span>' + (INK.count > 1 ? b('ipg', '-1', '‹', false, '前のページ') + '<span class="ipg">' + (INK.idx + 1) + ' / ' + INK.count + '</span>' + b('ipg', '1', '›', false, '次のページ') : '') +
       '<span class="istat" id="inkStat">' + esc(INK.status || '') + '</span>' + (INK.host ? b('ifull', '1', INK.full ? '⤡ 小さく' : '⤢ 大きく', false, INK.full ? 'ホームの中に戻す' : '画面いっぱいにして書く') : '') + '<button class="ib done" data-idone="1" title="書いたものは自動で保存しています。閉じると、すぐスライドにも貼ります">閉じる</button>';
     $('inkBar').innerHTML = h;
+    if (INK.local) { // 答えの絵：写真などは使わない。閉じるボタンは「これで付ける」
+      $('inkBar').querySelectorAll('[data-iphoto],[data-ivideo],[data-ifile],[data-imat],[data-ipg]').forEach(function (x) { x.remove(); });
+      var dn = $('inkBar').querySelector('[data-idone]'); if (dn) { dn.textContent = 'これで付ける'; dn.title = '描いた絵を答えに付けます'; dn.insertAdjacentHTML('afterend', (INK.local.had ? '<button class="ib" data-idlocal="del">絵を外す</button>' : '') + '<button class="ib" data-idlocal="no">やめる</button>'); }
+      var lb = $('inkBar').querySelector('.istat'); if (lb && !INK.status) lb.textContent = '✏ 答えの絵';
+    }
   }
   /* 全画面のノート画面の左の道具（縦に並べる）。ページ・保存の様子は上の帯（#wsPg） */
   /* 全画面のノート画面の左の道具。似た道具は1つのボタンにまとめ、もう一度押すと右に選ぶ欄（#inkFly）が出る。ボタンには最後に使ったものが出る */
@@ -3339,6 +3342,7 @@
   /* ---- 戻す・保存 ---- */
   function inkSnap() { INK.touched = true; INK.undo.push(JSON.stringify(INK.strokes)); if (INK.undo.length > 60) INK.undo.shift(); INK.redo = []; }
   function inkChanged() {
+    if (INK && INK.local) { INK.dirty = true; return; } // 答えの絵：保存は閉じるときだけ
     INK.dirty = true; INK.pasted = false;
     if (!INK.pending) try { localStorage.setItem('manabiba_ink_' + INK.pageId, JSON.stringify({ s: INK.strokes, at: Date.now(), gr: INK.gr || {}, zo: 1 })); } catch (e) {}
     if (INK.shared) { var I0 = INK; clearTimeout(I0.syncT); I0.syncT = setTimeout(function () { gpSync(I0).catch(function () {}); }, 800); } else inkSaveSoon(1200);
@@ -3531,6 +3535,7 @@
   }
   function inkClose(force) {
     var I = INK;
+    if (I && I.local) { inkLocalEnd(I, force ? 'no' : 'ok'); return; }
     var finish = function () {
       var host = I && I.host; INK = null; document.body.style.overflow = '';
       if (I && I.ws) { if (typeof NV !== 'undefined' && I.lid !== 'G') NV.idx = I.idx; if (I.lid === 'G' && typeof GR !== 'undefined') { GR.idx = I.idx; GR.v = null; } if (typeof wsClose === 'function') wsClose(); if (typeof noteDone === 'function') noteDone(); if (typeof load === 'function') load(); return; }
@@ -3934,6 +3939,7 @@
     else if (d.isoff) { INK.sel = null; INK.addMode = false; inkDraw(); }
     else if (d.ipg) { inkGo(+d.ipg); return; }
     else if (d.idone) { inkClose(); return; }
+    else if (d.idlocal) { if (d.idlocal === 'no' && INK.strokes.length && !confirm('描いた絵を付けずに閉じますか？')) return; inkLocalEnd(INK, d.idlocal); return; }
     else if (d.itbl) { inkTblAdd(); return; }
     else if (d.ivt) { var sv = INK.strokes[INK.sel.ids[0]], RV = inkImgRect(sv); inkSnap(); if (sv.vt) { delete sv.vt; sv.p = [[RV.x, RV.y, 1], [Math.min(INK.PW - 4, RV.x + Math.max(120, RV.h)), RV.y + 40, 1]]; inkTextFit(sv); } else { sv.vt = 1; sv.p = [[RV.x, RV.y, 1], [RV.x + 40, Math.min(INK.PH - 4, RV.y + Math.max(120, RV.w)), 1]]; inkTextFit(sv, true); } INK.sel.box = bboxOf(INK.sel.ids); inkDraw(); inkBar(); inkChanged(); return; }
     else if (d.iblt) { var sb = INK.strokes[INK.sel.ids[0]]; inkSnap(); sb.bl = !sb.bl; inkTextFit(sb); INK.sel.box = bboxOf(INK.sel.ids); inkDraw(); inkBar(); inkChanged(); return; }

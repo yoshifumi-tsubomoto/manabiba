@@ -15,7 +15,7 @@
  */
 
 const APP_NAME = 'マナビバ';
-const APP_VERSION = '0.5.29';
+const APP_VERSION = '0.5.30';
 // 新しい版のお知らせ：公開している版の情報（{ version, url, history: [{ version, date, notes }] }）。先生の画面が読んで、今の版より新しければ知らせる
 const VERSION_URL = 'https://yoshifumi-tsubomoto.github.io/manabiba/version.json';
 
@@ -6090,14 +6090,12 @@ function api_toiAnswer(id, a) {
 }
 /* ===== 答えの絵：問いに「絵でも答えられる」を付けると、答え・付箋ごとに小さな絵（線の記録）を描ける =====
  * 絵は「答えの絵」シートに置き、答えの行には「絵」のしるしだけ付ける（先生の画面が数秒ごとに答えを読むとき、絵まで読まないように） */
-function drawClean_(d) {
-  d = d || {}; const out = { w: 640, h: 400, s: [] }; let n = 0;
-  (Array.isArray(d.s) ? d.s : []).slice(0, 300).forEach(function (st) {
-    if (!Array.isArray(st) || st.length < 3 || !Array.isArray(st[2])) return;
-    const c = /^#[0-9a-f]{6}$/i.test(String(st[0])) ? String(st[0]) : '#222222', w = Math.max(1, Math.min(30, Math.round(Number(st[1]) || 3)));
-    const pts = st[2].slice(0, 2000).map(function (v) { return Math.max(0, Math.min(640, Math.round(Number(v) || 0))); }); if (pts.length < 2) return;
-    n += pts.length; if (n > 12000) return; out.s.push([c, w, pts]);
-  });
+function drawClean_(d) { // { p: 画像（data URL）, s: 手書きの線（直すとき用） }。大きすぎるときは線を捨てて画像だけ残す
+  d = d || {}; const p = String(d.p || '');
+  if (!/^data:image\/(png|jpeg);base64,[A-Za-z0-9+\/=]+$/.test(p)) throw new Error('絵の形が違います。');
+  if (p.length > 42000) throw new Error('絵が大きすぎます。少し線を減らしてください。');
+  const out = { p: p }; let sj = ''; try { sj = JSON.stringify(Array.isArray(d.s) ? d.s : []); } catch (e) {}
+  if (sj && p.length + sj.length < 48000) out.s = d.s; // セルに入る分だけ（入らなければ、あとで直せないが絵は残る）
   return out;
 }
 /** 生徒：自分の答え・付箋に絵を付ける・直す（data が空なら消す）。aid：付箋の答えID（文字・選ぶの問いは '' で自分の答え） */
@@ -6107,7 +6105,7 @@ function api_toiDraw(id, aid, data) {
   if (!now.draw) throw new Error('この問いでは絵は使えません。');
   const A = readTable_('答え').filter(function (x) { return x['問いID'] === id && String(x['メールアドレス']).toLowerCase() === me.email && (!aid || x['答えID'] === aid); })[0];
   if (!A) throw new Error(now.type === 'pick' ? '先に選んで送ってから、絵を付けてください。' : 'その答えは見つかりません。');
-  const d = data ? drawClean_(data) : null, j = d && d.s.length ? JSON.stringify(d) : '';
+  const d = data ? drawClean_(data) : null, j = d ? JSON.stringify(d) : '';
   if (j.length > 45000) throw new Error('絵が大きすぎます。少し線を減らしてください。');
   withLock_(function () {
     if (!updateOnly_('答えの絵', ['答えID'], { '答えID': A['答えID'], '問いID': id, 'メールアドレス': me.email, '絵': j, '日時': new Date() })) appendRows_('答えの絵', [{ '答えID': A['答えID'], '問いID': id, 'メールアドレス': me.email, '絵': j, '日時': new Date() }]);
@@ -6125,7 +6123,7 @@ function api_toiDrawGet(ids) {
   if (miss.length) readTable_('答えの絵').forEach(function (r) {
     const i = String(r['答えID']); if (miss.indexOf(i) < 0 || !r['絵']) return;
     if (!t && String(r['メールアドレス']).toLowerCase() !== me.email) return;
-    out[i] = JSON.parse(r['絵']); try { c.put('toid_' + i, String(r['絵']), 21600); } catch (e) {}
+    const o = JSON.parse(r['絵']); out[i] = t ? { p: o.p } : o; if (t) try { c.put('toid_' + i, JSON.stringify({ p: o.p }), 21600); } catch (e) {}
   });
   return out;
 }
