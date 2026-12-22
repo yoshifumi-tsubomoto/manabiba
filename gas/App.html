@@ -5067,6 +5067,7 @@
     keep.forEach(function (k) { var el = a.getElementsByClassName(k[0])[k[1]]; if (el) { el.scrollLeft = k[2]; el.scrollTop = k[3]; } });
   }
   function tqRender() { var a = $('toiArea'); if (a) keepScrollSet(a, tqInner()); }
+  function tqWhen(t) { var d = new Date(t); return (d.getMonth() + 1) + '/' + d.getDate() + ' ' + d.getHours() + ':' + ('0' + d.getMinutes()).slice(-2); }
 
   function tqLoad(then) {
     TQ.loading = true;
@@ -5280,7 +5281,8 @@
   }
   function tqAnsView() {
     var I = TQ.init, d = TQ.data;
-    var hist = I.sent.length ? '<select id="tqHist">' + I.sent.map(function (q) { return '<option value="' + esc(q.id) + '"' + (q.id === TQ.id ? ' selected' : '') + '>' + (q.state === '受付中' ? '【受付中】' : '') + esc(q.text.slice(0, 30)) + '（' + q.count + '人）</option>'; }).join('') + '</select>' : '';
+    var hist = I.sent.length ? '<select id="tqHist">' + I.sent.map(function (q) { return '<option value="' + esc(q.id) + '"' + (q.id === TQ.id ? ' selected' : '') + '>' + (q.state === '受付中' ? '【受付中】' : '') + (q.sentAt ? tqWhen(q.sentAt) + ' ' : '') + (q.prev ? '2回目・' : '') + esc(q.text.slice(0, 30)) + '（' + q.count + (q.type === 'obs' ? '枚' : '人') + '）</option>'; }).join('') + '</select>' +
+      (TQ.proj ? '' : '<button class="lnk3 small" data-tqdelsent="1" title="この問いと、その答え・付箋を消します（もとに戻せません）" style="margin-left:6px">この問いを消す</button>') : '';
     if (!d || d.q.id !== TQ.id) return (TQ.proj ? '' : '<div class="qtop">' + hist + '</div>') + '<div class="panel muted">読み込んでいます…</div>';
     var q = d.q, open = q.state === '受付中', n = d.answers.length;
     var ppl = q.type === 'obs' ? d.answers.reduce(function (o, a) { o[a.email] = 1; return o; }, {}) : null;
@@ -5411,6 +5413,9 @@
       return;
     }
     if (d.tqclose) { b.disabled = true; call('api_toiClose', TQ.id).then(function () { TQ.data.q.state = '終了'; TQ.init.open = ''; tqLoad(); toast('受付をやめました'); }).catch(function (err) { b.disabled = false; toast(err.message); }); return; }
+    if (d.tqdelsent) { var qd = (TQ.init.sent.filter(function (x) { return x.id === TQ.id; })[0]) || {}; if (!qd.id) return;
+      if (!confirm('「' + qd.text.slice(0, 40) + '」を消しますか？' + (qd.count ? '\n答え・付箋 ' + qd.count + ' 件も消えます（もとに戻せません）。' : ''))) return;
+      b.disabled = true; call('api_toiDeleteSent', qd.id).then(function () { TQ.id = ''; TQ.data = null; tqLoad(); toast('問いを消しました'); }).catch(function (err) { b.disabled = false; toast(err.message); }); return; }
     if (d.tqreopen) { b.disabled = true; call('api_toiReopen', TQ.id).then(function () { TQ.data.q.state = '受付中'; TQ.init.open = TQ.id; tqLoad(); toast('受付を再開しました。生徒の画面に問いがまた出ます'); }).catch(function (err) { b.disabled = false; toast(err.message); }); return; }
     if (d.tqagain) { var q0 = TQ.data.q; tqSend(tqFromQ(q0), q0.id); return; }
     if (d.tqplan) { var q = TQ.init.plans.filter(function (x) { return x.id === d.tqplan; })[0]; if (q) { TQ.mk = tqFromQ(q); TQ.pal = -1; tqRender(); } return; }

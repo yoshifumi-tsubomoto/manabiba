@@ -1,7 +1,15 @@
 {
-  "version": "0.5.18",
+  "version": "0.5.19",
   "url": "https://github.com/yoshifumi-tsubomoto/manabiba/blob/main/guide/03-koushin.md",
   "history": [
+    {
+      "version": "0.5.19",
+      "date": "2026-12-22",
+      "notes": [
+        "問いかけ：送った問いの一覧に、送った日時を付けました。同じ問いを2回送ったときも見分けられます。気づきを集める問いは「枚」で数えます",
+        "問いかけ：「この問いを消す」で、送った問いと、その答え・付箋を消せるようにしました（もとに戻せません）"
+      ]
+    },
     {
       "version": "0.5.18",
       "date": "2026-12-22",

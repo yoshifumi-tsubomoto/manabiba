@@ -15,7 +15,7 @@
  */
 
 const APP_NAME = 'マナビバ';
-const APP_VERSION = '0.5.18';
+const APP_VERSION = '0.5.19';
 // 新しい版のお知らせ：公開している版の情報（{ version, url, history: [{ version, date, notes }] }）。先生の画面が読んで、今の版より新しければ知らせる
 const VERSION_URL = 'https://yoshifumi-tsubomoto.github.io/manabiba/version.json';
 
@@ -5799,6 +5799,19 @@ function api_toiSave(q) {
 function api_toiDelete(id) {
   requireTeacher_();
   withLock_(function () { const sh = sheet_('問い'), r = readTable_('問い').filter(function (x) { return x['問いID'] === id && !x['クラス']; })[0]; if (r) sh.deleteRow(r._row); });
+  return true;
+}
+/** 先生：送った問いを消す（その問いの答え・付箋も消す。もとに戻せない）。受付中なら、生徒の画面からも消える */
+function api_toiDeleteSent(id) {
+  requireTeacher_();
+  const r = readTable_('問い').filter(function (x) { return x['問いID'] === id && x['クラス']; })[0]; if (!r) return true;
+  const cls = String(r['クラス']);
+  withLock_(function () {
+    deleteWhere_('答え', function (a) { return a['問いID'] === id; });
+    deleteWhere_('問い', function (x) { return x['問いID'] === id; });
+  });
+  const c = CacheService.getScriptCache(), k = toiCacheKey_(cls), cur = c.get(k);
+  if (cur && JSON.parse(cur).id === id) c.remove(k);
   return true;
 }
 function api_toiOrder(ids) {
