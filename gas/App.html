@@ -615,7 +615,7 @@
   .helppanel{position:fixed;right:16px;bottom:16px;z-index:60;width:280px;max-height:60vh;overflow:auto;background:#fff7ef;color:#3a2a10;border:2px solid #c2671b;border-radius:12px;box-shadow:0 8px 24px rgba(0,0,0,.25);padding:8px 10px}.helppanel .hph{display:flex;gap:8px;align-items:baseline;margin-bottom:4px}.helppanel .hph .lnk3{margin-left:auto;font-size:12px}.helppanel .hpr{display:flex;gap:6px;align-items:center;justify-content:space-between;border-top:1px solid #f0d9c2;padding:5px 0}
   .vapick{position:relative}.vamenu{position:absolute;top:100%;left:0;z-index:40;background:var(--surface);border:1px solid var(--line);border-radius:10px;box-shadow:0 8px 24px rgba(0,0,0,.15);padding:6px;max-height:60vh;overflow:auto;min-width:200px;display:flex;flex-direction:column}.vamenu a{padding:4px 8px;border-radius:6px;color:var(--ink);text-decoration:none;white-space:nowrap}.vamenu a:hover{background:var(--accent-soft)}
   .viewbar{position:sticky;top:0;z-index:90;display:flex;gap:10px;align-items:center;flex-wrap:wrap;background:#5b3fa0;color:#fff;padding:8px 16px}.viewbar span{opacity:.85;font-size:13px}.viewbar .btn{margin-left:auto}
-  .qdraw{display:block;width:100%;max-height:170px;border:1px solid var(--line);border-radius:6px;background:#fff;margin:4px 0;cursor:zoom-in}.qdraw.sm{max-height:90px;width:auto;max-width:160px}.qdraw.big{max-height:80vh;cursor:default}
+  .qdraw{display:block;width:auto;height:auto;max-width:100%;max-height:220px;object-fit:contain;border:1px solid var(--line);border-radius:6px;background:#fff;margin:4px 0;cursor:zoom-in}.qdraw.sm{max-height:90px;max-width:160px}.qdraw.big{max-height:80vh;cursor:default}
 
   .sqtabs{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin-bottom:8px}
   .qbsum{font-size:12px;color:var(--muted);margin:-4px 0 6px}.qaibox{max-width:640px}.qaimask{background:var(--soft,#f3f4f6);border-radius:6px;padding:6px 10px;margin:6px 0;max-height:200px;overflow:auto}.qaimask ul{margin:4px 0 0;padding-left:1.2em}.qaimask mark{background:#ffe58a;color:inherit;padding:0 2px}.qaisus{background:#fff4e5;border:1px solid #f0b46a;border-radius:6px;padding:6px 10px;margin:6px 0;max-height:200px;overflow:auto}.qaisus ul{margin:4px 0 0;padding-left:1.2em}.qaisus mark{background:#ffc27a;color:inherit;padding:0 2px}.qaibox ol{padding-left:1.4em}
@@ -2735,12 +2735,17 @@
     if (INK && !INK.local) { toast('ノートを保存してから、絵を描く画面を開きます'); inkClose(); var n = 0, t = setInterval(function () { if (!INK || ++n > 50) { clearInterval(t); if (!INK) go(); } }, 200); }
     else go();
   }
-  function inkLocalPng(I) { // 線を画像にする（先生の画面で見る用。小さめ）
-    var c = document.createElement('canvas'), k = 0.5; c.width = I.PW * k; c.height = I.PH * k;
-    var ctx = c.getContext('2d'); ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, c.width, c.height); ctx.setTransform(k, 0, 0, k, 0, 0);
-    var keep = INK; INK = { fake: 1, PW: I.PW, PH: I.PH, glow: false, edit: null, strokes: I.strokes };
-    try { inkRender(ctx, I.strokes, null, null, true); } finally { INK = keep; }
-    var u = c.toDataURL('image/png'); if (u.length > 40000) u = c.toDataURL('image/jpeg', 0.75); return u;
+  function inkLocalPng(I) { // 線を画像にする（先生の画面で見る用）。はっきり見える大きさから試し、入りきらなければ小さく・JPEG にする
+    var tries = [[0.8, 'png'], [0.8, 'jpeg', 0.8], [0.6, 'jpeg', 0.75], [0.45, 'jpeg', 0.7]], u = '';
+    for (var i = 0; i < tries.length; i++) {
+      var k = tries[i][0], c = document.createElement('canvas'); c.width = Math.round(I.PW * k); c.height = Math.round(I.PH * k);
+      var ctx = c.getContext('2d'); ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, c.width, c.height); ctx.setTransform(k, 0, 0, k, 0, 0);
+      var keep = INK; INK = { fake: 1, PW: I.PW, PH: I.PH, glow: false, edit: null, strokes: I.strokes };
+      try { inkRender(ctx, I.strokes, null, null, true); } finally { INK = keep; }
+      u = tries[i][1] === 'png' ? c.toDataURL('image/png') : c.toDataURL('image/jpeg', tries[i][2]);
+      if (u.length <= 40000) return u;
+    }
+    return u;
   }
   function inkLocalEnd(I, mode) { // mode：ok（付ける）・del（外す）・no（やめる）
     INK = null; document.body.style.overflow = ''; var o = $('ink'); if (o) { o.hidden = true; o.innerHTML = ''; o.classList.remove('inklocal'); } if (typeof inkFlyClose === 'function') { var f = $('inkFly'); if (f) f.hidden = true; }

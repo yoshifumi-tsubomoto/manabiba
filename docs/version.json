@@ -1,7 +1,15 @@
 {
-  "version": "0.5.30",
+  "version": "0.5.31",
   "url": "https://github.com/yoshifumi-tsubomoto/manabiba/blob/main/guide/03-koushin.md",
   "history": [
+    {
+      "version": "0.5.31",
+      "date": "2026-12-22",
+      "notes": [
+        "答えの絵：横に引き伸ばされて、つぶれて見えていたのを直しました（縦横の比をそのまま出します）",
+        "答えの絵の画像を、前より細かくしました（線が多いときは自動で小さくします）"
+      ]
+    },
     {
       "version": "0.5.30",
       "date": "2026-12-22",
