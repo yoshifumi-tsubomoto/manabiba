@@ -1,7 +1,14 @@
 {
-  "version": "0.5.19",
+  "version": "0.5.20",
   "url": "https://github.com/yoshifumi-tsubomoto/manabiba/blob/main/guide/03-koushin.md",
   "history": [
+    {
+      "version": "0.5.20",
+      "date": "2026-12-22",
+      "notes": [
+        "問いかけ（先生の画面）：問いの文の字を大きくしました（長いときは今までどおり2行にたたみ、押すと全文）"
+      ]
+    },
     {
       "version": "0.5.19",
       "date": "2026-12-22",

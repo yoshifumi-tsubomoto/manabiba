@@ -1018,7 +1018,7 @@
   .qtabs{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin:8px 0 12px}
   .qtop{margin-bottom:8px}.qtop select{max-width:100%}
   .qhead{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-bottom:10px}
-  .qhead .qtext{font-size:clamp(15px,1.25vw,18px);font-weight:700;line-height:1.5;flex:1 1 100%;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;cursor:pointer}
+  .qhead .qtext{font-size:clamp(18px,1.6vw,24px);font-weight:700;line-height:1.5;flex:1 1 100%;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;cursor:pointer}
   .qhead .qtext.full{-webkit-line-clamp:unset;display:block}
   .qhead .qtext.big{font-size:clamp(20px,2.4vw,30px);-webkit-line-clamp:unset;display:block;cursor:default}
   .qhead .btn.on{outline:2px solid var(--accent)}
@@ -1083,7 +1083,7 @@
 
 
   <div class="wrap" id="teachView" style="max-width:none">
-    <div class="bar"><span class="app">マナビバ</span><span class="role r-t">教師用</span><span class="muted small">バージョン 0.5.19</span><span class="muted small" style="margin-left:auto">sensei@example.invalid</span></div>
+    <div class="bar"><span class="app">マナビバ</span><span class="role r-t">教師用</span><span class="muted small">バージョン 0.5.20</span><span class="muted small" style="margin-left:auto">sensei@example.invalid</span></div>
     <div id="tnav"></div>
     <div class="newver" id="newVer" hidden></div>
     <div class="subtabs" id="subtabs" hidden></div>
@@ -1095,7 +1095,7 @@
   var INIT_TAB = "";
   /* 新しい版のお知らせ：公開している版の情報を読み、今の版より新しければ授業の画面の上に出す（失敗したら何も出さない。✕で閉じると、次の版まで出さない） */
   (function () {
-    var url = '', cur = "0.5.19";
+    var url = '', cur = "0.5.20";
     function newer(a, b) { var x = String(a).split('.').map(Number), y = String(b).split('.').map(Number); for (var i = 0; i < 3; i++) { if ((x[i] || 0) !== (y[i] || 0)) return (x[i] || 0) > (y[i] || 0); } return false; }
     if (!url || !window.fetch) return;
     setTimeout(function () { // 開く速さに響かないよう、少したってから
