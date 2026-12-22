@@ -1100,6 +1100,440 @@
 
 
 
+<script>
+  /* 生徒の画面と先生の画面の両方で使う：手書きを描く・早送り（班のノートを、だれがいつ書いたかを、はじめから見る） */
+  var INK = null;
+  var INK_COLORS = [['#1b1b1b', '黒'], ['#d23a3a', '赤'], ['#1f5fbf', '青']];
+  var INK_IMG = {};
+  function inkImgOf(ref) {
+    var c = INK_IMG[ref] = INK_IMG[ref] || { img: null, full: false };
+    if (!c.full && !c.fetching && /^[SFM]:/.test(ref)) {
+      c.fetching = true;
+      (typeof INK_IMGFN === 'function' ? INK_IMGFN(ref) : ref[0] === 'S' ? call('api_sharedFull', ref.slice(2)).then(function (r) { return r.video ? r.thumb : r.url; }) : call('api_inkImg', ref)).then(function (u) {
+        if (!u) { c.fetching = false; return; }
+        var im = new Image(); im.onload = function () { c.img = im; c.full = true; if (INK && !INK.loading && !INK.fake) { inkDraw(); inkOthersDraw(); } if (typeof rpDraw === 'function') rpDraw(); }; im.src = u;
+      }).catch(function () { c.fetching = false; });
+    }
+    return c.img;
+  }
+  function inkImgRect(st, T) { var a = T ? T(st.p[0]) : st.p[0], b = T ? T(st.p[1]) : st.p[1]; return { x: Math.min(a[0], b[0]), y: Math.min(a[1], b[1]), w: Math.abs(b[0] - a[0]), h: Math.abs(b[1] - a[1]) }; }
+  var INK_FONT = '"BIZ UDPGothic","Hiragino Sans","Noto Sans JP",sans-serif';
+  function rtSegs(text, rs, fs, c) {
+    text = String(text || '');
+    if (rs && rs.length && rs.reduce(function (a, r) { return a + (r.n || 0); }, 0) === text.length) { var i = 0; return rs.map(function (r) { var t = text.substr(i, r.n); i += r.n; return { t: t, fs: r.fs || fs, c: r.c || c }; }); }
+    return [{ t: text, fs: fs, c: c }];
+  }
+  function rtCell(st, r, c) { return rtSegs((st.cells[r] || [])[c], st.cs && st.cs[r] && st.cs[r][c], st.fs || 24, st.c || '#1b2a32'); }
+  var RT_W = {};
+  function rtW(ctx, ch, fs) { var k = fs + '|' + ch, w = RT_W[k]; if (w == null) { ctx.font = fs + 'px ' + INK_FONT; w = RT_W[k] = ctx.measureText(ch).width; } return w; }
+  function rtLayout(ctx, segs, w, lh, k, bl, bfs) {
+    k = k || 1; var lines = [], cur, ind = bl ? bfs * k * 1.1 : 0, lastFs = (segs[0] ? segs[0].fs : bfs) * k;
+    var nl = function (b) { if (cur) cur.wd = cur.x; cur = { it: [], x: ind, b: b, mfs: 0 }; lines.push(cur); };
+    nl(!!bl);
+    segs.forEach(function (s) {
+      var fs = s.fs * k, cs = Array.from(s.t);
+      cs.forEach(function (ch) {
+        lastFs = fs;
+        if (ch === '\n') { if (!cur.mfs) cur.mfs = fs; nl(!!bl); return; }
+        var cw = rtW(ctx, ch, fs);
+        if (cur.x + cw > w && cur.it.length) nl(false);
+        var l = cur.it[cur.it.length - 1];
+        if (l && l.fs === fs && l.c === s.c) l.t += ch; else cur.it.push({ t: ch, fs: fs, c: s.c, x: cur.x });
+        cur.x += cw; cur.mfs = Math.max(cur.mfs, fs);
+      });
+    });
+    var y = 0;
+    cur.wd = cur.x;
+    lines.forEach(function (l) { if (!l.mfs) l.mfs = lastFs; if (!l.it.length) l.b = false; l.top = y; l.h = l.mfs * lh; y += l.h; });
+    return lines;
+  }
+  function rtHeight(lines) { return lines.reduce(function (a, l) { return a + l.h; }, 0); }
+  function rtDraw(ctx, lines, x0, y0, bfs, cw) { // cw があれば、その幅の中でまん中にそろえる
+    ctx.textBaseline = 'alphabetic';
+    lines.forEach(function (l) {
+      var by = y0 + l.top + (l.h - l.mfs) / 2 + l.mfs * 0.88, ox = cw ? Math.max(0, (cw - (l.wd || 0)) / 2) : 0, x0l = x0 + ox;
+      if (l.b) { ctx.font = bfs + 'px ' + INK_FONT; ctx.fillStyle = l.it[0].c; ctx.fillText('•', x0l + bfs * 0.2, by); }
+      l.it.forEach(function (it) { ctx.font = it.fs + 'px ' + INK_FONT; ctx.fillStyle = it.c; ctx.fillText(it.t, x0l + it.x, by); });
+    });
+  }
+  var VT_ROT = /[ー〜～―…‥（）「」『』【】〔〕［］｛｝〈〉《》＜＞－＝→←(){}\[\]<>=~-]/, VT_SM = /[、。，．]/, VT_KANA = /[ぁぃぅぇぉっゃゅょゎァィゥェォッャュョヮヵヶ]/;
+  function vtHalf(ch) { var c = ch.charCodeAt(0); return c < 0x2000 && ch !== '•'; }
+  function rtLayoutV(ctx, segs, h, lh, k, bl, bfs) {
+    k = k || 1; var cols = [], cur, ind = bl ? bfs * k * 1.1 : 0, lastFs = (segs[0] ? segs[0].fs : bfs) * k;
+    var nc = function (b) { cur = { it: [], y: ind, b: b, mfs: 0 }; cols.push(cur); };
+    nc(!!bl);
+    segs.forEach(function (s) {
+      var fs = s.fs * k;
+      Array.from(s.t).forEach(function (ch) {
+        lastFs = fs;
+        if (ch === '\n') { if (!cur.mfs) cur.mfs = fs; nc(!!bl); return; }
+        var half = vtHalf(ch), adv = half ? rtW(ctx, ch, fs) : fs;
+        if (cur.y + adv > h && cur.it.length) nc(false);
+        cur.it.push({ t: ch, fs: fs, c: s.c, y: cur.y, a: adv, r: half || VT_ROT.test(ch), s: VT_SM.test(ch) ? 2 : VT_KANA.test(ch) ? 1 : 0 });
+        cur.y += adv; cur.mfs = Math.max(cur.mfs, fs);
+      });
+    });
+    var x = 0;
+    cols.forEach(function (l) { if (!l.mfs) l.mfs = lastFs; if (!l.it.length) l.b = false; l.x = x; l.w = l.mfs * lh; x += l.w; });
+    return cols;
+  }
+  function rtDrawV(ctx, cols, xr, y0, bfs) { // xr：右はしの位置
+    ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    cols.forEach(function (l) {
+      var cx = xr - l.x - l.w / 2;
+      if (l.b) { ctx.font = bfs + 'px ' + INK_FONT; ctx.fillStyle = l.it[0].c; ctx.fillText('•', cx, y0 + bfs * 0.5); }
+      l.it.forEach(function (it) {
+        ctx.font = it.fs + 'px ' + INK_FONT; ctx.fillStyle = it.c;
+        var cy = y0 + it.y + it.a / 2, dx = it.s === 2 ? it.fs * 0.6 : it.s === 1 ? it.fs * 0.1 : 0, dy = it.s === 2 ? -it.fs * 0.6 : it.s === 1 ? -it.fs * 0.1 : 0;
+        if (it.r) { ctx.save(); ctx.translate(cx, cy); ctx.rotate(Math.PI / 2); ctx.fillText(it.t, 0, 0); ctx.restore(); }
+        else ctx.fillText(it.t, cx + dx, cy + dy);
+      });
+    });
+    ctx.textAlign = 'start';
+  }
+  var RT_CTX = null;
+  function rtCtx() { return RT_CTX || (RT_CTX = document.createElement('canvas').getContext('2d')); }
+  function inkTextDraw(ctx, st, R, k) {
+    var fs = st.fs || 28;
+    ctx.save();
+    if (st.vt) { rtDrawV(ctx, rtLayoutV(ctx, rtSegs(st.tx, st.rs, fs, st.c || '#1b2a32'), Math.max(10, R.h - 8), 1.5, k || 1, st.bl, fs), R.x + R.w - 4, R.y + 4, fs * (k || 1)); ctx.restore(); return; }
+    rtDraw(ctx, rtLayout(ctx, rtSegs(st.tx, st.rs, fs, st.c || '#1b2a32'), Math.max(10, R.w - 8), 1.4, k || 1, st.bl, fs), R.x + 4, R.y + 4, fs * (k || 1));
+    ctx.restore();
+  }
+  function inkTblCw(st) { var nc = (st.cells[0] || []).length || 1; return st.cw && st.cw.length === nc ? st.cw : st.cells[0].map(function () { return 1 / nc; }); }
+  function inkTblFit(st) {
+    var C = st.cells, nr = C.length, R = inkImgRect(st), cw = inkTblCw(st);
+    if (!st.rh || st.rh.length !== nr) { var h0 = st.mh || (st.rh && st.rh.length ? st.rh[0] : R.h / nr); st.rh = C.map(function (row, r) { return st.rh && st.rh[r] || h0; }); st.mh = st.mh || h0; }
+    var sum = st.rh.reduce(function (a, b) { return a + b; }, 0);
+    if (sum > 0 && Math.abs(sum - R.h) > 1) { var q = R.h / sum; st.rh = st.rh.map(function (h) { return h * q; }); st.mh *= q; if (st.rmin) st.rmin = st.rmin.map(function (h) { return h * q; }); } // 表全体の大きさを変えたとき
+    var c2 = rtCtx();
+    if (st.rmin && st.rmin.length !== nr) st.rmin = C.map(function (row, r) { return st.rmin[r] || st.mh; });
+    st.rh = C.map(function (row, r) { var need = 0; row.forEach(function (v, c) { if (v) need = Math.max(need, rtHeight(rtLayout(c2, rtCell(st, r, c), Math.max(10, cw[c] * R.w - 8), 1.3, 1, false, st.fs))); }); return Math.round(Math.max((st.rmin && st.rmin[r]) || st.mh, need + 8) * 10) / 10; });
+    st.p[1][1] = Math.round((st.p[0][1] + st.rh.reduce(function (a, b) { return a + b; }, 0)) * 10) / 10;
+  }
+  function inkTblGeo(st, R) { // 升目の位置（画面の座標）：xs・ys は線の位置
+    if (!st.rh || st.rh.length !== st.cells.length) inkTblFit(st);
+    var cw = inkTblCw(st), sum = st.rh.reduce(function (a, b) { return a + b; }, 0) || 1, xs = [R.x], ys = [R.y];
+    cw.forEach(function (f) { xs.push(xs[xs.length - 1] + f * R.w); }); st.rh.forEach(function (h) { ys.push(ys[ys.length - 1] + h / sum * R.h); });
+    return { xs: xs, ys: ys };
+  }
+  function inkTblDraw(ctx, st, R, k) {
+    var C = st.cells || [[]], nr = C.length, nc = (C[0] || []).length || 1, G = inkTblGeo(st, R), fs = (st.fs || 24) * (k || 1);
+    ctx.save(); ctx.fillStyle = 'rgba(255,255,255,.9)'; ctx.fillRect(R.x, R.y, R.w, R.h);
+    ctx.strokeStyle = '#4a5a63'; ctx.lineWidth = 1.5; ctx.beginPath();
+    G.ys.forEach(function (y) { ctx.moveTo(R.x, y); ctx.lineTo(R.x + R.w, y); });
+    G.xs.forEach(function (x) { ctx.moveTo(x, R.y); ctx.lineTo(x, R.y + R.h); });
+    ctx.stroke();
+    ctx.font = fs + 'px ' + INK_FONT; ctx.fillStyle = st.c || '#1b2a32'; ctx.textBaseline = 'top';
+    for (var r = 0; r < nr; r++) for (var c = 0; c < nc; c++) {
+      if (INK.edit && INK.edit.st === st && INK.edit.r === r && INK.edit.c === c) continue;
+      var x = G.xs[c], y = G.ys[r], w = G.xs[c + 1] - x, h = G.ys[r + 1] - y;
+      ctx.save(); ctx.beginPath(); ctx.rect(x, y, w, h); ctx.clip();
+      if ((C[r] || [])[c]) rtDraw(ctx, rtLayout(ctx, rtCell(st, r, c), Math.max(10, w - 8), 1.3, k || 1, false, st.fs), x + 4, y + 4, fs);
+      ctx.restore();
+    }
+    ctx.restore();
+  }
+  function strokePath(ctx, st, glow, T) {
+    var P = st.p; if (!P.length) return;
+    if (st.k === 'txt') { if (glow || (INK.edit && INK.edit.st === st)) return; inkTextDraw(ctx, st, inkImgRect(st, T), T && T.k ? T.k : 1); return; }
+    if (st.k === 'tbl') { if (!glow) inkTblDraw(ctx, st, inkImgRect(st, T), T && T.k ? T.k : 1); return; }
+    if (st.k === 'shp') { if (!glow) inkShpDraw(ctx, st, inkImgRect(st, T), T && T.k ? T.k : 1); return; }
+    if (st.k) {
+      if (glow) return;
+      var R = inkImgRect(st, T), im = inkImgOf(st.f);
+      if (im) ctx.drawImage(im, R.x, R.y, R.w, R.h);
+      else { ctx.fillStyle = st.k === 'vid' ? '#26343b' : '#e8eef1'; ctx.fillRect(R.x, R.y, R.w, R.h); ctx.strokeStyle = '#9fb1ba'; ctx.lineWidth = 1; ctx.strokeRect(R.x, R.y, R.w, R.h); }
+      if (st.k === 'vid') { // 動画：暗くして ▶
+        var cx = R.x + R.w / 2, cy = R.y + R.h / 2, rr = Math.min(R.w, R.h) * 0.16;
+        ctx.fillStyle = 'rgba(0,0,0,.25)'; ctx.fillRect(R.x, R.y, R.w, R.h);
+        ctx.fillStyle = 'rgba(0,0,0,.55)'; ctx.beginPath(); ctx.arc(cx, cy, rr * 1.4, 0, Math.PI * 2); ctx.fill();
+        ctx.fillStyle = '#fff'; ctx.beginPath(); ctx.moveTo(cx - rr * 0.5, cy - rr * 0.8); ctx.lineTo(cx + rr * 0.9, cy); ctx.lineTo(cx - rr * 0.5, cy + rr * 0.8); ctx.closePath(); ctx.fill();
+      }
+      return;
+    }
+    var pt = function (q) { return T ? T(q) : q; }, k = T && T.k ? T.k : 1;
+    ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+    if (st.m) { // 蛍光ペン：太さそろえて1本で
+      ctx.globalAlpha = 0.35; ctx.strokeStyle = st.c; ctx.lineWidth = st.w * k; ctx.beginPath();
+      var a = pt(P[0]); ctx.moveTo(a[0], a[1]); for (var i = 1; i < P.length; i++) { var b = pt(P[i]); ctx.lineTo(b[0], b[1]); } if (P.length === 1) ctx.lineTo(a[0] + 0.1, a[1]);
+      ctx.stroke(); ctx.globalAlpha = 1; return;
+    }
+    ctx.strokeStyle = glow ? 'rgba(255,255,255,.8)' : st.c;
+    if (st.ar && P.length >= 2) { // 矢印：まっすぐな線と、終わりに矢じり
+      var A0 = pt(P[0]), A1 = pt(P[P.length - 1]), lw = st.w * k + (glow ? 3.2 : 0), ang = Math.atan2(A1[1] - A0[1], A1[0] - A0[0]), hl = Math.max(12 * k, st.w * k * 4.2), hw = 0.42;
+      var bx = A1[0] - Math.cos(ang) * hl * 0.8, by = A1[1] - Math.sin(ang) * hl * 0.8;
+      ctx.lineWidth = lw; ctx.beginPath(); ctx.moveTo(A0[0], A0[1]); ctx.lineTo(bx, by); ctx.stroke();
+      ctx.fillStyle = ctx.strokeStyle; ctx.beginPath(); ctx.moveTo(A1[0], A1[1]);
+      ctx.lineTo(A1[0] - Math.cos(ang - hw) * hl, A1[1] - Math.sin(ang - hw) * hl); ctx.lineTo(A1[0] - Math.cos(ang + hw) * hl, A1[1] - Math.sin(ang + hw) * hl); ctx.closePath();
+      if (glow) { ctx.lineWidth = 3.2; ctx.stroke(); } ctx.fill(); return;
+    }
+    if (P.length === 1) { var o = pt(P[0]); ctx.beginPath(); ctx.lineWidth = st.w * k * (P[0][2] || 1) + (glow ? 3.2 : 0); ctx.moveTo(o[0], o[1]); ctx.lineTo(o[0] + 0.1, o[1]); ctx.stroke(); return; }
+    // 点と点のまん中を結ぶなめらかな曲線。太さは点ごとの強弱で少しずつ変える
+    var prevMid = pt(P[0]);
+    for (var j = 1; j < P.length; j++) {
+      var p0 = pt(P[j - 1]), p1 = pt(P[j]), mid = [(p0[0] + p1[0]) / 2, (p0[1] + p1[1]) / 2];
+      ctx.beginPath(); ctx.lineWidth = st.w * k * ((P[j - 1][2] || 1) + (P[j][2] || 1)) / 2 + (glow ? 3.2 : 0);
+      ctx.moveTo(prevMid[0], prevMid[1]); ctx.quadraticCurveTo(p0[0], p0[1], mid[0], mid[1]); ctx.stroke(); prevMid = mid;
+    }
+    var last = pt(P[P.length - 1]); ctx.beginPath(); ctx.moveTo(prevMid[0], prevMid[1]); ctx.lineTo(last[0], last[1]); ctx.stroke();
+  }
+  function inkZOld(list, zo) {
+    if (zo || !list || !list.length) return list || [];
+    var rk = function (st) { return st.k && st.k !== 'txt' ? 0 : st.k === 'txt' ? 1 : st.m ? 2 : 3; };
+    return list.map(function (st, i) { return [st, i]; }).sort(function (a, b) { return rk(a[0]) - rk(b[0]) || a[1] - b[1]; }).map(function (x) { return x[0]; });
+  }
+  function inkShpPath(ctx, st, R) {
+    var x = R.x, y = R.y, w = R.w, h = R.h;
+    ctx.beginPath();
+    if (st.sh === 'ellipse') { ctx.ellipse(x + w / 2, y + h / 2, w / 2, h / 2, 0, 0, Math.PI * 2); return; }
+    if (st.sh === 'tri') { ctx.moveTo(x + w / 2, y); ctx.lineTo(x + w, y + h); ctx.lineTo(x, y + h); ctx.closePath(); return; }
+    if (st.sh !== 'barrow') { ctx.rect(x, y, w, h); return; }
+    // 箱型の矢印（スライドの「右矢印」と同じ形：軸の太さは高さの半分、矢じりの長さは高さの半分）
+    var hor = st.dir === 'r' || st.dir === 'l', L = hor ? w : h, S = hor ? h : w, hd = Math.min(L, S / 2), pts = [[0, S * 0.25], [L - hd, S * 0.25], [L - hd, 0], [L, S / 2], [L - hd, S], [L - hd, S * 0.75], [0, S * 0.75]];
+    pts.forEach(function (q, i) {
+      var a = st.dir === 'r' ? [x + q[0], y + q[1]] : st.dir === 'l' ? [x + w - q[0], y + q[1]] : st.dir === 'd' ? [x + q[1], y + q[0]] : [x + q[1], y + h - q[0]];
+      if (i) ctx.lineTo(a[0], a[1]); else ctx.moveTo(a[0], a[1]);
+    });
+    ctx.closePath();
+  }
+  function inkShpDraw(ctx, st, R, k) {
+    ctx.save(); inkShpPath(ctx, st, R);
+    if (st.fill) { ctx.globalAlpha = st.fill === 2 ? 1 : 0.22; ctx.fillStyle = st.c || '#1b2a32'; ctx.fill(); ctx.globalAlpha = 1; }
+    ctx.lineJoin = 'round'; ctx.strokeStyle = st.c || '#1b2a32'; ctx.lineWidth = Math.max(1, (st.w || 3) * (k || 1)); ctx.stroke(); ctx.restore();
+    if (st.tx && !(INK.edit && INK.edit.st === st)) { // 図形の中の文字：上下左右ともまん中
+      var fs = st.fs || 28, kk = k || 1, w = Math.max(10, R.w - 12 * kk), L = rtLayout(ctx, rtSegs(st.tx, st.rs, fs, st.tc || '#1b2a32'), w, 1.3, kk, false, fs);
+      ctx.save(); rtDraw(ctx, L, R.x + 6 * kk, R.y + (R.h - rtHeight(L)) / 2, fs * kk, w); ctx.restore();
+    }
+  }
+  function inkRender(ctx, list, T, skip, keep) { // 並んでいる順に描く（あとのものほど上）。順番は「前へ」「後ろへ」で変えられる
+    if (!keep) ctx.clearRect(0, 0, INK.PW, INK.PH);
+    list.forEach(function (st, i) {
+      if (skip && skip[i]) return;
+      var t = T && T.ids && T.ids[i] ? T : null;
+      if (!st.k && !st.m && INK.glow) strokePath(ctx, st, true, t); // ふち取りは、その線のすぐ下に
+      strokePath(ctx, st, false, t);
+    });
+  }
+  function inkOthersDraw() {
+    var c = $('inkO'); if (!c || !INK) return; var ctx = c.getContext('2d'); ctx.clearRect(0, 0, INK.PW, INK.PH);
+    var O = INK.others || {}; Object.keys(O).forEach(function (k) { var o = O[k]; if (o.pasted || !o.d) return; (o.d.s || []).forEach(function (st) { if (st.k) inkImgOf(st.f); }); inkRender(ctx, inkZOld(o.d.s || [], o.d.zo), null, null, true); });
+  }
+  function inkDraw(T) { var c = $('inkC'); if (c) inkRender(c.getContext('2d'), INK.strokes, T); inkSelDraw(T); }
+  var GP_COLS = ['#d23a3a', '#2f6fd0', '#2f9e6b', '#8a6fbf', '#e07b24', '#0e9aa7', '#c9a200', '#c0396b'];
+  function gpColor(e) { var h = 0; String(e || '').split('').forEach(function (c) { h = (h * 31 + c.charCodeAt(0)) >>> 0; }); return GP_COLS[h % GP_COLS.length]; }
+  function gpName(I, e) { return e && e === I.me ? 'あなた' : (I.names && I.names[e]) || (e ? String(e).split('@')[0] : ''); }
+  function inkSelDraw(T) {
+    var svg = $('inkSel'); if (!svg) return;
+    if (!INK.sel && !INK.lasso) {
+      var ad = INK.adopt, s0 = INK.view.s;
+      svg.innerHTML = ad ? '<rect x="' + ad.x + '" y="' + ad.y + '" width="' + ad.w + '" height="' + ad.h + '" fill="rgba(29,106,134,.08)" stroke="#1d6a86" stroke-width="' + 2 / s0 + '" stroke-dasharray="' + 6 / s0 + '"/>' : '';
+      inkCtx(); return;
+    }
+    var s = INK.view.s, r = 9 / s, h = '';
+    if (INK.lasso) h += '<polyline points="' + INK.lasso.map(function (q) { return q.x + ',' + q.y; }).join(' ') + '" fill="rgba(29,106,134,.08)" stroke="#1d6a86" stroke-width="' + 1.5 / s + '" stroke-dasharray="' + 6 / s + '"/>';
+    if (INK.sel) {
+      var b = INK.sel.box, c = [[b.x, b.y], [b.x + b.w, b.y], [b.x + b.w, b.y + b.h], [b.x, b.y + b.h]].map(function (q) { return T ? T(q) : q; });
+      var top = T ? T([b.x + b.w / 2, b.y]) : [b.x + b.w / 2, b.y], cen = T ? T([b.x + b.w / 2, b.y + b.h / 2]) : [b.x + b.w / 2, b.y + b.h / 2];
+      var ang = Math.atan2(top[1] - cen[1], top[0] - cen[0]), rh = [top[0] + Math.cos(ang) * 28 / s, top[1] + Math.sin(ang) * 28 / s];
+      h += '<polygon points="' + c.map(function (q) { return q[0] + ',' + q[1]; }).join(' ') + '" fill="rgba(29,106,134,.06)" stroke="#1d6a86" stroke-width="' + 1.5 / s + '" stroke-dasharray="' + 6 / s + '" data-ih="move"/>' +
+        '<line x1="' + top[0] + '" y1="' + top[1] + '" x2="' + rh[0] + '" y2="' + rh[1] + '" stroke="#1d6a86" stroke-width="' + 1.5 / s + '"/>' +
+        ['nw', 'ne', 'se', 'sw'].map(function (n, i) { return '<circle cx="' + c[i][0] + '" cy="' + c[i][1] + '" r="' + r + '" fill="#fff" stroke="#1d6a86" stroke-width="' + 2 / s + '" data-ih="' + n + '"/>'; }).join('') +
+        (INK.sel.ids.some(function (i) { return INK.strokes[i] && INK.strokes[i].k; }) ? '' : '<circle cx="' + rh[0] + '" cy="' + rh[1] + '" r="' + r + '" fill="#1d6a86" data-ih="rot"/>');
+      var es = INK.sel.ids.length === 1 && INK.strokes[INK.sel.ids[0]];
+      if (es && es.k && !T) { // 図形・写真・文字・表：辺をつかむと、縦だけ・横だけ大きさが変わる
+        var ER = inkImgRect(es), sw2 = 14 / s, sq = 9 / s, sides = es.k === 'txt' ? (es.vt ? ['n', 's'] : ['e', 'w']) : ['n', 'e', 's', 'w'];
+        sides.forEach(function (sd) {
+          var x0 = sd === 'e' ? ER.x + ER.w : ER.x, y0 = sd === 's' ? ER.y + ER.h : ER.y, x1 = sd === 'w' ? ER.x : ER.x + ER.w, y1 = sd === 'n' ? ER.y : ER.y + ER.h, cur = sd === 'n' || sd === 's' ? 'ns-resize' : 'ew-resize';
+          if (sd === 'e' || sd === 'w') x1 = x0; else y1 = y0;
+          var cm = Math.min(14 / s, (sd === 'e' || sd === 'w' ? ER.h : ER.w) / 3); // 四すみの丸はつかめるように、辺の両はしは空ける
+          if (sd === 'e' || sd === 'w') { y0 += cm; y1 -= cm; } else { x0 += cm; x1 -= cm; }
+          h += '<line x1="' + x0 + '" y1="' + y0 + '" x2="' + x1 + '" y2="' + y1 + '" stroke="rgba(29,106,134,.001)" stroke-width="' + sw2 + '" data-ih="sd-' + sd + '" style="cursor:' + cur + '"/>' +
+            '<rect x="' + ((x0 + x1) / 2 - sq / 2) + '" y="' + ((y0 + y1) / 2 - sq / 2) + '" width="' + sq + '" height="' + sq + '" fill="#fff" stroke="#1d6a86" stroke-width="' + 2 / s + '" data-ih="sd-' + sd + '" style="cursor:' + cur + '"/>';
+        });
+      }
+      if (es && !es.k && !es.m && (es.ar || es.p.length === 2) && !T) { // 矢印・まっすぐな線：両はしの点をつかんで動かせる
+        [0, es.p.length - 1].forEach(function (pi, n) { var q = es.p[pi]; h += '<circle cx="' + q[0] + '" cy="' + q[1] + '" r="' + 8 / s + '" fill="' + (n ? '#d23a3a' : '#1d6a86') + '" stroke="#fff" stroke-width="' + 2 / s + '" data-ih="ep' + n + '" style="cursor:move"/>'; });
+      }
+      if (!T) INK.sel.ids.forEach(function (ti) { // 表の線：列の線は左右に、行の線は上下に動かすと、幅・高さが変わる
+        var ts = INK.strokes[ti]; if (!ts || ts.k !== 'tbl') return;
+        var TR = inkImgRect(ts), G = inkTblGeo(ts, TR), hw = 18 / s, ci, ri;
+        for (ci = 1; ci < G.xs.length - 1; ci++) h += '<line x1="' + G.xs[ci] + '" y1="' + TR.y + '" x2="' + G.xs[ci] + '" y2="' + (TR.y + TR.h) + '" stroke="rgba(29,106,134,.001)" stroke-width="' + hw + '" data-ih="col' + ti + '_' + ci + '" style="cursor:col-resize"/>' +
+          '<rect x="' + (G.xs[ci] - 6 / s) + '" y="' + (TR.y - 20 / s) + '" width="' + 12 / s + '" height="' + 16 / s + '" rx="' + 3 / s + '" fill="#1d6a86" data-ih="col' + ti + '_' + ci + '" style="cursor:col-resize"/>';
+        for (ri = 1; ri < G.ys.length; ri++) h += '<line x1="' + TR.x + '" y1="' + G.ys[ri] + '" x2="' + (TR.x + TR.w) + '" y2="' + G.ys[ri] + '" stroke="rgba(29,106,134,.001)" stroke-width="' + hw + '" data-ih="row' + ti + '_' + ri + '" style="cursor:row-resize"/>' +
+          '<rect x="' + (TR.x - 20 / s) + '" y="' + (G.ys[ri] - 6 / s) + '" width="' + 16 / s + '" height="' + 12 / s + '" rx="' + 3 / s + '" fill="#1d6a86" data-ih="row' + ti + '_' + ri + '" style="cursor:row-resize"/>';
+      });
+    }
+    svg.innerHTML = h;
+    inkCtx(T);
+  }
+  function inkCtx(T) {
+    var st0 = $('inkStage'); if (!st0) return;
+    var el = $('inkCtx'); if (!el) { el = document.createElement('div'); el.id = 'inkCtx'; el.className = 'inkctx'; st0.appendChild(el); }
+    if (INK.adopt && !INK.sel && !INK.edit && !T) { // スライドに直接貼られた画像
+      var ha = '<button data-iadopt="1"' + (INK.adopting ? ' disabled' : '') + '>' + (INK.adopting ? '取り込んでいます…' : '⤧ この画像を動かせるようにする') + '</button><small class="ctxnote">スライドに直接貼られた画像です</small>';
+      if (el.dataset.h !== ha) { el.innerHTML = ha; el.dataset.h = ha; }
+      el.hidden = false; inkCtxPlace(el, INK.adopt); return;
+    }
+    if (INK.edit && !T) { // 書いている途中：その文字・表の色と大きさ
+      var E = INK.edit, eb = inkImgRect(E.st), be = function (a, v, lbl, tt) { return '<button data-' + a + '="' + v + '" title="' + tt + '">' + lbl + '</button>'; };
+      var he = INK_COLORS.map(function (c) { return '<button class="dot" data-iscol="' + c[0] + '" title="' + c[1] + 'にする"><i style="background:' + c[0] + '"></i></button>'; }).join('') + '<span class="sep"></span>' +
+        be('isfs', '0.85', 'A<small>−</small>', '文字を小さく') + be('isfs', '1.18', 'A<small>＋</small>', '文字を大きく') + '<span class="sep"></span><small class="ctxnote">' + '選んだ文字（選んでいなければ' + (E.st.k === 'tbl' ? 'この升目' : 'ぜんぶ') + '）' + '</small>';
+      if (el.dataset.h !== he) { el.innerHTML = he; el.dataset.h = he; }
+      el.hidden = false;
+      // 書いている間は動かさない：ノートの画面の上のまん中に止める（書く欄が上のほうにあるときは下に）
+      if (E.dock == null) { var v0 = INK.view, sr = $('inkStage').getBoundingClientRect(), topY = v0.y + eb.y * v0.s; E.dock = topY < el.offsetHeight + 24 ? 'b' : 't'; }
+      var sr2 = $('inkStage').getBoundingClientRect();
+      el.style.left = Math.max(4, (sr2.width - el.offsetWidth) / 2) + 'px';
+      el.style.top = (E.dock === 't' ? 6 : Math.max(4, sr2.height - el.offsetHeight - 6)) + 'px';
+      return;
+    }
+    if (!INK.sel || !INK.sel.ids.length || T) { el.hidden = true; return; }
+    var L = INK.sel.ids.map(function (i) { return INK.strokes[i]; }).filter(Boolean), one = L.length === 1 ? L[0] : null;
+    var hasT = L.some(function (x) { return x.k === 'txt' || x.k === 'tbl' || (x.k === 'shp' && x.tx); }), col = L.some(function (x) { return !x.k ? !x.m : (x.k === 'txt' || x.k === 'tbl' || x.k === 'shp'); });
+    var shpL = L.filter(function (x) { return x.k === 'shp'; }), fillNow = shpL.length ? shpL[0].fill || 0 : 0, hasW = L.some(function (x) { return (!x.k && !x.m) || x.k === 'shp'; });
+    var b = function (a, v, lbl, tt) { return '<button data-' + a + '="' + v + '" title="' + (tt || lbl) + '">' + lbl + '</button>'; };
+    var h = (col ? INK_COLORS.map(function (c) { return '<button class="dot" data-iscol="' + c[0] + '" title="' + c[1] + 'にする"><i style="background:' + c[0] + '"></i></button>'; }).join('') + '<span class="sep"></span>' : '') +
+      (hasT ? b('isfs', '0.85', 'A<small>−</small>', '文字を小さく') + b('isfs', '1.18', 'A<small>＋</small>', '文字を大きく') + '<span class="sep"></span>' : '') +
+      (hasW ? b('isw', '0.7', '<b style="font-weight:400">／</b><small>細く</small>', '線を細く') + b('isw', '1.4', '<b style="font-weight:900">／</b><small>太く</small>', '線を太く') + '<span class="sep"></span>' : '') +
+      (one && one.k === 'shp' ? b('ishptx', '1', 'T<small>' + (one.tx ? '文字を直す' : '文字を書く') + '</small>', '図形の中に文字を書く（図形を2回押しても書けます）') : '') +
+      (shpL.length ? b('ifill', (fillNow + 1) % 3, ['塗らない', 'うすく', '塗る'][fillNow] + ' ▸', '押すと「塗らない→うすく塗る→塗る」と変わります') + '<span class="sep"></span>' : '') +
+      (one && one.k === 'txt' ? b('iblt', '1', one.bl ? '☰ ふつう' : '☰ 箇条', one.bl ? 'ふつうの文字にする' : '箇条書きにする') + b('ivt', '1', one.vt ? '横書き' : '縦書き', one.vt ? '横書きにする' : '縦書きにする') + '<span class="sep"></span>' : '') +
+      (one && one.k === 'tbl' ? b('itshape', 'r+', '＋行') + b('itshape', 'r-', '−行') + b('itshape', 'c+', '＋列') + b('itshape', 'c-', '−列') + '<span class="sep"></span>' : '') +
+      b('iz', 'top', '⤒', 'いちばん前へ') + b('iz', 'up', '↑', '1つ前へ') + b('iz', 'down', '↓', '1つ後ろへ') + b('iz', 'bottom', '⤓', 'いちばん後ろへ') + '<span class="sep"></span>' +
+      b('isdup', '1', '⧉', '複製') + b('isdel', '1', '🗑', '消す') +
+      (INK.shared && one && one.by ? '<small class="ctxnote">作った人：' + esc(gpName(INK, one.by)) + (one.eb && one.eb !== one.by ? '・直した人：' + esc(gpName(INK, one.eb)) : '') + '</small>' : '');
+    if (el.dataset.h !== h) { el.innerHTML = h; el.dataset.h = h; }
+    el.hidden = false; inkCtxPlace(el, INK.sel.box);
+  }
+  function inkCtxPlace(el, bx) {
+    var st0 = $('inkStage'), v = INK.view, r = st0.getBoundingClientRect(), w = el.offsetWidth, hh = el.offsetHeight;
+    var x = v.x + bx.x * v.s, y = v.y + bx.y * v.s - hh - 26;
+    if (y < 4) y = v.y + (bx.y + bx.h) * v.s + 10;
+    if (y + hh > r.height - 4) y = Math.max(4, r.height - hh - 4);
+    el.style.left = Math.max(4, Math.min(r.width - w - 4, x)) + 'px'; el.style.top = y + 'px';
+  }
+  var RP = null, INK_IMGFN = null;
+  function rpOpen(o) {
+    rpClose();
+    RP = { ops: [], names: {}, i: 0, sp: 1, tint: true, cls: o.cls, grp: o.grp, unitId: o.unitId || '', day: o.day || '', pageId: o.pageId || '', aspect: o.aspect || 0.5625, loading: true, me: o.me };
+    if (o.cls) INK_IMGFN = function (ref) { return call('api_gpImgT', RP ? RP.cls : '', RP ? RP.grp : '', ref); };
+    var d = document.createElement('div'); d.id = 'rp'; d.className = 'rp'; document.body.appendChild(d);
+    rpLoad(RP.pageId);
+  }
+  function rpLoad(pageId) {
+    var R = RP; R.loading = true; R.play = false; rpRender();
+    (R.cls ? call('api_gpLogT', R.cls, R.grp, pageId, R.unitId, R.day) : call('api_gpLog', pageId)).then(function (d) {
+      if (RP !== R) return;
+      R.ops = d.ops || []; R.names = d.names || {}; R.loading = false; R.i = R.ops.length;
+      if (d.pages) { R.pages = d.pages; R.pageId = d.pageId; }
+      if (d.aspect) R.aspect = d.aspect;
+      R.PW = 1000; R.PH = Math.round(1000 * R.aspect);
+      if (R.day && d.pages && !d.pages.length) R.err = 'この日に書かれたページはありません。';
+      rpRender(); if (R.ops.length) { R.i = d.from > 0 && d.from < R.ops.length ? d.from : 0; rpPlay(true); } // 日を選んだときは、その日の最初の操作から
+    }).catch(function (err) { if (RP !== R) return; R.loading = false; R.err = err.message; rpRender(); });
+  }
+  function rpClose() { if (RP) { clearTimeout(RP.t); RP = null; } INK_IMGFN = null; var d = document.getElementById('rp'); if (d) d.remove(); }
+  function rpState(n) { // n 番目までの操作をした後の姿
+    var S = {}, order = [], had = {};
+    for (var j = 0; j < n; j++) { var op = RP.ops[j]; if (op.o === 'del') { delete S[op.id]; } else if (op.st) { if (!had[op.id]) { had[op.id] = 1; order.push(op.id); } S[op.id] = op.st; } }
+    return order.filter(function (id) { return S[id]; }).map(function (id) { return S[id]; }).sort(function (a, b) { return (Number(a.z) || 0) - (Number(b.z) || 0); });
+  }
+  function rpName(e) { return e === RP.me ? 'あなた' : (RP.names[e] || e || '？'); }
+  function rpTime(t) { if (!t) return ''; var d = new Date(t); return (d.getMonth() + 1) + '/' + d.getDate() + ' ' + d.getHours() + ':' + ('0' + d.getMinutes()).slice(-2); }
+  function rpSum() { // 人ごと：作った・直した・消した、最後に残っているもののうち作ったもの
+    var P = {}, add = function (e) { return P[e] = P[e] || { e: e, put: 0, ed: 0, del: 0, left: 0, ts: [] }; }, seen = {}, last = {};
+    RP.ops.forEach(function (op) {
+      var p = add(op.by); p.ts.push(op.t);
+      if (op.o === 'del') p.del++; else if (seen[op.id]) p.ed++; else { p.put++; seen[op.id] = 1; }
+    });
+    rpState(RP.ops.length).forEach(function (st) { if (st.by) add(st.by).left++; });
+    Object.keys(RP.names).forEach(add);
+    return Object.keys(P).map(function (k) { return P[k]; }).sort(function (a, b) { return b.left - a.left || b.put - a.put; });
+  }
+  function rpRender() {
+    var d = document.getElementById('rp'); if (!d || !RP) return; var R = RP;
+    var pg = R.pages ? '<select id="rpPg">' + R.pages.map(function (x) { return '<option value="' + esc(x.id) + '"' + (x.id === R.pageId ? ' selected' : '') + '>' + x.n + 'ページ</option>'; }).join('') + '</select>' : '';
+    var h = '<div class="box"><div class="hd"><b>⏩ 早送り</b>' + (R.grp ? '<span>' + esc(String(R.grp).replace(/班$/, '')) + '班のノート</span>' : '<span class="small muted">班のノートのこのページ</span>') + pg + '<span style="flex:1"></span>' +
+      '<label class="small"><input type="checkbox" id="rpTint"' + (R.tint ? ' checked' : '') + '> 作った人の色で囲む</label><button class="btn small" data-rpx="1">閉じる</button></div>';
+    if (R.loading) h += '<div class="bd" style="display:block"><p class="muted">読み込んでいます…</p></div>';
+    else if (R.err) h += '<div class="bd" style="display:block"><p>' + esc(R.err) + '</p></div>';
+    else if (!R.ops.length) h += '<div class="bd" style="display:block"><p class="muted">このページには、まだ記録がありません（みんなで書くようになってからのものだけ残ります）。</p></div>';
+    else {
+      var S = rpSum(), t0 = R.ops[0].t, t1 = R.ops[R.ops.length - 1].t, span = Math.max(1, t1 - t0), tot = S.reduce(function (a, p) { return a + p.left; }, 0) || 1;
+      h += '<div class="bd"><div class="cv"><canvas id="rpCv" width="' + R.PW * 1.5 + '" height="' + R.PH * 1.5 + '"></canvas></div><div>' +
+        '<div class="small muted">人ごとのまとめ（' + esc(rpTime(t0)) + '〜' + esc(rpTime(t1)) + '）</div>' +
+        S.map(function (p) {
+          return '<div class="pp"><div><span style="display:inline-block;width:10px;height:10px;border-radius:50%;background:' + gpColor(p.e) + '"></span> <b>' + esc(rpName(p.e)) + '</b></div>' +
+            '<div class="small">作った ' + p.put + '・直した ' + p.ed + '・消した ' + p.del + '</div>' +
+            '<div class="small muted">今残っているもののうち ' + Math.round(p.left / tot * 100) + '%（' + p.left + '）</div>' +
+            '<div class="sh"><b style="width:' + (p.left / tot * 100) + '%;background:' + gpColor(p.e) + '"></b></div>' +
+            '<div class="tl" title="書いた時間">' + p.ts.map(function (t) { return '<i style="left:' + ((t - t0) / span * 100).toFixed(1) + '%;background:' + gpColor(p.e) + '"></i>'; }).join('') + '</div></div>';
+        }).join('') + '</div></div>' +
+        '<div class="ctl"><button class="btn small" data-rpplay="1" id="rpPlayB">' + (R.play ? '⏸ 止める' : '▶ 再生') + '</button>' +
+        '<input type="range" id="rpSl" min="0" max="' + R.ops.length + '" value="' + R.i + '">' +
+        '<span class="small" id="rpAt"></span><span class="who" id="rpWho"></span>' +
+        [1, 2, 4].map(function (x) { return '<button class="chip' + (R.sp === x ? ' on' : '') + '" data-rpsp="' + x + '">×' + x + '</button>'; }).join('') + '</div>';
+    }
+    d.innerHTML = h + '</div>';
+    rpDraw();
+  }
+  function rpDraw() {
+    var R = RP, c = document.getElementById('rpCv'); if (!R || !c) return;
+    var ctx = c.getContext('2d'), S = rpState(R.i), cur = R.ops[R.i - 1];
+    ctx.setTransform(1.5, 0, 0, 1.5, 0, 0); ctx.clearRect(0, 0, R.PW, R.PH);
+    var keep = INK; INK = { fake: 1, PW: R.PW, PH: R.PH, glow: keep ? keep.glow : true, edit: null, strokes: S };
+    try {
+      S.forEach(function (st) { if (st.k) inkImgOf(st.f); });
+      inkRender(ctx, S, null, null, true);
+      S.forEach(function (st) {
+        var B = st.k ? inkImgRect(st) : rpBox(st); if (!B) return;
+        var now = cur && cur.id === st.id;
+        if (!R.tint && !now) return;
+        ctx.save(); ctx.strokeStyle = gpColor(now ? cur.by : st.by); ctx.lineWidth = now ? 4 : 1.5; ctx.globalAlpha = now ? 1 : 0.7; if (!now) ctx.setLineDash([6, 4]);
+        ctx.strokeRect(B.x - 4, B.y - 4, B.w + 8, B.h + 8); ctx.restore();
+      });
+    } finally { INK = keep; }
+    var at = document.getElementById('rpAt'), who = document.getElementById('rpWho'), sl = document.getElementById('rpSl');
+    if (at) at.textContent = R.i + ' / ' + R.ops.length + (cur ? '　' + rpTime(cur.t) : '');
+    if (who) { who.textContent = cur ? rpName(cur.by) + (cur.o === 'del' ? ' が消した' : R.ops.slice(0, R.i - 1).some(function (o) { return o.id === cur.id; }) ? ' が直した' : ' が書いた') : ''; who.style.color = cur ? gpColor(cur.by) : ''; }
+    if (sl && +sl.value !== R.i) sl.value = R.i;
+  }
+  function rpBox(st) { var x0 = 1e9, y0 = 1e9, x1 = -1e9, y1 = -1e9; (st.p || []).forEach(function (q) { x0 = Math.min(x0, q[0]); y0 = Math.min(y0, q[1]); x1 = Math.max(x1, q[0]); y1 = Math.max(y1, q[1]); }); return x1 < x0 ? null : { x: x0, y: y0, w: x1 - x0, h: y1 - y0 }; }
+  function rpPlay(on) {
+    var R = RP; if (!R) return; clearTimeout(R.t); R.play = on;
+    if (on && R.i >= R.ops.length) R.i = 0;
+    var b = document.getElementById('rpPlayB'); if (b) b.textContent = on ? '⏸ 止める' : '▶ 再生';
+    if (!on) return;
+    var step = function () {
+      if (RP !== R || !R.play) return;
+      if (R.i >= R.ops.length) { rpPlay(false); return; }
+      R.i++; rpDraw();
+      var nx = R.ops[R.i], gap = nx ? nx.t - R.ops[R.i - 1].t : 0; // 間があいたところは少しだけ長く止まる
+      R.t = setTimeout(step, Math.min(900, Math.max(60, 120 + gap / 40)) / R.sp);
+    };
+    R.t = setTimeout(step, 200);
+  }
+  document.addEventListener('click', function (e) {
+    if (!RP) return;
+    if (e.target.id === 'rp' || e.target.closest('[data-rpx]')) { rpClose(); return; }
+    var b = e.target.closest('[data-rpplay],[data-rpsp]'); if (!b) return;
+    if (b.dataset.rpplay) rpPlay(!RP.play); else { RP.sp = +b.dataset.rpsp; rpRender(); if (RP.play) rpPlay(true); }
+  });
+  document.addEventListener('input', function (e) {
+    if (!RP) return;
+    if (e.target.id === 'rpSl') { rpPlay(false); RP.i = +e.target.value; rpDraw(); }
+    else if (e.target.id === 'rpTint') { RP.tint = e.target.checked; rpDraw(); }
+  });
+  document.addEventListener('change', function (e) { if (RP && e.target.id === 'rpPg') rpLoad(e.target.value); });
+  document.addEventListener('keydown', function (e) {
+    if (!RP) return;
+    if (e.key === 'Escape') { rpClose(); e.stopPropagation(); }
+    else if (e.key === ' ' && e.target.tagName !== 'INPUT') { e.preventDefault(); rpPlay(!RP.play); }
+    else if (e.key === 'ArrowRight' || e.key === 'ArrowLeft') { rpPlay(false); RP.i = Math.max(0, Math.min(RP.ops.length, RP.i + (e.key === 'ArrowRight' ? 1 : -1))); rpDraw(); e.preventDefault(); }
+  }, true);
+</script>
+
   <div class="wrap" style="max-width:none">
     <div class="bar">
       <span class="app">マナビバ</span><span class="role r-s">生徒用</span>
@@ -1114,7 +1548,7 @@
     <div class="panel" id="galPanel" hidden></div>
     <div class="panel" id="hwPanel" hidden></div>
     <div class="panel"><div class="bar"><h2>これまでの授業</h2><button class="btn small" data-nlist="1" style="margin-left:auto">📚 ノートの一覧（全部の単元）</button></div><div id="past"></div></div>
-    <p class="small muted">マナビバ ― 学びのログが集まる場所　バージョン 0.5.33</p>
+    <p class="small muted">マナビバ ― 学びのログが集まる場所　バージョン 0.5.34</p>
   </div>
   <input type="file" id="photoInput" accept="image/*" multiple hidden>
   <input type="file" id="videoInput" accept="video/*" hidden>
@@ -2532,8 +2966,6 @@
    *   2本指でページを拡大・移動。ペンを使ったら、指や手のひらでは書かない（移動だけ）
    *   1本ごとに自動で保存。15秒止めたときと「閉じる」で、スライドのページに画像として貼る
    * ===================================================================== */
-  var INK = null;
-  var INK_COLORS = [['#1b1b1b', '黒'], ['#d23a3a', '赤'], ['#1f5fbf', '青']];
   var INK_W = { thin: 2.4, thick: 4.8 };
   function inkPrefs() { var p = {}; try { p = JSON.parse(localStorage.getItem('manabiba_ink') || '{}'); } catch (e) {} return { color: p.color || '#1b1b1b', width: p.width || 'thin', glow: !!p.glow }; }
   function inkKeepPrefs() { try { localStorage.setItem('manabiba_ink', JSON.stringify({ color: INK.color, width: INK.width, glow: INK.glow })); } catch (e) {} }
@@ -2747,19 +3179,6 @@
   function inkPt(e) { var r = $('inkPage').getBoundingClientRect(); return { x: (e.clientX - r.left) / r.width * INK.PW, y: (e.clientY - r.top) / r.height * INK.PH }; }
   /* ---- ノートの中の写真：線と同じ並び（INK.strokes）に { k:'img', f:参照, p:[左上, 右下] } で持つ。動かす・大きさ・消す・戻すは線と同じ ----
    * 参照：S:共有ID（班で共有）、F:ファイルID（自分で入れた）、L:…（送っている途中） */
-  var INK_IMG = {};
-  function inkImgOf(ref) {
-    var c = INK_IMG[ref] = INK_IMG[ref] || { img: null, full: false };
-    if (!c.full && !c.fetching && /^[SFM]:/.test(ref)) {
-      c.fetching = true;
-      (typeof INK_IMGFN === 'function' ? INK_IMGFN(ref) : ref[0] === 'S' ? call('api_sharedFull', ref.slice(2)).then(function (r) { return r.video ? r.thumb : r.url; }) : call('api_inkImg', ref)).then(function (u) {
-        if (!u) { c.fetching = false; return; }
-        var im = new Image(); im.onload = function () { c.img = im; c.full = true; if (INK && !INK.loading && !INK.fake) { inkDraw(); inkOthersDraw(); } if (typeof rpDraw === 'function') rpDraw(); }; im.src = u;
-      }).catch(function () { c.fetching = false; });
-    }
-    return c.img;
-  }
-  function inkImgRect(st, T) { var a = T ? T(st.p[0]) : st.p[0], b = T ? T(st.p[1]) : st.p[1]; return { x: Math.min(a[0], b[0]), y: Math.min(a[1], b[1]), w: Math.abs(b[0] - a[0]), h: Math.abs(b[1] - a[1]) }; }
   /* 写真をノートに置く。list：[{ ref, src（すぐ出す画像） }]。置いたものを選んだ状態にする（そのまま動かす・大きさを変えられる。ほかを押せば書ける） */
   function inkAddImgs(list) {
     if (!INK || INK.loading || !list.length) return Promise.resolve();
@@ -2820,7 +3239,6 @@
     });
   }
   /* ---- 文字：{ k:'txt', tx:文字, fs:大きさ（ページの単位）, c:色, p:[左上, 右下] }。幅で折り返す ---- */
-  var INK_FONT = '"BIZ UDPGothic","Hiragino Sans","Noto Sans JP",sans-serif';
   function inkWrap(ctx, text, w) {
     var out = [];
     String(text || '').split('\n').forEach(function (para) {
@@ -2832,11 +3250,6 @@
   }
   /* ---- 文字の飾り：選んだ文字だけ大きさ・色を変えられる ----
    * 持ち方：文字（st.tx・升目の文字）と rs：[{ n:文字数, fs, c }]（なければ全部 st.fs・st.c）。表の升目は st.cs[行][列] に同じ形 */
-  function rtSegs(text, rs, fs, c) {
-    text = String(text || '');
-    if (rs && rs.length && rs.reduce(function (a, r) { return a + (r.n || 0); }, 0) === text.length) { var i = 0; return rs.map(function (r) { var t = text.substr(i, r.n); i += r.n; return { t: t, fs: r.fs || fs, c: r.c || c }; }); }
-    return [{ t: text, fs: fs, c: c }];
-  }
   function rtRound(rs) { return (rs || []).map(function (r) { return { n: r.n, fs: r.fs ? Math.round(r.fs) : null, c: r.c ? String(r.c).toLowerCase() : null }; }); }
   function rtChars(segs) { var out = []; segs.forEach(function (s) { for (var i = 0; i < s.t.length; i++) out.push({ t: s.t[i], fs: s.fs, c: s.c }); }); return out; }
   function rtMerge(chars) { var out = []; chars.forEach(function (s) { var l = out[out.length - 1]; if (l && l.fs === s.fs && l.c === s.c) l.t += s.t; else out.push({ t: s.t, fs: s.fs, c: s.c }); }); return out; }
@@ -2848,7 +3261,6 @@
   }
   function rtTrim(segs) { var ch = rtChars(segs); while (ch.length && /\s/.test(ch[ch.length - 1].t)) ch.pop(); return rtMerge(ch); }
   /* 表の升目の飾り */
-  function rtCell(st, r, c) { return rtSegs((st.cells[r] || [])[c], st.cs && st.cs[r] && st.cs[r][c], st.fs || 24, st.c || '#1b2a32'); }
   function rtCellSet(st, r, c, segs) {
     var p = rtPack(segs), v = p.rs || (p.t && (p.fs !== (st.fs || 24) || p.c !== (st.c || '#1b2a32')) ? [{ n: p.t.length, fs: p.fs, c: p.c }] : null);
     st.cells[r][c] = p.t;
@@ -2867,77 +3279,8 @@
     (st.cs || []).forEach(function (row) { (row || []).forEach(function (rs) { (rs || []).forEach(function (r) { r.c = c; }); }); });
   }
   /* 行に分ける（大きさの違う文字が混ざっていてもよい）。返す：[{ it:[{ t, fs, c, x }], top, h, mfs, b:「・」を付けるか }] */
-  var RT_W = {};
-  function rtW(ctx, ch, fs) { var k = fs + '|' + ch, w = RT_W[k]; if (w == null) { ctx.font = fs + 'px ' + INK_FONT; w = RT_W[k] = ctx.measureText(ch).width; } return w; }
-  function rtLayout(ctx, segs, w, lh, k, bl, bfs) {
-    k = k || 1; var lines = [], cur, ind = bl ? bfs * k * 1.1 : 0, lastFs = (segs[0] ? segs[0].fs : bfs) * k;
-    var nl = function (b) { if (cur) cur.wd = cur.x; cur = { it: [], x: ind, b: b, mfs: 0 }; lines.push(cur); };
-    nl(!!bl);
-    segs.forEach(function (s) {
-      var fs = s.fs * k, cs = Array.from(s.t);
-      cs.forEach(function (ch) {
-        lastFs = fs;
-        if (ch === '\n') { if (!cur.mfs) cur.mfs = fs; nl(!!bl); return; }
-        var cw = rtW(ctx, ch, fs);
-        if (cur.x + cw > w && cur.it.length) nl(false);
-        var l = cur.it[cur.it.length - 1];
-        if (l && l.fs === fs && l.c === s.c) l.t += ch; else cur.it.push({ t: ch, fs: fs, c: s.c, x: cur.x });
-        cur.x += cw; cur.mfs = Math.max(cur.mfs, fs);
-      });
-    });
-    var y = 0;
-    cur.wd = cur.x;
-    lines.forEach(function (l) { if (!l.mfs) l.mfs = lastFs; if (!l.it.length) l.b = false; l.top = y; l.h = l.mfs * lh; y += l.h; });
-    return lines;
-  }
-  function rtHeight(lines) { return lines.reduce(function (a, l) { return a + l.h; }, 0); }
-  function rtDraw(ctx, lines, x0, y0, bfs, cw) { // cw があれば、その幅の中でまん中にそろえる
-    ctx.textBaseline = 'alphabetic';
-    lines.forEach(function (l) {
-      var by = y0 + l.top + (l.h - l.mfs) / 2 + l.mfs * 0.88, ox = cw ? Math.max(0, (cw - (l.wd || 0)) / 2) : 0, x0l = x0 + ox;
-      if (l.b) { ctx.font = bfs + 'px ' + INK_FONT; ctx.fillStyle = l.it[0].c; ctx.fillText('•', x0l + bfs * 0.2, by); }
-      l.it.forEach(function (it) { ctx.font = it.fs + 'px ' + INK_FONT; ctx.fillStyle = it.c; ctx.fillText(it.t, x0l + it.x, by); });
-    });
-  }
   /* 縦書き：上から下へ、右の列から左へ。半角の英数字と「ー」かっこは横に寝かせ、「、。」は右上に寄せる。返す：[{ it:[{ t, fs, c, y, r:寝かせる, s:右上へ }], x:右からの位置, w, mfs, b }] */
-  var VT_ROT = /[ー〜～―…‥（）「」『』【】〔〕［］｛｝〈〉《》＜＞－＝→←(){}\[\]<>=~-]/, VT_SM = /[、。，．]/, VT_KANA = /[ぁぃぅぇぉっゃゅょゎァィゥェォッャュョヮヵヶ]/;
-  function vtHalf(ch) { var c = ch.charCodeAt(0); return c < 0x2000 && ch !== '•'; }
-  function rtLayoutV(ctx, segs, h, lh, k, bl, bfs) {
-    k = k || 1; var cols = [], cur, ind = bl ? bfs * k * 1.1 : 0, lastFs = (segs[0] ? segs[0].fs : bfs) * k;
-    var nc = function (b) { cur = { it: [], y: ind, b: b, mfs: 0 }; cols.push(cur); };
-    nc(!!bl);
-    segs.forEach(function (s) {
-      var fs = s.fs * k;
-      Array.from(s.t).forEach(function (ch) {
-        lastFs = fs;
-        if (ch === '\n') { if (!cur.mfs) cur.mfs = fs; nc(!!bl); return; }
-        var half = vtHalf(ch), adv = half ? rtW(ctx, ch, fs) : fs;
-        if (cur.y + adv > h && cur.it.length) nc(false);
-        cur.it.push({ t: ch, fs: fs, c: s.c, y: cur.y, a: adv, r: half || VT_ROT.test(ch), s: VT_SM.test(ch) ? 2 : VT_KANA.test(ch) ? 1 : 0 });
-        cur.y += adv; cur.mfs = Math.max(cur.mfs, fs);
-      });
-    });
-    var x = 0;
-    cols.forEach(function (l) { if (!l.mfs) l.mfs = lastFs; if (!l.it.length) l.b = false; l.x = x; l.w = l.mfs * lh; x += l.w; });
-    return cols;
-  }
   function rtWidthV(cols) { return cols.reduce(function (a, l) { return a + l.w; }, 0); }
-  function rtDrawV(ctx, cols, xr, y0, bfs) { // xr：右はしの位置
-    ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-    cols.forEach(function (l) {
-      var cx = xr - l.x - l.w / 2;
-      if (l.b) { ctx.font = bfs + 'px ' + INK_FONT; ctx.fillStyle = l.it[0].c; ctx.fillText('•', cx, y0 + bfs * 0.5); }
-      l.it.forEach(function (it) {
-        ctx.font = it.fs + 'px ' + INK_FONT; ctx.fillStyle = it.c;
-        var cy = y0 + it.y + it.a / 2, dx = it.s === 2 ? it.fs * 0.6 : it.s === 1 ? it.fs * 0.1 : 0, dy = it.s === 2 ? -it.fs * 0.6 : it.s === 1 ? -it.fs * 0.1 : 0;
-        if (it.r) { ctx.save(); ctx.translate(cx, cy); ctx.rotate(Math.PI / 2); ctx.fillText(it.t, 0, 0); ctx.restore(); }
-        else ctx.fillText(it.t, cx + dx, cy + dy);
-      });
-    });
-    ctx.textAlign = 'start';
-  }
-  var RT_CTX = null;
-  function rtCtx() { return RT_CTX || (RT_CTX = document.createElement('canvas').getContext('2d')); }
   /* 書く欄（飾りが混ざっても見えるように、textarea ではなく contenteditable） */
   function rtHtml(segs) { return segs.map(function (s) { return '<span style="font-size:' + s.fs + 'px;color:' + s.c + '">' + esc(s.t) + '</span>'; }).join(''); }
   function rtHex(c) { var m = /rgba?\((\d+),\s*(\d+),\s*(\d+)/.exec(c || ''); return m ? '#' + [m[1], m[2], m[3]].map(function (x) { return ('0' + (+x).toString(16)).slice(-2); }).join('') : c; }
@@ -3001,13 +3344,6 @@
     return ed;
   }
   function rtFocusEnd(ed) { ed.focus(); var n = rtLen(rtRead(ed, ed._base)); rtSetSel(ed, n, n); }
-  function inkTextDraw(ctx, st, R, k) {
-    var fs = st.fs || 28;
-    ctx.save();
-    if (st.vt) { rtDrawV(ctx, rtLayoutV(ctx, rtSegs(st.tx, st.rs, fs, st.c || '#1b2a32'), Math.max(10, R.h - 8), 1.5, k || 1, st.bl, fs), R.x + R.w - 4, R.y + 4, fs * (k || 1)); ctx.restore(); return; }
-    rtDraw(ctx, rtLayout(ctx, rtSegs(st.tx, st.rs, fs, st.c || '#1b2a32'), Math.max(10, R.w - 8), 1.4, k || 1, st.bl, fs), R.x + 4, R.y + 4, fs * (k || 1));
-    ctx.restore();
-  }
   function inkTextFit(st, left) { // 文字の量に合わせて高さを決める（縦書きは幅を決める。ふつうは右はしをそのままにする）
     var fs = st.fs || 28;
     if (st.vt) {
@@ -3072,40 +3408,6 @@
   }
   /* ---- 表：{ k:'tbl', cells:[[文字]], fs, p:[左上, 右下], cw:[列の幅の割合], rh:[行の高さ], mh:いちばん低い行の高さ }
    * 文字が升目からあふれたら、その行が高くなる（スライドの表と同じ） ---- */
-  function inkTblCw(st) { var nc = (st.cells[0] || []).length || 1; return st.cw && st.cw.length === nc ? st.cw : st.cells[0].map(function () { return 1 / nc; }); }
-  function inkTblFit(st) {
-    var C = st.cells, nr = C.length, R = inkImgRect(st), cw = inkTblCw(st);
-    if (!st.rh || st.rh.length !== nr) { var h0 = st.mh || (st.rh && st.rh.length ? st.rh[0] : R.h / nr); st.rh = C.map(function (row, r) { return st.rh && st.rh[r] || h0; }); st.mh = st.mh || h0; }
-    var sum = st.rh.reduce(function (a, b) { return a + b; }, 0);
-    if (sum > 0 && Math.abs(sum - R.h) > 1) { var q = R.h / sum; st.rh = st.rh.map(function (h) { return h * q; }); st.mh *= q; if (st.rmin) st.rmin = st.rmin.map(function (h) { return h * q; }); } // 表全体の大きさを変えたとき
-    var c2 = rtCtx();
-    if (st.rmin && st.rmin.length !== nr) st.rmin = C.map(function (row, r) { return st.rmin[r] || st.mh; });
-    st.rh = C.map(function (row, r) { var need = 0; row.forEach(function (v, c) { if (v) need = Math.max(need, rtHeight(rtLayout(c2, rtCell(st, r, c), Math.max(10, cw[c] * R.w - 8), 1.3, 1, false, st.fs))); }); return Math.round(Math.max((st.rmin && st.rmin[r]) || st.mh, need + 8) * 10) / 10; });
-    st.p[1][1] = Math.round((st.p[0][1] + st.rh.reduce(function (a, b) { return a + b; }, 0)) * 10) / 10;
-  }
-  function inkTblGeo(st, R) { // 升目の位置（画面の座標）：xs・ys は線の位置
-    if (!st.rh || st.rh.length !== st.cells.length) inkTblFit(st);
-    var cw = inkTblCw(st), sum = st.rh.reduce(function (a, b) { return a + b; }, 0) || 1, xs = [R.x], ys = [R.y];
-    cw.forEach(function (f) { xs.push(xs[xs.length - 1] + f * R.w); }); st.rh.forEach(function (h) { ys.push(ys[ys.length - 1] + h / sum * R.h); });
-    return { xs: xs, ys: ys };
-  }
-  function inkTblDraw(ctx, st, R, k) {
-    var C = st.cells || [[]], nr = C.length, nc = (C[0] || []).length || 1, G = inkTblGeo(st, R), fs = (st.fs || 24) * (k || 1);
-    ctx.save(); ctx.fillStyle = 'rgba(255,255,255,.9)'; ctx.fillRect(R.x, R.y, R.w, R.h);
-    ctx.strokeStyle = '#4a5a63'; ctx.lineWidth = 1.5; ctx.beginPath();
-    G.ys.forEach(function (y) { ctx.moveTo(R.x, y); ctx.lineTo(R.x + R.w, y); });
-    G.xs.forEach(function (x) { ctx.moveTo(x, R.y); ctx.lineTo(x, R.y + R.h); });
-    ctx.stroke();
-    ctx.font = fs + 'px ' + INK_FONT; ctx.fillStyle = st.c || '#1b2a32'; ctx.textBaseline = 'top';
-    for (var r = 0; r < nr; r++) for (var c = 0; c < nc; c++) {
-      if (INK.edit && INK.edit.st === st && INK.edit.r === r && INK.edit.c === c) continue;
-      var x = G.xs[c], y = G.ys[r], w = G.xs[c + 1] - x, h = G.ys[r + 1] - y;
-      ctx.save(); ctx.beginPath(); ctx.rect(x, y, w, h); ctx.clip();
-      if ((C[r] || [])[c]) rtDraw(ctx, rtLayout(ctx, rtCell(st, r, c), Math.max(10, w - 8), 1.3, k || 1, false, st.fs), x + 4, y + 4, fs);
-      ctx.restore();
-    }
-    ctx.restore();
-  }
   function inkTblAdd() {
     if (!INK || INK.loading) return;
     var w = 480, h = 180, x = Math.round((INK.PW - w) / 2), y = Math.round((INK.PH - h) / 2);
@@ -3202,56 +3504,7 @@
   }
   function inkImgsLoad() { if (INK) INK.strokes.forEach(function (st) { if (st.k) inkImgOf(st.f); }); }
   /* ---- 描く ---- */
-  function strokePath(ctx, st, glow, T) {
-    var P = st.p; if (!P.length) return;
-    if (st.k === 'txt') { if (glow || (INK.edit && INK.edit.st === st)) return; inkTextDraw(ctx, st, inkImgRect(st, T), T && T.k ? T.k : 1); return; }
-    if (st.k === 'tbl') { if (!glow) inkTblDraw(ctx, st, inkImgRect(st, T), T && T.k ? T.k : 1); return; }
-    if (st.k === 'shp') { if (!glow) inkShpDraw(ctx, st, inkImgRect(st, T), T && T.k ? T.k : 1); return; }
-    if (st.k) {
-      if (glow) return;
-      var R = inkImgRect(st, T), im = inkImgOf(st.f);
-      if (im) ctx.drawImage(im, R.x, R.y, R.w, R.h);
-      else { ctx.fillStyle = st.k === 'vid' ? '#26343b' : '#e8eef1'; ctx.fillRect(R.x, R.y, R.w, R.h); ctx.strokeStyle = '#9fb1ba'; ctx.lineWidth = 1; ctx.strokeRect(R.x, R.y, R.w, R.h); }
-      if (st.k === 'vid') { // 動画：暗くして ▶
-        var cx = R.x + R.w / 2, cy = R.y + R.h / 2, rr = Math.min(R.w, R.h) * 0.16;
-        ctx.fillStyle = 'rgba(0,0,0,.25)'; ctx.fillRect(R.x, R.y, R.w, R.h);
-        ctx.fillStyle = 'rgba(0,0,0,.55)'; ctx.beginPath(); ctx.arc(cx, cy, rr * 1.4, 0, Math.PI * 2); ctx.fill();
-        ctx.fillStyle = '#fff'; ctx.beginPath(); ctx.moveTo(cx - rr * 0.5, cy - rr * 0.8); ctx.lineTo(cx + rr * 0.9, cy); ctx.lineTo(cx - rr * 0.5, cy + rr * 0.8); ctx.closePath(); ctx.fill();
-      }
-      return;
-    }
-    var pt = function (q) { return T ? T(q) : q; }, k = T && T.k ? T.k : 1;
-    ctx.lineCap = 'round'; ctx.lineJoin = 'round';
-    if (st.m) { // 蛍光ペン：太さそろえて1本で
-      ctx.globalAlpha = 0.35; ctx.strokeStyle = st.c; ctx.lineWidth = st.w * k; ctx.beginPath();
-      var a = pt(P[0]); ctx.moveTo(a[0], a[1]); for (var i = 1; i < P.length; i++) { var b = pt(P[i]); ctx.lineTo(b[0], b[1]); } if (P.length === 1) ctx.lineTo(a[0] + 0.1, a[1]);
-      ctx.stroke(); ctx.globalAlpha = 1; return;
-    }
-    ctx.strokeStyle = glow ? 'rgba(255,255,255,.8)' : st.c;
-    if (st.ar && P.length >= 2) { // 矢印：まっすぐな線と、終わりに矢じり
-      var A0 = pt(P[0]), A1 = pt(P[P.length - 1]), lw = st.w * k + (glow ? 3.2 : 0), ang = Math.atan2(A1[1] - A0[1], A1[0] - A0[0]), hl = Math.max(12 * k, st.w * k * 4.2), hw = 0.42;
-      var bx = A1[0] - Math.cos(ang) * hl * 0.8, by = A1[1] - Math.sin(ang) * hl * 0.8;
-      ctx.lineWidth = lw; ctx.beginPath(); ctx.moveTo(A0[0], A0[1]); ctx.lineTo(bx, by); ctx.stroke();
-      ctx.fillStyle = ctx.strokeStyle; ctx.beginPath(); ctx.moveTo(A1[0], A1[1]);
-      ctx.lineTo(A1[0] - Math.cos(ang - hw) * hl, A1[1] - Math.sin(ang - hw) * hl); ctx.lineTo(A1[0] - Math.cos(ang + hw) * hl, A1[1] - Math.sin(ang + hw) * hl); ctx.closePath();
-      if (glow) { ctx.lineWidth = 3.2; ctx.stroke(); } ctx.fill(); return;
-    }
-    if (P.length === 1) { var o = pt(P[0]); ctx.beginPath(); ctx.lineWidth = st.w * k * (P[0][2] || 1) + (glow ? 3.2 : 0); ctx.moveTo(o[0], o[1]); ctx.lineTo(o[0] + 0.1, o[1]); ctx.stroke(); return; }
-    // 点と点のまん中を結ぶなめらかな曲線。太さは点ごとの強弱で少しずつ変える
-    var prevMid = pt(P[0]);
-    for (var j = 1; j < P.length; j++) {
-      var p0 = pt(P[j - 1]), p1 = pt(P[j]), mid = [(p0[0] + p1[0]) / 2, (p0[1] + p1[1]) / 2];
-      ctx.beginPath(); ctx.lineWidth = st.w * k * ((P[j - 1][2] || 1) + (P[j][2] || 1)) / 2 + (glow ? 3.2 : 0);
-      ctx.moveTo(prevMid[0], prevMid[1]); ctx.quadraticCurveTo(p0[0], p0[1], mid[0], mid[1]); ctx.stroke(); prevMid = mid;
-    }
-    var last = pt(P[P.length - 1]); ctx.beginPath(); ctx.moveTo(prevMid[0], prevMid[1]); ctx.lineTo(last[0], last[1]); ctx.stroke();
-  }
   /* 前の形のデータ（種類ごとに描いていたころ）は、見え方が変わらないように並べ直す：写真・表 → 文字 → 蛍光ペン → 線 */
-  function inkZOld(list, zo) {
-    if (zo || !list || !list.length) return list || [];
-    var rk = function (st) { return st.k && st.k !== 'txt' ? 0 : st.k === 'txt' ? 1 : st.m ? 2 : 3; };
-    return list.map(function (st, i) { return [st, i]; }).sort(function (a, b) { return rk(a[0]) - rk(b[0]) || a[1] - b[1]; }).map(function (x) { return x[0]; });
-  }
   /* 重なりの順（レイヤー）：選んだものを前へ・後ろへ。並びのあとのものほど上に描く */
   function inkZ(op) {
     if (!INK || !INK.sel || !INK.sel.ids.length) return;
@@ -3286,29 +3539,6 @@
     return { k: 'shp', sh: sh, dir: Math.abs(dx) >= Math.abs(dy) ? (dx >= 0 ? 'r' : 'l') : (dy >= 0 ? 'd' : 'u'), c: INK.color, w: INK_W[INK.width], fill: sh === 'barrow' ? 1 : 0, m: 0,
       p: [[Math.round(x0), Math.round(y0), 1], [Math.round(x1), Math.round(y1), 1]], ts: Date.now() };
   }
-  function inkShpPath(ctx, st, R) {
-    var x = R.x, y = R.y, w = R.w, h = R.h;
-    ctx.beginPath();
-    if (st.sh === 'ellipse') { ctx.ellipse(x + w / 2, y + h / 2, w / 2, h / 2, 0, 0, Math.PI * 2); return; }
-    if (st.sh === 'tri') { ctx.moveTo(x + w / 2, y); ctx.lineTo(x + w, y + h); ctx.lineTo(x, y + h); ctx.closePath(); return; }
-    if (st.sh !== 'barrow') { ctx.rect(x, y, w, h); return; }
-    // 箱型の矢印（スライドの「右矢印」と同じ形：軸の太さは高さの半分、矢じりの長さは高さの半分）
-    var hor = st.dir === 'r' || st.dir === 'l', L = hor ? w : h, S = hor ? h : w, hd = Math.min(L, S / 2), pts = [[0, S * 0.25], [L - hd, S * 0.25], [L - hd, 0], [L, S / 2], [L - hd, S], [L - hd, S * 0.75], [0, S * 0.75]];
-    pts.forEach(function (q, i) {
-      var a = st.dir === 'r' ? [x + q[0], y + q[1]] : st.dir === 'l' ? [x + w - q[0], y + q[1]] : st.dir === 'd' ? [x + q[1], y + q[0]] : [x + q[1], y + h - q[0]];
-      if (i) ctx.lineTo(a[0], a[1]); else ctx.moveTo(a[0], a[1]);
-    });
-    ctx.closePath();
-  }
-  function inkShpDraw(ctx, st, R, k) {
-    ctx.save(); inkShpPath(ctx, st, R);
-    if (st.fill) { ctx.globalAlpha = st.fill === 2 ? 1 : 0.22; ctx.fillStyle = st.c || '#1b2a32'; ctx.fill(); ctx.globalAlpha = 1; }
-    ctx.lineJoin = 'round'; ctx.strokeStyle = st.c || '#1b2a32'; ctx.lineWidth = Math.max(1, (st.w || 3) * (k || 1)); ctx.stroke(); ctx.restore();
-    if (st.tx && !(INK.edit && INK.edit.st === st)) { // 図形の中の文字：上下左右ともまん中
-      var fs = st.fs || 28, kk = k || 1, w = Math.max(10, R.w - 12 * kk), L = rtLayout(ctx, rtSegs(st.tx, st.rs, fs, st.tc || '#1b2a32'), w, 1.3, kk, false, fs);
-      ctx.save(); rtDraw(ctx, L, R.x + 6 * kk, R.y + (R.h - rtHeight(L)) / 2, fs * kk, w); ctx.restore();
-    }
-  }
   /* 図形の中に文字を書く（2回押す・「文字」の道具で押す・道具の帯の「文字」） */
   function inkShpEdit(i) {
     var st = INK.strokes[i]; if (!st || st.k !== 'shp') return;
@@ -3323,20 +3553,7 @@
     ta.onkeydown = function (e) { if (e.key === 'Escape') { e.preventDefault(); ta.blur(); } e.stopPropagation(); };
     $('inkPage').appendChild(ta); place(); rtFocusEnd(ta);
   }
-  function inkRender(ctx, list, T, skip, keep) { // 並んでいる順に描く（あとのものほど上）。順番は「前へ」「後ろへ」で変えられる
-    if (!keep) ctx.clearRect(0, 0, INK.PW, INK.PH);
-    list.forEach(function (st, i) {
-      if (skip && skip[i]) return;
-      var t = T && T.ids && T.ids[i] ? T : null;
-      if (!st.k && !st.m && INK.glow) strokePath(ctx, st, true, t); // ふち取りは、その線のすぐ下に
-      strokePath(ctx, st, false, t);
-    });
-  }
   /* ---- 班のノート：ほかの人が今書いているもの（数秒ごとに読む。自分の線の下に、さわれない層として出す） ---- */
-  function inkOthersDraw() {
-    var c = $('inkO'); if (!c || !INK) return; var ctx = c.getContext('2d'); ctx.clearRect(0, 0, INK.PW, INK.PH);
-    var O = INK.others || {}; Object.keys(O).forEach(function (k) { var o = O[k]; if (o.pasted || !o.d) return; (o.d.s || []).forEach(function (st) { if (st.k) inkImgOf(st.f); }); inkRender(ctx, inkZOld(o.d.s || [], o.d.zo), null, null, true); });
-  }
   function groupLive() {
     var I = INK; if (!I || I.lid !== 'G' || I.shared || I.loading || I.pending || I.liveBusy || document.visibilityState !== 'visible') return;
     var known = {}, O = I.others || {}; Object.keys(O).forEach(function (k) { if (O[k].d || O[k].pasted) known[k] = O[k].at; });
@@ -3352,7 +3569,6 @@
     }).catch(function () { I.liveBusy = false; });
   }
   setInterval(groupLive, 5000); // 班のノートを開いている間は、5秒ごとにほかの人の分を読む
-  function inkDraw(T) { var c = $('inkC'); if (c) inkRender(c.getContext('2d'), INK.strokes, T); inkSelDraw(T); }
   /* ---- 戻す・保存 ---- */
   function inkSnap() { INK.touched = true; INK.undo.push(JSON.stringify(INK.strokes)); if (INK.undo.length > 60) INK.undo.shift(); INK.redo = []; }
   function inkChanged() {
@@ -3364,9 +3580,6 @@
   }
   function inkStatus(t) { if (!INK) return; INK.status = t; var s = $('inkStat'); if (s) s.textContent = t; }
   /* ===== 班のノート：班の全員で1枚を編集する（変化を操作にして送り、ほかの人の操作を取り込む） ===== */
-  var GP_COLS = ['#d23a3a', '#2f6fd0', '#2f9e6b', '#8a6fbf', '#e07b24', '#0e9aa7', '#c9a200', '#c0396b'];
-  function gpColor(e) { var h = 0; String(e || '').split('').forEach(function (c) { h = (h * 31 + c.charCodeAt(0)) >>> 0; }); return GP_COLS[h % GP_COLS.length]; }
-  function gpName(I, e) { return e && e === I.me ? 'あなた' : (I.names && I.names[e]) || (e ? String(e).split('@')[0] : ''); }
   function gpStrip(st) { var o = {}; for (var k in st) if (k !== 'oid' && k !== 'g' && k !== 'by' && k !== 'at' && k !== 'eb' && k !== 'ea') o[k] = st[k]; return JSON.stringify(o); }
   function gpPrepare(I) { // id と重なりの順（z）を付ける。並べかえた物は、前後の間の z にする
     var L = I.strokes, prev = -Infinity, seenId = {};
@@ -3633,50 +3846,6 @@
     INK.sel.ids.forEach(function (i) { var st = INK.strokes[i]; if ((st.k === 'txt' || st.k === 'tbl') && T.k && T.k !== 1) rtScale(st, T.k); st.p = st.p.map(function (q) { var r = T(q); return [Math.round(r[0] * 10) / 10, Math.round(r[1] * 10) / 10, q[2]]; }); st.w = Math.max(0.8, Math.round(st.w * T.k * 100) / 100); if (st.k === 'tbl') inkTblFit(st); });
     INK.sel.box = bboxOf(INK.sel.ids);
   }
-  function inkSelDraw(T) {
-    var svg = $('inkSel'); if (!svg) return;
-    if (!INK.sel && !INK.lasso) {
-      var ad = INK.adopt, s0 = INK.view.s;
-      svg.innerHTML = ad ? '<rect x="' + ad.x + '" y="' + ad.y + '" width="' + ad.w + '" height="' + ad.h + '" fill="rgba(29,106,134,.08)" stroke="#1d6a86" stroke-width="' + 2 / s0 + '" stroke-dasharray="' + 6 / s0 + '"/>' : '';
-      inkCtx(); return;
-    }
-    var s = INK.view.s, r = 9 / s, h = '';
-    if (INK.lasso) h += '<polyline points="' + INK.lasso.map(function (q) { return q.x + ',' + q.y; }).join(' ') + '" fill="rgba(29,106,134,.08)" stroke="#1d6a86" stroke-width="' + 1.5 / s + '" stroke-dasharray="' + 6 / s + '"/>';
-    if (INK.sel) {
-      var b = INK.sel.box, c = [[b.x, b.y], [b.x + b.w, b.y], [b.x + b.w, b.y + b.h], [b.x, b.y + b.h]].map(function (q) { return T ? T(q) : q; });
-      var top = T ? T([b.x + b.w / 2, b.y]) : [b.x + b.w / 2, b.y], cen = T ? T([b.x + b.w / 2, b.y + b.h / 2]) : [b.x + b.w / 2, b.y + b.h / 2];
-      var ang = Math.atan2(top[1] - cen[1], top[0] - cen[0]), rh = [top[0] + Math.cos(ang) * 28 / s, top[1] + Math.sin(ang) * 28 / s];
-      h += '<polygon points="' + c.map(function (q) { return q[0] + ',' + q[1]; }).join(' ') + '" fill="rgba(29,106,134,.06)" stroke="#1d6a86" stroke-width="' + 1.5 / s + '" stroke-dasharray="' + 6 / s + '" data-ih="move"/>' +
-        '<line x1="' + top[0] + '" y1="' + top[1] + '" x2="' + rh[0] + '" y2="' + rh[1] + '" stroke="#1d6a86" stroke-width="' + 1.5 / s + '"/>' +
-        ['nw', 'ne', 'se', 'sw'].map(function (n, i) { return '<circle cx="' + c[i][0] + '" cy="' + c[i][1] + '" r="' + r + '" fill="#fff" stroke="#1d6a86" stroke-width="' + 2 / s + '" data-ih="' + n + '"/>'; }).join('') +
-        (INK.sel.ids.some(function (i) { return INK.strokes[i] && INK.strokes[i].k; }) ? '' : '<circle cx="' + rh[0] + '" cy="' + rh[1] + '" r="' + r + '" fill="#1d6a86" data-ih="rot"/>');
-      var es = INK.sel.ids.length === 1 && INK.strokes[INK.sel.ids[0]];
-      if (es && es.k && !T) { // 図形・写真・文字・表：辺をつかむと、縦だけ・横だけ大きさが変わる
-        var ER = inkImgRect(es), sw2 = 14 / s, sq = 9 / s, sides = es.k === 'txt' ? (es.vt ? ['n', 's'] : ['e', 'w']) : ['n', 'e', 's', 'w'];
-        sides.forEach(function (sd) {
-          var x0 = sd === 'e' ? ER.x + ER.w : ER.x, y0 = sd === 's' ? ER.y + ER.h : ER.y, x1 = sd === 'w' ? ER.x : ER.x + ER.w, y1 = sd === 'n' ? ER.y : ER.y + ER.h, cur = sd === 'n' || sd === 's' ? 'ns-resize' : 'ew-resize';
-          if (sd === 'e' || sd === 'w') x1 = x0; else y1 = y0;
-          var cm = Math.min(14 / s, (sd === 'e' || sd === 'w' ? ER.h : ER.w) / 3); // 四すみの丸はつかめるように、辺の両はしは空ける
-          if (sd === 'e' || sd === 'w') { y0 += cm; y1 -= cm; } else { x0 += cm; x1 -= cm; }
-          h += '<line x1="' + x0 + '" y1="' + y0 + '" x2="' + x1 + '" y2="' + y1 + '" stroke="rgba(29,106,134,.001)" stroke-width="' + sw2 + '" data-ih="sd-' + sd + '" style="cursor:' + cur + '"/>' +
-            '<rect x="' + ((x0 + x1) / 2 - sq / 2) + '" y="' + ((y0 + y1) / 2 - sq / 2) + '" width="' + sq + '" height="' + sq + '" fill="#fff" stroke="#1d6a86" stroke-width="' + 2 / s + '" data-ih="sd-' + sd + '" style="cursor:' + cur + '"/>';
-        });
-      }
-      if (es && !es.k && !es.m && (es.ar || es.p.length === 2) && !T) { // 矢印・まっすぐな線：両はしの点をつかんで動かせる
-        [0, es.p.length - 1].forEach(function (pi, n) { var q = es.p[pi]; h += '<circle cx="' + q[0] + '" cy="' + q[1] + '" r="' + 8 / s + '" fill="' + (n ? '#d23a3a' : '#1d6a86') + '" stroke="#fff" stroke-width="' + 2 / s + '" data-ih="ep' + n + '" style="cursor:move"/>'; });
-      }
-      if (!T) INK.sel.ids.forEach(function (ti) { // 表の線：列の線は左右に、行の線は上下に動かすと、幅・高さが変わる
-        var ts = INK.strokes[ti]; if (!ts || ts.k !== 'tbl') return;
-        var TR = inkImgRect(ts), G = inkTblGeo(ts, TR), hw = 18 / s, ci, ri;
-        for (ci = 1; ci < G.xs.length - 1; ci++) h += '<line x1="' + G.xs[ci] + '" y1="' + TR.y + '" x2="' + G.xs[ci] + '" y2="' + (TR.y + TR.h) + '" stroke="rgba(29,106,134,.001)" stroke-width="' + hw + '" data-ih="col' + ti + '_' + ci + '" style="cursor:col-resize"/>' +
-          '<rect x="' + (G.xs[ci] - 6 / s) + '" y="' + (TR.y - 20 / s) + '" width="' + 12 / s + '" height="' + 16 / s + '" rx="' + 3 / s + '" fill="#1d6a86" data-ih="col' + ti + '_' + ci + '" style="cursor:col-resize"/>';
-        for (ri = 1; ri < G.ys.length; ri++) h += '<line x1="' + TR.x + '" y1="' + G.ys[ri] + '" x2="' + (TR.x + TR.w) + '" y2="' + G.ys[ri] + '" stroke="rgba(29,106,134,.001)" stroke-width="' + hw + '" data-ih="row' + ti + '_' + ri + '" style="cursor:row-resize"/>' +
-          '<rect x="' + (TR.x - 20 / s) + '" y="' + (G.ys[ri] - 6 / s) + '" width="' + 16 / s + '" height="' + 12 / s + '" rx="' + 3 / s + '" fill="#1d6a86" data-ih="row' + ti + '_' + ri + '" style="cursor:row-resize"/>';
-      });
-    }
-    svg.innerHTML = h;
-    inkCtx(T);
-  }
   /* 選んだものの近くに出す道具（色・文字の大きさ・箇条書き・表の行と列・消す・複製） */
   /* スライドに直接貼られた画像を押したとき：「動かせるようにする」を出す */
   function inkAdoptOffer(p) {
@@ -3696,52 +3865,6 @@
       if (r.img) { var im = new Image(); im.onload = function () { var bg = $('inkBg'); if (INK === I && bg) bg.src = r.img; }; im.src = r.img; } // スライドからは外したので、ページの画像も新しく
       inkStatus('取り込みました。動かす・大きさを変えられます');
     }).catch(function (err) { I.adopting = false; if (INK === I) { inkStatus(''); inkCtx(); } toast(err.message); });
-  }
-  function inkCtx(T) {
-    var st0 = $('inkStage'); if (!st0) return;
-    var el = $('inkCtx'); if (!el) { el = document.createElement('div'); el.id = 'inkCtx'; el.className = 'inkctx'; st0.appendChild(el); }
-    if (INK.adopt && !INK.sel && !INK.edit && !T) { // スライドに直接貼られた画像
-      var ha = '<button data-iadopt="1"' + (INK.adopting ? ' disabled' : '') + '>' + (INK.adopting ? '取り込んでいます…' : '⤧ この画像を動かせるようにする') + '</button><small class="ctxnote">スライドに直接貼られた画像です</small>';
-      if (el.dataset.h !== ha) { el.innerHTML = ha; el.dataset.h = ha; }
-      el.hidden = false; inkCtxPlace(el, INK.adopt); return;
-    }
-    if (INK.edit && !T) { // 書いている途中：その文字・表の色と大きさ
-      var E = INK.edit, eb = inkImgRect(E.st), be = function (a, v, lbl, tt) { return '<button data-' + a + '="' + v + '" title="' + tt + '">' + lbl + '</button>'; };
-      var he = INK_COLORS.map(function (c) { return '<button class="dot" data-iscol="' + c[0] + '" title="' + c[1] + 'にする"><i style="background:' + c[0] + '"></i></button>'; }).join('') + '<span class="sep"></span>' +
-        be('isfs', '0.85', 'A<small>−</small>', '文字を小さく') + be('isfs', '1.18', 'A<small>＋</small>', '文字を大きく') + '<span class="sep"></span><small class="ctxnote">' + '選んだ文字（選んでいなければ' + (E.st.k === 'tbl' ? 'この升目' : 'ぜんぶ') + '）' + '</small>';
-      if (el.dataset.h !== he) { el.innerHTML = he; el.dataset.h = he; }
-      el.hidden = false;
-      // 書いている間は動かさない：ノートの画面の上のまん中に止める（書く欄が上のほうにあるときは下に）
-      if (E.dock == null) { var v0 = INK.view, sr = $('inkStage').getBoundingClientRect(), topY = v0.y + eb.y * v0.s; E.dock = topY < el.offsetHeight + 24 ? 'b' : 't'; }
-      var sr2 = $('inkStage').getBoundingClientRect();
-      el.style.left = Math.max(4, (sr2.width - el.offsetWidth) / 2) + 'px';
-      el.style.top = (E.dock === 't' ? 6 : Math.max(4, sr2.height - el.offsetHeight - 6)) + 'px';
-      return;
-    }
-    if (!INK.sel || !INK.sel.ids.length || T) { el.hidden = true; return; }
-    var L = INK.sel.ids.map(function (i) { return INK.strokes[i]; }).filter(Boolean), one = L.length === 1 ? L[0] : null;
-    var hasT = L.some(function (x) { return x.k === 'txt' || x.k === 'tbl' || (x.k === 'shp' && x.tx); }), col = L.some(function (x) { return !x.k ? !x.m : (x.k === 'txt' || x.k === 'tbl' || x.k === 'shp'); });
-    var shpL = L.filter(function (x) { return x.k === 'shp'; }), fillNow = shpL.length ? shpL[0].fill || 0 : 0, hasW = L.some(function (x) { return (!x.k && !x.m) || x.k === 'shp'; });
-    var b = function (a, v, lbl, tt) { return '<button data-' + a + '="' + v + '" title="' + (tt || lbl) + '">' + lbl + '</button>'; };
-    var h = (col ? INK_COLORS.map(function (c) { return '<button class="dot" data-iscol="' + c[0] + '" title="' + c[1] + 'にする"><i style="background:' + c[0] + '"></i></button>'; }).join('') + '<span class="sep"></span>' : '') +
-      (hasT ? b('isfs', '0.85', 'A<small>−</small>', '文字を小さく') + b('isfs', '1.18', 'A<small>＋</small>', '文字を大きく') + '<span class="sep"></span>' : '') +
-      (hasW ? b('isw', '0.7', '<b style="font-weight:400">／</b><small>細く</small>', '線を細く') + b('isw', '1.4', '<b style="font-weight:900">／</b><small>太く</small>', '線を太く') + '<span class="sep"></span>' : '') +
-      (one && one.k === 'shp' ? b('ishptx', '1', 'T<small>' + (one.tx ? '文字を直す' : '文字を書く') + '</small>', '図形の中に文字を書く（図形を2回押しても書けます）') : '') +
-      (shpL.length ? b('ifill', (fillNow + 1) % 3, ['塗らない', 'うすく', '塗る'][fillNow] + ' ▸', '押すと「塗らない→うすく塗る→塗る」と変わります') + '<span class="sep"></span>' : '') +
-      (one && one.k === 'txt' ? b('iblt', '1', one.bl ? '☰ ふつう' : '☰ 箇条', one.bl ? 'ふつうの文字にする' : '箇条書きにする') + b('ivt', '1', one.vt ? '横書き' : '縦書き', one.vt ? '横書きにする' : '縦書きにする') + '<span class="sep"></span>' : '') +
-      (one && one.k === 'tbl' ? b('itshape', 'r+', '＋行') + b('itshape', 'r-', '−行') + b('itshape', 'c+', '＋列') + b('itshape', 'c-', '−列') + '<span class="sep"></span>' : '') +
-      b('iz', 'top', '⤒', 'いちばん前へ') + b('iz', 'up', '↑', '1つ前へ') + b('iz', 'down', '↓', '1つ後ろへ') + b('iz', 'bottom', '⤓', 'いちばん後ろへ') + '<span class="sep"></span>' +
-      b('isdup', '1', '⧉', '複製') + b('isdel', '1', '🗑', '消す') +
-      (INK.shared && one && one.by ? '<small class="ctxnote">作った人：' + esc(gpName(INK, one.by)) + (one.eb && one.eb !== one.by ? '・直した人：' + esc(gpName(INK, one.eb)) : '') + '</small>' : '');
-    if (el.dataset.h !== h) { el.innerHTML = h; el.dataset.h = h; }
-    el.hidden = false; inkCtxPlace(el, INK.sel.box);
-  }
-  function inkCtxPlace(el, bx) {
-    var st0 = $('inkStage'), v = INK.view, r = st0.getBoundingClientRect(), w = el.offsetWidth, hh = el.offsetHeight;
-    var x = v.x + bx.x * v.s, y = v.y + bx.y * v.s - hh - 26;
-    if (y < 4) y = v.y + (bx.y + bx.h) * v.s + 10;
-    if (y + hh > r.height - 4) y = Math.max(4, r.height - hh - 4);
-    el.style.left = Math.max(4, Math.min(r.width - w - 4, x)) + 'px'; el.style.top = y + 'px';
   }
   /* ---- 指・ペン・マウス ---- */
   function inkDown(e) {
@@ -4037,125 +4160,6 @@
   // INK>>
   /* ---- 早送り：班のノートを、だれがいつ書いたか、はじめから順に見せる（生徒：自分の班・先生：どの班も）。人ごとのまとめも出す ----
    * RP：{ ops, names, i:今どこまで, play, sp:速さ, PW, PH, tint:作った人の色の枠, cls, grp（先生） } */
-  var RP = null, INK_IMGFN = null;
-  function rpOpen(o) {
-    rpClose();
-    RP = { ops: [], names: {}, i: 0, sp: 1, tint: true, cls: o.cls, grp: o.grp, unitId: o.unitId || '', day: o.day || '', pageId: o.pageId || '', aspect: o.aspect || 0.5625, loading: true, me: o.me };
-    if (o.cls) INK_IMGFN = function (ref) { return call('api_gpImgT', RP ? RP.cls : '', RP ? RP.grp : '', ref); };
-    var d = document.createElement('div'); d.id = 'rp'; d.className = 'rp'; document.body.appendChild(d);
-    rpLoad(RP.pageId);
-  }
-  function rpLoad(pageId) {
-    var R = RP; R.loading = true; R.play = false; rpRender();
-    (R.cls ? call('api_gpLogT', R.cls, R.grp, pageId, R.unitId, R.day) : call('api_gpLog', pageId)).then(function (d) {
-      if (RP !== R) return;
-      R.ops = d.ops || []; R.names = d.names || {}; R.loading = false; R.i = R.ops.length;
-      if (d.pages) { R.pages = d.pages; R.pageId = d.pageId; }
-      if (d.aspect) R.aspect = d.aspect;
-      R.PW = 1000; R.PH = Math.round(1000 * R.aspect);
-      if (R.day && d.pages && !d.pages.length) R.err = 'この日に書かれたページはありません。';
-      rpRender(); if (R.ops.length) { R.i = d.from > 0 && d.from < R.ops.length ? d.from : 0; rpPlay(true); } // 日を選んだときは、その日の最初の操作から
-    }).catch(function (err) { if (RP !== R) return; R.loading = false; R.err = err.message; rpRender(); });
-  }
-  function rpClose() { if (RP) { clearTimeout(RP.t); RP = null; } INK_IMGFN = null; var d = document.getElementById('rp'); if (d) d.remove(); }
-  function rpState(n) { // n 番目までの操作をした後の姿
-    var S = {}, order = [], had = {};
-    for (var j = 0; j < n; j++) { var op = RP.ops[j]; if (op.o === 'del') { delete S[op.id]; } else if (op.st) { if (!had[op.id]) { had[op.id] = 1; order.push(op.id); } S[op.id] = op.st; } }
-    return order.filter(function (id) { return S[id]; }).map(function (id) { return S[id]; }).sort(function (a, b) { return (Number(a.z) || 0) - (Number(b.z) || 0); });
-  }
-  function rpName(e) { return e === RP.me ? 'あなた' : (RP.names[e] || e || '？'); }
-  function rpTime(t) { if (!t) return ''; var d = new Date(t); return (d.getMonth() + 1) + '/' + d.getDate() + ' ' + d.getHours() + ':' + ('0' + d.getMinutes()).slice(-2); }
-  function rpSum() { // 人ごと：作った・直した・消した、最後に残っているもののうち作ったもの
-    var P = {}, add = function (e) { return P[e] = P[e] || { e: e, put: 0, ed: 0, del: 0, left: 0, ts: [] }; }, seen = {}, last = {};
-    RP.ops.forEach(function (op) {
-      var p = add(op.by); p.ts.push(op.t);
-      if (op.o === 'del') p.del++; else if (seen[op.id]) p.ed++; else { p.put++; seen[op.id] = 1; }
-    });
-    rpState(RP.ops.length).forEach(function (st) { if (st.by) add(st.by).left++; });
-    Object.keys(RP.names).forEach(add);
-    return Object.keys(P).map(function (k) { return P[k]; }).sort(function (a, b) { return b.left - a.left || b.put - a.put; });
-  }
-  function rpRender() {
-    var d = document.getElementById('rp'); if (!d || !RP) return; var R = RP;
-    var pg = R.pages ? '<select id="rpPg">' + R.pages.map(function (x) { return '<option value="' + esc(x.id) + '"' + (x.id === R.pageId ? ' selected' : '') + '>' + x.n + 'ページ</option>'; }).join('') + '</select>' : '';
-    var h = '<div class="box"><div class="hd"><b>⏩ 早送り</b>' + (R.grp ? '<span>' + esc(R.grp) + '班のノート</span>' : '<span class="small muted">班のノートのこのページ</span>') + pg + '<span style="flex:1"></span>' +
-      '<label class="small"><input type="checkbox" id="rpTint"' + (R.tint ? ' checked' : '') + '> 作った人の色で囲む</label><button class="btn small" data-rpx="1">閉じる</button></div>';
-    if (R.loading) h += '<div class="bd" style="display:block"><p class="muted">読み込んでいます…</p></div>';
-    else if (R.err) h += '<div class="bd" style="display:block"><p>' + esc(R.err) + '</p></div>';
-    else if (!R.ops.length) h += '<div class="bd" style="display:block"><p class="muted">このページには、まだ記録がありません（みんなで書くようになってからのものだけ残ります）。</p></div>';
-    else {
-      var S = rpSum(), t0 = R.ops[0].t, t1 = R.ops[R.ops.length - 1].t, span = Math.max(1, t1 - t0), tot = S.reduce(function (a, p) { return a + p.left; }, 0) || 1;
-      h += '<div class="bd"><div class="cv"><canvas id="rpCv" width="' + R.PW * 1.5 + '" height="' + R.PH * 1.5 + '"></canvas></div><div>' +
-        '<div class="small muted">人ごとのまとめ（' + esc(rpTime(t0)) + '〜' + esc(rpTime(t1)) + '）</div>' +
-        S.map(function (p) {
-          return '<div class="pp"><div><span style="display:inline-block;width:10px;height:10px;border-radius:50%;background:' + gpColor(p.e) + '"></span> <b>' + esc(rpName(p.e)) + '</b></div>' +
-            '<div class="small">作った ' + p.put + '・直した ' + p.ed + '・消した ' + p.del + '</div>' +
-            '<div class="small muted">今残っているもののうち ' + Math.round(p.left / tot * 100) + '%（' + p.left + '）</div>' +
-            '<div class="sh"><b style="width:' + (p.left / tot * 100) + '%;background:' + gpColor(p.e) + '"></b></div>' +
-            '<div class="tl" title="書いた時間">' + p.ts.map(function (t) { return '<i style="left:' + ((t - t0) / span * 100).toFixed(1) + '%;background:' + gpColor(p.e) + '"></i>'; }).join('') + '</div></div>';
-        }).join('') + '</div></div>' +
-        '<div class="ctl"><button class="btn small" data-rpplay="1" id="rpPlayB">' + (R.play ? '⏸ 止める' : '▶ 再生') + '</button>' +
-        '<input type="range" id="rpSl" min="0" max="' + R.ops.length + '" value="' + R.i + '">' +
-        '<span class="small" id="rpAt"></span><span class="who" id="rpWho"></span>' +
-        [1, 2, 4].map(function (x) { return '<button class="chip' + (R.sp === x ? ' on' : '') + '" data-rpsp="' + x + '">×' + x + '</button>'; }).join('') + '</div>';
-    }
-    d.innerHTML = h + '</div>';
-    rpDraw();
-  }
-  function rpDraw() {
-    var R = RP, c = document.getElementById('rpCv'); if (!R || !c) return;
-    var ctx = c.getContext('2d'), S = rpState(R.i), cur = R.ops[R.i - 1];
-    ctx.setTransform(1.5, 0, 0, 1.5, 0, 0); ctx.clearRect(0, 0, R.PW, R.PH);
-    var keep = INK; INK = { fake: 1, PW: R.PW, PH: R.PH, glow: keep ? keep.glow : true, edit: null, strokes: S };
-    try {
-      S.forEach(function (st) { if (st.k) inkImgOf(st.f); });
-      inkRender(ctx, S, null, null, true);
-      S.forEach(function (st) {
-        var B = st.k ? inkImgRect(st) : rpBox(st); if (!B) return;
-        var now = cur && cur.id === st.id;
-        if (!R.tint && !now) return;
-        ctx.save(); ctx.strokeStyle = gpColor(now ? cur.by : st.by); ctx.lineWidth = now ? 4 : 1.5; ctx.globalAlpha = now ? 1 : 0.7; if (!now) ctx.setLineDash([6, 4]);
-        ctx.strokeRect(B.x - 4, B.y - 4, B.w + 8, B.h + 8); ctx.restore();
-      });
-    } finally { INK = keep; }
-    var at = document.getElementById('rpAt'), who = document.getElementById('rpWho'), sl = document.getElementById('rpSl');
-    if (at) at.textContent = R.i + ' / ' + R.ops.length + (cur ? '　' + rpTime(cur.t) : '');
-    if (who) { who.textContent = cur ? rpName(cur.by) + (cur.o === 'del' ? ' が消した' : R.ops.slice(0, R.i - 1).some(function (o) { return o.id === cur.id; }) ? ' が直した' : ' が書いた') : ''; who.style.color = cur ? gpColor(cur.by) : ''; }
-    if (sl && +sl.value !== R.i) sl.value = R.i;
-  }
-  function rpBox(st) { var x0 = 1e9, y0 = 1e9, x1 = -1e9, y1 = -1e9; (st.p || []).forEach(function (q) { x0 = Math.min(x0, q[0]); y0 = Math.min(y0, q[1]); x1 = Math.max(x1, q[0]); y1 = Math.max(y1, q[1]); }); return x1 < x0 ? null : { x: x0, y: y0, w: x1 - x0, h: y1 - y0 }; }
-  function rpPlay(on) {
-    var R = RP; if (!R) return; clearTimeout(R.t); R.play = on;
-    if (on && R.i >= R.ops.length) R.i = 0;
-    var b = document.getElementById('rpPlayB'); if (b) b.textContent = on ? '⏸ 止める' : '▶ 再生';
-    if (!on) return;
-    var step = function () {
-      if (RP !== R || !R.play) return;
-      if (R.i >= R.ops.length) { rpPlay(false); return; }
-      R.i++; rpDraw();
-      var nx = R.ops[R.i], gap = nx ? nx.t - R.ops[R.i - 1].t : 0; // 間があいたところは少しだけ長く止まる
-      R.t = setTimeout(step, Math.min(900, Math.max(60, 120 + gap / 40)) / R.sp);
-    };
-    R.t = setTimeout(step, 200);
-  }
-  document.addEventListener('click', function (e) {
-    if (!RP) return;
-    if (e.target.id === 'rp' || e.target.closest('[data-rpx]')) { rpClose(); return; }
-    var b = e.target.closest('[data-rpplay],[data-rpsp]'); if (!b) return;
-    if (b.dataset.rpplay) rpPlay(!RP.play); else { RP.sp = +b.dataset.rpsp; rpRender(); if (RP.play) rpPlay(true); }
-  });
-  document.addEventListener('input', function (e) {
-    if (!RP) return;
-    if (e.target.id === 'rpSl') { rpPlay(false); RP.i = +e.target.value; rpDraw(); }
-    else if (e.target.id === 'rpTint') { RP.tint = e.target.checked; rpDraw(); }
-  });
-  document.addEventListener('change', function (e) { if (RP && e.target.id === 'rpPg') rpLoad(e.target.value); });
-  document.addEventListener('keydown', function (e) {
-    if (!RP) return;
-    if (e.key === 'Escape') { rpClose(); e.stopPropagation(); }
-    else if (e.key === ' ' && e.target.tagName !== 'INPUT') { e.preventDefault(); rpPlay(!RP.play); }
-    else if (e.key === 'ArrowRight' || e.key === 'ArrowLeft') { rpPlay(false); RP.i = Math.max(0, Math.min(RP.ops.length, RP.i + (e.key === 'ArrowRight' ? 1 : -1))); rpDraw(); e.preventDefault(); }
-  }, true);
   (function () {
     if (INKGO && INKGO.lesson) inkOpen(INKGO.lesson, 0, INKGO.page);
   })();
