@@ -837,7 +837,8 @@
   .kmsubs{position:relative;display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:12px}
   .kmsub{background:#fff;border:2px solid var(--sc);border-top-width:8px;border-radius:10px;padding:8px;display:flex;flex-direction:column;gap:6px}.kmsub.today{box-shadow:0 0 0 3px #e07b24}
   .kmttl{font-weight:700;font-size:15px;outline:none}.kmmeta{display:flex;gap:6px;align-items:center;flex-wrap:wrap}.kmstat{background:var(--sc);color:#fff;border:0;border-radius:12px;padding:2px 10px;font-size:12px;cursor:pointer}
-  .kmx{margin-left:auto;border:0;background:none;color:#999;cursor:pointer;font-size:16px}.kmacts{display:flex;gap:6px;align-items:center;flex-wrap:wrap}.kmtoday{color:#e07b24;font-size:13px}
+  .kmmv{margin-left:auto;display:inline-flex;gap:2px}.kmmv button{border:1px solid var(--line);background:var(--surface);border-radius:6px;cursor:pointer;font-size:11px;padding:2px 6px;color:var(--muted)}.kmmv button:disabled{opacity:.3;cursor:default}
+  .kmx{border:0;background:none;color:#999;cursor:pointer;font-size:16px}.kmacts{display:flex;gap:6px;align-items:center;flex-wrap:wrap}.kmtoday{color:#e07b24;font-size:13px}
   .kmsrcs,.kmcards{display:flex;flex-direction:column;gap:4px}.kmcards{max-height:46vh;overflow:auto;margin:6px 0}
   .kmn{display:block;border-left:5px solid var(--c);background:#fff;border-radius:6px;padding:4px 6px;font-size:13px;box-shadow:0 1px 2px rgba(0,0,0,.06)}.kmn button{border:0;background:none;color:#999;cursor:pointer;float:right}.kmn.used{opacity:.6}
   .kmadd{border:2px dashed #b9c8cf;border-radius:10px;background:none;min-height:80px;cursor:pointer;color:#6b7b83;font:inherit}
@@ -1087,7 +1088,7 @@
 
 
   <div class="wrap" id="teachView" style="max-width:none">
-    <div class="bar"><span class="app">マナビバ</span><span class="role r-t">教師用</span><span class="muted small">バージョン 0.5.25</span><span class="muted small" style="margin-left:auto">sensei@example.invalid</span></div>
+    <div class="bar"><span class="app">マナビバ</span><span class="role r-t">教師用</span><span class="muted small">バージョン 0.5.26</span><span class="muted small" style="margin-left:auto">sensei@example.invalid</span></div>
     <div id="tnav"></div>
     <div class="newver" id="newVer" hidden></div>
     <div class="subtabs" id="subtabs" hidden></div>
@@ -1099,7 +1100,7 @@
   var INIT_TAB = "";
   /* 新しい版のお知らせ：公開している版の情報を読み、今の版より新しければ授業の画面の上に出す（失敗したら何も出さない。✕で閉じると、次の版まで出さない） */
   (function () {
-    var url = '', cur = "0.5.25";
+    var url = '', cur = "0.5.26";
     function newer(a, b) { var x = String(a).split('.').map(Number), y = String(b).split('.').map(Number); for (var i = 0; i < 3; i++) { if ((x[i] || 0) !== (y[i] || 0)) return (x[i] || 0) > (y[i] || 0); } return false; }
     if (!url || !window.fetch) return;
     setTimeout(function () { // 開く速さに響かないよう、少したってから
@@ -2469,6 +2470,7 @@
     return '<div class="kmsub' + (isT ? ' today' : '') + '" style="--sc:' + st[2] + '"><div class="kmttl" contenteditable="true" data-kmt="' + i + '">' + esc(s.t) + '</div>' +
       '<div class="kmmeta"><button class="kmstat" data-kmst="' + i + '" title="押すと「まだ→取り組み中→わかった」と変わります">' + st[1] + '</button>' +
       (s.src.length ? '<button class="chip" data-kmsrc="' + esc(s.id) + '">気づき ' + s.src.length + '件 ' + (open ? '▴' : '▾') + '</button>' : '') +
+      '<span class="kmmv"><button data-kmmv="' + i + ':-1" title="左へ動かす"' + (i ? '' : ' disabled') + '>◀</button><button data-kmmv="' + i + ':1" title="右へ動かす"' + (i < M.subs.length - 1 ? '' : ' disabled') + '>▶</button></span>' +
       '<button class="kmx" data-kmdel="' + i + '" title="この小課題を消す">×</button></div>' +
       (open ? '<div class="kmsrcs">' + s.src.map(function (c, j) { return '<div class="kmn" style="--c:' + obsCol(c.k) + '">' + esc(c.t) + '<button data-kmunsrc="' + i + ':' + j + '" title="この付箋を外す">×</button></div>'; }).join('') + '</div>' : '') +
       kmChips(s) +
@@ -2535,6 +2537,7 @@
     if (d.kmst !== undefined) { var s = M.subs[+d.kmst], k = KM_ST.map(function (x) { return x[0]; }).indexOf(s.st); s.st = KM_ST[(k + 1) % 3][0]; kmRender(); kmSave(); return; }
     if (d.kmsrc) { KM.open[d.kmsrc] = !KM.open[d.kmsrc]; kmRender(); return; }
     if (d.kmunsrc) { var p = d.kmunsrc.split(':'); M.subs[+p[0]].src.splice(+p[1], 1); kmRender(); kmSave(); return; }
+    if (d.kmmv) { var mv = d.kmmv.split(':'), a = +mv[0], z = a + (+mv[1]); if (z < 0 || z >= M.subs.length) return; var tmp = M.subs[a]; M.subs[a] = M.subs[z]; M.subs[z] = tmp; kmRender(); kmSave(); return; }
     if (d.kmdel !== undefined) { var sd = M.subs[+d.kmdel]; if (!confirm('小課題「' + sd.t + '」を消しますか？')) return; M.subs.splice(+d.kmdel, 1); M.hist = M.hist.filter(function (h) { return h.sub !== sd.id; }); if (M.today && M.today.sub === sd.id) M.today = null; kmRender(); kmSave(); return; }
     if (d.kmplan) {
       var sp = M.subs.filter(function (x) { return x.id === d.kmplan; })[0]; if (!sp) return; b.disabled = true;

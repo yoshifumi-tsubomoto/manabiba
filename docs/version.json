@@ -1,7 +1,14 @@
 {
-  "version": "0.5.25",
+  "version": "0.5.26",
   "url": "https://github.com/yoshifumi-tsubomoto/manabiba/blob/main/guide/03-koushin.md",
   "history": [
+    {
+      "version": "0.5.26",
+      "date": "2026-12-22",
+      "notes": [
+        "課題の地図：小課題の右上の ◀ ▶ で、小課題の場所を左右に動かせるようにしました（並びは生徒のホームの課題の地図にも出ます）"
+      ]
+    },
     {
       "version": "0.5.25",
       "date": "2026-12-22",
