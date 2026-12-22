@@ -15,7 +15,7 @@
  */
 
 const APP_NAME = 'マナビバ';
-const APP_VERSION = '0.5.22';
+const APP_VERSION = '0.5.23';
 // 新しい版のお知らせ：公開している版の情報（{ version, url, history: [{ version, date, notes }] }）。先生の画面が読んで、今の版より新しければ知らせる
 const VERSION_URL = 'https://yoshifumi-tsubomoto.github.io/manabiba/version.json';
 
@@ -6032,6 +6032,14 @@ function api_helpToggle(on) {
 }
 /** 先生：クラスのヘルプの一覧（押した順） */
 function api_helpList(cls) { requireTeacher_(); return helpGet_(String(cls)); }
+/** 先生：どの画面からでも見る、全部のクラスのヘルプ。返す：{ クラス: [...] }（押した人がいるクラスだけ）。キャッシュを1回で読む */
+function api_helpAll() {
+  requireTeacher_();
+  const cls = {}; loadRoster_().forEach(function (s) { if (s.active !== false) cls[classLabel_(s)] = 1; });
+  const keys = Object.keys(cls).map(helpKey_), got = keys.length ? CacheService.getScriptCache().getAll(keys) : {}, out = {};
+  Object.keys(cls).forEach(function (c) { try { const L = JSON.parse(got[helpKey_(c)] || '[]'); if (L.length) out[c] = L; } catch (e) {} });
+  return out;
+}
 /** 先生：対応した（一覧から外す）。email がなければ全部 */
 function api_helpDone(cls, email) {
   requireTeacher_();

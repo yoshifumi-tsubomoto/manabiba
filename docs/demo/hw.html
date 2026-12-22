@@ -632,6 +632,8 @@
   .reacts{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-top:8px}.react{border:2px solid var(--line);background:var(--surface);border-radius:999px;padding:8px 14px;font:inherit;font-size:16px;cursor:pointer}.react.on{border-color:var(--accent);background:var(--accent-soft);font-weight:700}
   .preacts{display:flex;gap:14px;flex-wrap:wrap;margin:6px 0;font-size:20px}.preacts .pr .small{font-size:12px;opacity:.85}
   .helpbtn{position:fixed;left:max(16px,env(safe-area-inset-left,0px));bottom:max(16px,env(safe-area-inset-bottom,0px));z-index:70;border:2px solid #c2671b;border-radius:999px;padding:10px 16px;background:var(--surface);color:#c2671b;font:inherit;font-weight:700;cursor:pointer;box-shadow:0 4px 14px rgba(0,0,0,.15)}.helpbtn.on{background:#c2671b;color:#fff;animation:helppulse 1.6s infinite}@keyframes helppulse{50%{box-shadow:0 0 0 8px rgba(194,103,27,.25)}}
+  .helppanel .hph[data-helpdrag]{cursor:move;touch-action:none;user-select:none}.helppanel .hpc{display:flex;justify-content:space-between;align-items:center;margin-top:6px;border-top:1px solid #f0d6bd;padding-top:4px}
+  .helppanel.flash{animation:hpflash 1s ease-in-out 3}@keyframes hpflash{0%,100%{box-shadow:0 8px 24px rgba(0,0,0,.25)}50%{box-shadow:0 0 0 8px rgba(226,107,27,.55),0 8px 24px rgba(0,0,0,.25);transform:scale(1.04)}}
   .helppanel{position:fixed;right:16px;bottom:16px;z-index:60;width:280px;max-height:60vh;overflow:auto;background:#fff7ef;color:#3a2a10;border:2px solid #c2671b;border-radius:12px;box-shadow:0 8px 24px rgba(0,0,0,.25);padding:8px 10px}.helppanel .hph{display:flex;gap:8px;align-items:baseline;margin-bottom:4px}.helppanel .hph .lnk3{margin-left:auto;font-size:12px}.helppanel .hpr{display:flex;gap:6px;align-items:center;justify-content:space-between;border-top:1px solid #f0d9c2;padding:5px 0}
   .vapick{position:relative}.vamenu{position:absolute;top:100%;left:0;z-index:40;background:var(--surface);border:1px solid var(--line);border-radius:10px;box-shadow:0 8px 24px rgba(0,0,0,.15);padding:6px;max-height:60vh;overflow:auto;min-width:200px;display:flex;flex-direction:column}.vamenu a{padding:4px 8px;border-radius:6px;color:var(--ink);text-decoration:none;white-space:nowrap}.vamenu a:hover{background:var(--accent-soft)}
   .viewbar{position:sticky;top:0;z-index:90;display:flex;gap:10px;align-items:center;flex-wrap:wrap;background:#5b3fa0;color:#fff;padding:8px 16px}.viewbar span{opacity:.85;font-size:13px}.viewbar .btn{margin-left:auto}
@@ -1085,7 +1087,7 @@
 
 
   <div class="wrap" id="teachView" style="max-width:none">
-    <div class="bar"><span class="app">マナビバ</span><span class="role r-t">教師用</span><span class="muted small">バージョン 0.5.22</span><span class="muted small" style="margin-left:auto">sensei@example.invalid</span></div>
+    <div class="bar"><span class="app">マナビバ</span><span class="role r-t">教師用</span><span class="muted small">バージョン 0.5.23</span><span class="muted small" style="margin-left:auto">sensei@example.invalid</span></div>
     <div id="tnav"></div>
     <div class="newver" id="newVer" hidden></div>
     <div class="subtabs" id="subtabs" hidden></div>
@@ -1097,7 +1099,7 @@
   var INIT_TAB = "hw";
   /* 新しい版のお知らせ：公開している版の情報を読み、今の版より新しければ授業の画面の上に出す（失敗したら何も出さない。✕で閉じると、次の版まで出さない） */
   (function () {
-    var url = '', cur = "0.5.22";
+    var url = '', cur = "0.5.23";
     function newer(a, b) { var x = String(a).split('.').map(Number), y = String(b).split('.').map(Number); for (var i = 0; i < 3; i++) { if ((x[i] || 0) !== (y[i] || 0)) return (x[i] || 0) > (y[i] || 0); } return false; }
     if (!url || !window.fetch) return;
     setTimeout(function () { // 開く速さに響かないよう、少したってから
@@ -3387,23 +3389,51 @@
     }).catch(function (e) { toast(e.message); });
   }
   /* ヘルプの一覧：教室の画面の右下に、押した順で出す。名前を隠しているとき（映しているとき）は出さない */
+  /* ヘルプ：教師用のどの画面を開いていても、右下（動かせる）に出す。新しく押されたら、箱が光って、タブの名前にも出る */
+  var HP = { all: {}, n: 0, hide: false, pos: null, last: '' };
+  try { HP.hide = localStorage.getItem('manabiba_helphide') === '1'; HP.pos = JSON.parse(localStorage.getItem('manabiba_helppos') || 'null'); } catch (e) {}
+  var HP_TITLE = document.title;
   function helpPanel() {
     var el = $('helpPanel'); if (!el) { el = document.createElement('div'); el.id = 'helpPanel'; el.className = 'helppanel'; document.body.appendChild(el); }
-    var L = B.help || [], show = L.length && B.names && !bHidden();
-    el.hidden = !show; if (!show) return;
+    var C = Object.keys(HP.all).sort(), n = C.reduce(function (m, c) { return m + HP.all[c].length; }, 0);
+    document.title = n ? '🙋' + n + ' ' + HP_TITLE : HP_TITLE;
+    el.hidden = !n; if (!n) return;
+    if (HP.pos) { el.style.left = Math.min(HP.pos[0], innerWidth - 120) + 'px'; el.style.top = Math.min(HP.pos[1], innerHeight - 60) + 'px'; el.style.right = 'auto'; el.style.bottom = 'auto'; }
     var ago = function (t) { var m = Math.floor((Date.now() - t) / 60000); return m < 1 ? '今' : m + '分前'; };
-    el.innerHTML = '<div class="hph"><b>🙋 ヘルプ ' + L.length + '</b><span class="small">押した順</span><button class="lnk3" data-helpall="1">全部消す</button></div>' +
-      L.map(function (x) { return '<div class="hpr"><span><b>' + esc(x.no + ' ' + x.name) + '</b>' + (x.grp ? '<span class="small"> ・' + esc(x.grp) + '</span>' : '') + '<span class="small muted"> ' + ago(x.at) + '</span></span><button class="btn small" data-helpdone="' + esc(x.e) + '">対応した</button></div>'; }).join('');
+    var nm = !HP.hide && !(typeof B !== 'undefined' && B.cls && B.names === false && !bHidden());
+    el.innerHTML = '<div class="hph" data-helpdrag="1" title="ここをつかんで動かせます"><b>🙋 ヘルプ ' + n + '</b><span class="small">押した順</span>' +
+      '<button class="lnk3" data-helphide="1" title="映しているときなどに、名前を隠す">' + (HP.hide ? '名前を出す' : '名前を隠す') + '</button></div>' +
+      C.map(function (c) {
+        return (C.length > 1 || (typeof B !== 'undefined' && B.cls && B.cls !== c) ? '<div class="hpc"><b>' + esc(c) + '</b><button class="lnk3" data-helpall="' + esc(c) + '">全部消す</button></div>' : '') +
+          HP.all[c].map(function (x) { return '<div class="hpr"><span><b>' + esc(nm ? x.no + ' ' + x.name : x.no + '番') + '</b>' + (x.grp && nm ? '<span class="small"> ・' + esc(x.grp) + '</span>' : '') + '<span class="small muted"> ' + ago(x.at) + '</span></span><button class="btn small" data-helpdone="' + esc(x.e) + '" data-hcls="' + esc(c) + '">対応した</button></div>'; }).join('');
+      }).join('') + (C.length === 1 && !(typeof B !== 'undefined' && B.cls && B.cls !== C[0]) ? '<div class="hpc"><span></span><button class="lnk3" data-helpall="' + esc(C[0]) + '">全部消す</button></div>' : '');
   }
+  function helpBeep() { try { var A = window.AudioContext || window.webkitAudioContext; if (!A) return; var a = HP.ac || (HP.ac = new A()), o = a.createOscillator(), g = a.createGain(); o.frequency.value = 880; g.gain.value = 0.08; o.connect(g); g.connect(a.destination); o.start(); o.stop(a.currentTime + 0.18); } catch (e) {} }
   function helpPoll() {
-    if (bHidden() || !B.cls || !B.names) { helpPanel(); return; }
-    call('api_helpList', B.cls).then(function (L) { var c = JSON.stringify(L) !== JSON.stringify(B.help || []); B.help = L; if (c) helpPanel(); else helpPanel(); }).catch(function () {});
+    if (document.visibilityState !== 'visible' && HP.n === 0) return;
+    call('api_helpAll').then(function (all) {
+      var key = JSON.stringify(all), keys = {}; Object.keys(all).forEach(function (c) { all[c].forEach(function (x) { keys[c + '|' + x.e] = 1; }); });
+      var fresh = Object.keys(keys).some(function (k) { return !(HP.seen || {})[k]; });
+      HP.seen = keys; HP.all = all; HP.n = Object.keys(keys).length;
+      if (key !== HP.last) { HP.last = key; helpPanel(); }
+      if (fresh && HP.n) { var el = $('helpPanel'); if (el) { el.classList.remove('flash'); void el.offsetWidth; el.classList.add('flash'); } helpBeep(); }
+    }).catch(function () {});
   }
   setInterval(helpPoll, 5000); setTimeout(helpPoll, 2000); window.helpShow = helpPoll;
   document.addEventListener('click', function (e) {
+    var h = e.target.closest && e.target.closest('[data-helphide]'); if (h) { HP.hide = !HP.hide; try { localStorage.setItem('manabiba_helphide', HP.hide ? '1' : '0'); } catch (x) {} helpPanel(); return; }
     var b = e.target.closest && e.target.closest('[data-helpdone],[data-helpall]'); if (!b) return;
-    var em = b.dataset.helpdone || ''; B.help = em ? (B.help || []).filter(function (x) { return x.e !== em; }) : []; helpPanel(); // 押した反応はすぐ
-    call('api_helpDone', B.cls, em).then(function (L) { B.help = L; helpPanel(); }).catch(function (err) { toast(err.message); });
+    var em = b.dataset.helpdone || '', c = b.dataset.hcls || b.dataset.helpall;
+    HP.all[c] = em ? (HP.all[c] || []).filter(function (x) { return x.e !== em; }) : []; if (!HP.all[c].length) delete HP.all[c]; HP.last = ''; helpPanel(); // 押した反応はすぐ
+    call('api_helpDone', c, em).then(function () { helpPoll(); }).catch(function (err) { toast(err.message); });
+  });
+  /* 箱を動かす：見出しをつかんで動かす。場所は覚えておく */
+  document.addEventListener('pointerdown', function (e) {
+    var hd = e.target.closest && e.target.closest('[data-helpdrag]'); if (!hd || e.target.closest('button')) return;
+    var el = $('helpPanel'), r = el.getBoundingClientRect(), dx = e.clientX - r.left, dy = e.clientY - r.top; e.preventDefault();
+    var mv = function (ev) { var x = Math.max(0, Math.min(innerWidth - 80, ev.clientX - dx)), y = Math.max(0, Math.min(innerHeight - 40, ev.clientY - dy)); el.style.left = x + 'px'; el.style.top = y + 'px'; el.style.right = 'auto'; el.style.bottom = 'auto'; HP.pos = [x, y]; };
+    var up = function () { document.removeEventListener('pointermove', mv); document.removeEventListener('pointerup', up); try { localStorage.setItem('manabiba_helppos', JSON.stringify(HP.pos)); } catch (x) {} };
+    document.addEventListener('pointermove', mv); document.addEventListener('pointerup', up);
   });
   function poll() {
     clearTimeout(B.timer);
