@@ -1,7 +1,14 @@
 {
-  "version": "0.5.17",
+  "version": "0.5.18",
   "url": "https://github.com/yoshifumi-tsubomoto/manabiba/blob/main/guide/03-koushin.md",
   "history": [
+    {
+      "version": "0.5.18",
+      "date": "2026-12-22",
+      "notes": [
+        "問いかけ・教室の画面：新しい付箋が届いて画面を描き直すたびに、横に動かした場所が左端に戻っていたのを直しました。右の付箋を見ている間も、そのままの場所で読めます"
+      ]
+    },
     {
       "version": "0.5.17",
       "date": "2026-12-22",

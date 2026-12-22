@@ -1083,7 +1083,7 @@
 
 
   <div class="wrap" id="teachView" style="max-width:none">
-    <div class="bar"><span class="app">マナビバ</span><span class="role r-t">教師用</span><span class="muted small">バージョン 0.5.17</span><span class="muted small" style="margin-left:auto">sensei@example.invalid</span></div>
+    <div class="bar"><span class="app">マナビバ</span><span class="role r-t">教師用</span><span class="muted small">バージョン 0.5.18</span><span class="muted small" style="margin-left:auto">sensei@example.invalid</span></div>
     <div id="tnav"></div>
     <div class="newver" id="newVer" hidden></div>
     <div class="subtabs" id="subtabs" hidden></div>
@@ -1095,7 +1095,7 @@
   var INIT_TAB = "";
   /* 新しい版のお知らせ：公開している版の情報を読み、今の版より新しければ授業の画面の上に出す（失敗したら何も出さない。✕で閉じると、次の版まで出さない） */
   (function () {
-    var url = '', cur = "0.5.17";
+    var url = '', cur = "0.5.18";
     function newer(a, b) { var x = String(a).split('.').map(Number), y = String(b).split('.').map(Number); for (var i = 0; i < 3; i++) { if ((x[i] || 0) !== (y[i] || 0)) return (x[i] || 0) > (y[i] || 0); } return false; }
     if (!url || !window.fetch) return;
     setTimeout(function () { // 開く速さに響かないよう、少したってから
@@ -1935,7 +1935,15 @@
     if (!TQ.init && !TQ.loading) tqLoad();
     return '<div id="toiArea">' + tqInner() + '</div>';
   }
-  function tqRender() { var a = $('toiArea'); if (a) a.innerHTML = tqInner(); }
+  /* 描き直しても、横・縦に動かした場所（右の付箋など）は保つ */
+  function keepScrollSet(a, html) {
+    var keep = [], first = function (el) { return el.className.split(' ')[0]; };
+    a.querySelectorAll('*').forEach(function (el) { if ((el.scrollLeft || el.scrollTop) && typeof el.className === 'string' && first(el)) keep.push([first(el), Array.prototype.indexOf.call(a.getElementsByClassName(first(el)), el), el.scrollLeft, el.scrollTop]); });
+    a.innerHTML = html;
+    keep.forEach(function (k) { var el = a.getElementsByClassName(k[0])[k[1]]; if (el) { el.scrollLeft = k[2]; el.scrollTop = k[3]; } });
+  }
+  function tqRender() { var a = $('toiArea'); if (a) keepScrollSet(a, tqInner()); }
+
   function tqLoad(then) {
     TQ.loading = true;
     call('api_toiInit', TQ.cls).then(function (r) {
@@ -3419,7 +3427,7 @@
     var d = B.data;
     if (!d.lesson) { $('board').innerHTML = '<div class="board"><div class="ttl">' + esc(B.cls) + '</div><div class="sub">まだ授業が始まっていません。「授業」の画面で授業を開始してください。</div></div>'; return; }
     if (d.lesson.share && d.lesson.share.now && d.lesson.share.offset === undefined) d.lesson.share.offset = d.lesson.share.now - Date.now();
-    $('board').innerHTML = (B.mode === 'notes' ? notesView(d) : B.mode === 'q' ? qBoardView(d) : B.mode === 'exp' ? expBoardView(d) : statusView(d)).replace('<!--pres-->', presBar(d));
+    keepScrollSet($('board'), (B.mode === 'notes' ? notesView(d) : B.mode === 'q' ? qBoardView(d) : B.mode === 'exp' ? expBoardView(d) : statusView(d)).replace('<!--pres-->', presBar(d)));
   }
   /* ---- 発表：手を挙げた人と、全員に映している人 ---- */
   function handList() { var h = (B.data && B.data.pres && B.data.pres.hands) || {}; return Object.keys(h).sort(function (a, b) { return h[a] - h[b]; }); }
