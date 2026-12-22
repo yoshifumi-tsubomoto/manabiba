@@ -1,7 +1,14 @@
 {
-  "version": "0.5.39",
+  "version": "0.5.40",
   "url": "https://github.com/yoshifumi-tsubomoto/manabiba/blob/main/guide/03-koushin.md",
   "history": [
+    {
+      "version": "0.5.40",
+      "date": "2026-12-23",
+      "notes": [
+        "振り返りの「授業はわかったか」などの短い答えの行を、文章の答えと同じくらいの大きさにしました（ノート・生徒のホーム・評価の画面）"
+      ]
+    },
     {
       "version": "0.5.39",
       "date": "2026-12-23",

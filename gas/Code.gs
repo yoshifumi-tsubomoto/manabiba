@@ -15,7 +15,7 @@
  */
 
 const APP_NAME = 'マナビバ';
-const APP_VERSION = '0.5.39';
+const APP_VERSION = '0.5.40';
 // 新しい版のお知らせ：公開している版の情報（{ version, url, history: [{ version, date, notes }] }）。先生の画面が読んで、今の版より新しければ知らせる
 const VERSION_URL = 'https://yoshifumi-tsubomoto.github.io/manabiba/version.json';
 
@@ -5210,8 +5210,9 @@ function reflectFill_(sl, W, H, title, qa, day) {
   };
   if (top.length) { // 短い答えは、質問（色つき）と答えを横に並べる
     const parts = top.map(function (x) { return [x.q + '：', x.a]; }), str = parts.map(function (p) { return p.join(''); }).join('　　');
-    const n = lines(str, 13), h = n * 16.5 + 15;
-    const tx = sl.insertTextBox(str, m, y, W - m * 2, h).getText(); tx.getTextStyle().setFontSize(13).setBold(false).setForegroundColor('#222222');
+    let ts = 20; while (ts > 13 && lines(str, ts) > 2) ts--; // 2行までに入る、いちばん大きな字
+    const h = lines(str, ts) * ts * 1.27 + 15;
+    const tx = sl.insertTextBox(str, m, y, W - m * 2, h).getText(); tx.getTextStyle().setFontSize(ts).setBold(false).setForegroundColor('#222222');
     let pos = 0; parts.forEach(function (p) { tx.getRange(pos, pos + p[0].length).getTextStyle().setForegroundColor('#1d6a85'); if (p[1]) tx.getRange(pos + p[0].length, pos + p[0].length + p[1].length).getTextStyle().setBold(true); pos += p[0].length + p[1].length + 2; });
     y += h;
   }
