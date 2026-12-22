@@ -138,6 +138,8 @@
   var LSKEY = 'mnb1:' + "sensei@example.invalid" + ':';
   function lsGet(k) { try { var v = localStorage.getItem(LSKEY + k); return v ? JSON.parse(v) : null; } catch (e) { return null; } }
   function lsPut(k, o) { try { localStorage.setItem(LSKEY + k, JSON.stringify(o)); } catch (e) {} }
+  /* 振り返り（フォームの答え）：質問と答え。生徒のホームと、評価の画面で使う */
+  function rfQa(r) { return '<dl class="rfqa">' + (r.qa || []).map(function (x) { return '<dt>' + esc(x.q) + '</dt><dd>' + esc(x.a) + '</dd>'; }).join('') + '</dl>'; }
   function boot(key, fn, first, again) {
     var old = lsGet(key), shown = false;
     if (old) try { first(old, true); shown = true; } catch (e) { shown = false; }
@@ -808,6 +810,9 @@
   .notehost.frozen .inkbar,.notehost.frozen .inkstage,.inkwrap.frozen .inkbar,.inkwrap.frozen .inkstage{pointer-events:none;opacity:.8}
   .nvown{background:var(--accent);color:var(--accent-ink);font-weight:700;font-size:17px;padding:8px 16px}
   .newver{position:relative;border:1px solid #e8a33d;background:#fffaf0;color:#3a2a10;border-radius:12px;padding:10px 40px 10px 14px}.newver .nvh{margin-top:6px}.newver ul{margin:2px 0 0;padding-left:1.4em}.newver p{margin:8px 0 0}.newver .nvx{position:absolute;top:6px;right:8px;border:0;background:none;font-size:16px;cursor:pointer;color:inherit}
+  .rfb{background:var(--surface);border:1px solid var(--line);border-left:5px solid var(--accent);border-radius:12px;padding:10px 14px;margin-bottom:12px}.rfb[hidden]{display:none}.rfb h2{margin:0;font-size:17px}
+  .rfqa{margin:6px 0 0}.rfqa dt{font-size:13px;font-weight:700;color:var(--muted);margin-top:6px}.rfqa dd{margin:1px 0 0;white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.6}
+  .rfd{flex-basis:100%;min-width:0;font-size:14px}.rfd .btn{margin-top:8px}.rfd summary{cursor:pointer;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--muted)}.rfside{max-height:260px;overflow:auto;border:1px solid var(--line);border-radius:8px;padding:6px 10px}
   .notehost{background:var(--surface);border:1px solid var(--line);border-radius:12px;overflow:hidden;margin-bottom:12px}.notehost[hidden]{display:none}
   .nvbar{display:flex;gap:8px;align-items:center;padding:8px 12px;border-bottom:1px solid var(--line);flex-wrap:wrap}
   .nvbar h2{margin:0;font-size:16px;flex:1;min-width:10em}
@@ -1539,7 +1544,7 @@
 
 
   <div class="wrap" id="teachView" style="max-width:none">
-    <div class="bar"><span class="app">マナビバ</span><span class="role r-t">教師用</span><span class="muted small">バージョン 0.5.36</span><span class="muted small" style="margin-left:auto">sensei@example.invalid</span></div>
+    <div class="bar"><span class="app">マナビバ</span><span class="role r-t">教師用</span><span class="muted small">バージョン 0.5.37</span><span class="muted small" style="margin-left:auto">sensei@example.invalid</span></div>
     <div id="tnav"></div>
     <div class="newver" id="newVer" hidden></div>
     <div class="subtabs" id="subtabs" hidden></div>
@@ -1551,7 +1556,7 @@
   var INIT_TAB = "";
   /* 新しい版のお知らせ：公開している版の情報を読み、今の版より新しければ授業の画面の上に出す（失敗したら何も出さない。✕で閉じると、次の版まで出さない） */
   (function () {
-    var url = '', cur = "0.5.36";
+    var url = '', cur = "0.5.37";
     function newer(a, b) { var x = String(a).split('.').map(Number), y = String(b).split('.').map(Number); for (var i = 0; i < 3; i++) { if ((x[i] || 0) !== (y[i] || 0)) return (x[i] || 0) > (y[i] || 0); } return false; }
     if (!url || !window.fetch) return;
     setTimeout(function () { // 開く速さに響かないよう、少したってから
@@ -3491,11 +3496,11 @@
       '<label class="small"><b>マナビバ手書きのURL</b>（ほかのスライドに手で書くアプリ。入れると、生徒のホームにリンクが出ます）<br><input id="rlInk" type="url" style="width:100%" placeholder="https://script.google.com/a/macros/…/exec" value="' + esc(T.rl.ink || '') + '"></label>' +
       '<div class="bar" style="margin-top:10px"><button class="btn pri" data-rlsave="1">保存</button></div></div>';
   }
-  /* 振り返りの答えを、生徒のノートの最後に自動で入れる */
+  /* 振り返りの答えを、生徒のホームとノートに自動で入れる */
   function reflectAutoBox() {
     if (!T.ra) { T.ra = 'loading'; call('api_reflectAuto').then(function (r) { T.ra = r; render(); }).catch(function (err) { T.ra = { on: false, err: err.message }; render(); }); }
     var r = T.ra === 'loading' ? null : T.ra;
-    return '<div class="rabox"><b>答えを生徒のノートに入れる</b> ' + hint('生徒がフォームを出すと、その生徒のノートのいちばん最後に「第○時 振り返り（日付）」のページを足し、質問と答えを書きます。書き直して出し直したときは、同じページを直します。フォームで「メールアドレスを収集する」をオンにしておいてください。これまでの回答は入れません。') + '<br>' +
+    return '<div class="rabox"><b>答えをマナビバに入れる</b>（生徒のホーム・ノート・評価の画面） ' + hint('生徒がフォームを出すと、答えが、その生徒のホーム（今日のノートのすぐ下・これまでの授業）と、評価の画面のノートの横に出ます。ノートのスライドにも、その日のページのすぐ後ろに「第○時 振り返り（日付）」のページを足します。教室の画面には出ません。フォームで「回答の編集を許可する」をオンにすると、生徒のホームに「書き直す」が出ます。書き直して出し直したときは、同じページを直します。フォームで「メールアドレスを収集する」をオンにしておいてください。これまでの回答は入れません。') + '<br>' +
       (!r ? '<span class="muted small">読み込んでいます…</span>' : r.noAuth ? '<div class="warnbox small">まだ権限がありません。Apps Script エディタで関数「authorize」を選んで「実行」し、許可してから、この画面を開き直してください。</div>' : r.on
         ? '<span class="pill p-ok">入れています</span> <span class="small">' + esc(r.title || '') + '</span>' + (r.mail === false ? ' <span class="pill p-warn">このフォームはメールアドレスを集めていません</span>' : '') + ' <button class="btn small" data-raoff="1">やめる</button>'
         : '<input id="raUrl" type="url" style="width:60%" placeholder="フォームの編集画面のURL（https://docs.google.com/forms/d/…/edit）"> <button class="btn small pri" data-raon="1">入れるようにする</button>' +

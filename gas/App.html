@@ -114,6 +114,8 @@
   var LSKEY = 'mnb1:' + <?!= JSON.stringify((data.me && data.me.email) || '') ?> + ':';
   function lsGet(k) { try { var v = localStorage.getItem(LSKEY + k); return v ? JSON.parse(v) : null; } catch (e) { return null; } }
   function lsPut(k, o) { try { localStorage.setItem(LSKEY + k, JSON.stringify(o)); } catch (e) {} }
+  /* 振り返り（フォームの答え）：質問と答え。生徒のホームと、評価の画面で使う */
+  function rfQa(r) { return '<dl class="rfqa">' + (r.qa || []).map(function (x) { return '<dt>' + esc(x.q) + '</dt><dd>' + esc(x.a) + '</dd>'; }).join('') + '</dl>'; }
   function boot(key, fn, first, again) {
     var old = lsGet(key), shown = false;
     if (old) try { first(old, true); shown = true; } catch (e) { shown = false; }
@@ -784,6 +786,9 @@
   .notehost.frozen .inkbar,.notehost.frozen .inkstage,.inkwrap.frozen .inkbar,.inkwrap.frozen .inkstage{pointer-events:none;opacity:.8}
   .nvown{background:var(--accent);color:var(--accent-ink);font-weight:700;font-size:17px;padding:8px 16px}
   .newver{position:relative;border:1px solid #e8a33d;background:#fffaf0;color:#3a2a10;border-radius:12px;padding:10px 40px 10px 14px}.newver .nvh{margin-top:6px}.newver ul{margin:2px 0 0;padding-left:1.4em}.newver p{margin:8px 0 0}.newver .nvx{position:absolute;top:6px;right:8px;border:0;background:none;font-size:16px;cursor:pointer;color:inherit}
+  .rfb{background:var(--surface);border:1px solid var(--line);border-left:5px solid var(--accent);border-radius:12px;padding:10px 14px;margin-bottom:12px}.rfb[hidden]{display:none}.rfb h2{margin:0;font-size:17px}
+  .rfqa{margin:6px 0 0}.rfqa dt{font-size:13px;font-weight:700;color:var(--muted);margin-top:6px}.rfqa dd{margin:1px 0 0;white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.6}
+  .rfd{flex-basis:100%;min-width:0;font-size:14px}.rfd .btn{margin-top:8px}.rfd summary{cursor:pointer;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--muted)}.rfside{max-height:260px;overflow:auto;border:1px solid var(--line);border-radius:8px;padding:6px 10px}
   .notehost{background:var(--surface);border:1px solid var(--line);border-radius:12px;overflow:hidden;margin-bottom:12px}.notehost[hidden]{display:none}
   .nvbar{display:flex;gap:8px;align-items:center;padding:8px 12px;border-bottom:1px solid var(--line);flex-wrap:wrap}
   .nvbar h2{margin:0;font-size:16px;flex:1;min-width:10em}
@@ -1685,6 +1690,7 @@
     </div>
     <div id="confirmBox"></div>
     <div class="notehost" id="noteHost" hidden></div>
+    <div class="rfb" id="rfToday" hidden></div>
     <div class="panel" id="today"><span class="muted">読み込んでいます…</span></div>
     <div class="panel grp" id="grpPanel" hidden></div>
     <div class="panel newpg" id="newPg" hidden></div>
@@ -1715,7 +1721,7 @@
     var apply = function (b) {
       H = b.home; MKS = b.marks || {}; GP = b.group || null; if (GP && GP.act) gactApply(GP.act); renderGroup(); if (typeof shelfRender === 'function') shelfRender();
       HW = (b.hw || []).map(function (x) { x.hw = true; x.goal = x.content; return x; });
-      render(); renderHw();
+      render(); renderHw(); if (H.rfPast) rfLoad();
     };
     var cached = !H && lsGet('sb');
     (H ? call('api_studentBoot').then(function (b) { lsPut('sb', b); apply(b); return b; }) : boot('sb', 'api_studentBoot', apply)).then(function () {
@@ -1799,6 +1805,23 @@
       NV.data = undefined; call('api_inkData', lid, v.pageId).then(function (d) { if (NV.v === v) NV.data = d; }).catch(function () {});
     })
       .catch(function (err) { if (NV.lid !== lid) return; NV.err = err.message; noteView(); });
+  }
+  /* 振り返り：今日の分は今日のノートのすぐ下、前の授業の分は「これまでの授業」の各回に出す */
+  var RFP = null, RFAT = null;
+  function rfEdit(r) { return !VIEWONLY && /^https:\/\/docs\.google\.com\//.test(r.edit || '') ? ' <a class="btn small" href="' + esc(r.edit) + '" target="_blank">書き直す</a>' : ''; }
+  function rfToday() {
+    var b = $('rfToday'), L = H && H.today && H.rfToday || []; b.hidden = !L.length;
+    b.innerHTML = L.length ? '<h2>📝 今日の振り返り</h2>' + L.map(function (r) { return '<div class="small muted" style="margin-top:4px">' + esc(r.at) + ' に出しました' + rfEdit(r) + '</div>' + rfQa(r); }).join('') : '';
+  }
+  function rfPast(l) {
+    return (RFP && RFP[l.id] || []).map(function (r) {
+      return '<details class="rfd"><summary>📝 振り返り（' + esc(r.at) + '） ' + esc(((r.qa || [])[0] || {}).a || '') + '</summary>' + rfQa(r) + rfEdit(r) + '</details>';
+    }).join('');
+  }
+  function rfLoad() { // 前の授業の分・フォームを出したあとの新しい分
+    call('api_myReflections').then(function (m) {
+      RFP = m; if (H.today) H.rfToday = m[H.today.id] || []; render();
+    }).catch(function () {});
   }
   function noteView() {
     var h = $('noteHost'), t = H && H.today;
@@ -2052,7 +2075,7 @@
       (K.subs.length ? '<div class="kmmini">' + K.subs.map(function (s) { var st = ST[s.st] || ST.todo; return '<div class="kmsub' + (String(K.today || '').split(',').indexOf(s.id) >= 0 ? ' today' : '') + '" style="--sc:' + st[1] + '"><div class="kmttl">' + esc(s.t) + '</div><span class="kmstat">' + st[0] + '</span></div>'; }).join('') + '</div>' : '') + '</div>';
   }
   function render() {
-    renderKmap();
+    renderKmap(); rfToday();
     var t = H.today;
     if (!t) {
       $('today').innerHTML = '<h2>今日の授業</h2><p class="muted">今は授業が始まっていません。先生が授業を開始すると、ここに今日の授業カードが出ます。</p>' +
@@ -2068,7 +2091,7 @@
            : '<button class="act main" data-submit="' + t.id + '"' + (t.hasPage ? '' : ' aria-disabled="true"') + '><b>提出する</b><span>今日のページを画像にして提出</span></button>') +
         '<button class="act" data-photo="' + t.id + '"><b>写真で提出</b><span>紙のノートを撮影（10枚まで）</span></button>' +
         (t.hasPage ? '<button class="act" data-addpg="' + t.id + '"><b>ページを足す</b><span>形を選んで、今日のページの続きに足す（10枚まで）</span></button>' : '') +
-        (t.reflect && H.reflectUrl ? '<a class="act" href="' + esc(H.reflectUrl) + '" target="_blank"><b>振り返り</b><span>フォームを開く</span></a>' : '') +
+        (t.reflect && H.reflectUrl ? '<a class="act" href="' + esc(H.reflectUrl) + '" target="_blank"><b>' + ((H.rfToday || []).length ? '✓ 振り返り' : '振り返り') + '</b><span>' + ((H.rfToday || []).length ? '出しました。答えは「今日の振り返り」に出ています' : 'フォームを開く') + '</span></a>' : '') +
         (H.reflectView ? '<a class="act" href="' + esc(H.reflectView) + '" target="_blank"><b>みんなの振り返り</b><span>友だちの振り返りを読む</span></a>' : '') +
         '<button class="act" data-gal="1"><b>みんなのノート</b><span>' + galLabel() + '</span></button>' +
         '<button class="act' + (P.hand ? ' done' : '') + '" data-hand="1"><b>' + (P.hand ? '✋ 発表したい（先生に届いています）' : '発表したい') + '</b><span>' + (P.hand ? '押すと取り消します' : '先生に知らせます。先生が選ぶと、みんなの画面に自分のノートが映ります') + '</span></button>' +
@@ -2166,7 +2189,7 @@
                : '<span class="pill p-ng">未提出</span>') +
         (l.hasPage ? '<button class="btn small" data-submit="' + l.id + '">' + (l.sub ? '出し直す' : '今から提出') + '</button>' : '') +
         '<button class="btn small" data-photo="' + l.id + '">写真で</button>' +
-        (l.noteUrl ? '<a class="btn small" href="' + esc(l.noteUrl) + '" target="_blank">ページを開く</a>' : '') + wordsShow(l.words) + '</div>';
+        (l.noteUrl ? '<a class="btn small" href="' + esc(l.noteUrl) + '" target="_blank">ページを開く</a>' : '') + wordsShow(l.words) + rfPast(l) + '</div>';
   }
   function showConfirm() {
     if (!C) { $('confirmBox').innerHTML = ''; return; }
@@ -2650,7 +2673,7 @@
     var wantMemos = !!(GP && GP.hasUnit);
     GMPOLL = true;
     call('api_studentTick', wantMemos).then(function (r) {
-      GMPOLL = false; toiSetList(r.tois !== undefined ? r.tois : (r.toi ? [r.toi] : [])); if (r.act) gactApply(r.act); if (r.help !== undefined && !HELP.busy && HELP.on !== r.help) { HELP.on = r.help; helpRender(); } if (r.qs) qsSet(r.qs); if (r.exp !== undefined) exSet(r.exp);
+      GMPOLL = false; if (r.rfAt !== undefined) { if (RFAT !== null && r.rfAt && r.rfAt !== RFAT) rfLoad(); RFAT = r.rfAt; } toiSetList(r.tois !== undefined ? r.tois : (r.toi ? [r.toi] : [])); if (r.act) gactApply(r.act); if (r.help !== undefined && !HELP.busy && HELP.on !== r.help) { HELP.on = r.help; helpRender(); } if (r.qs) qsSet(r.qs); if (r.exp !== undefined) exSet(r.exp);
       if (wantMemos && r.memos && JSON.stringify(r.memos) !== JSON.stringify(GP.memos)) { GP.memos = r.memos; renderMemos(); }
     }).catch(function () { GMPOLL = false; });
   }
@@ -6263,11 +6286,11 @@
       '<label class="small"><b>マナビバ手書きのURL</b>（ほかのスライドに手で書くアプリ。入れると、生徒のホームにリンクが出ます）<br><input id="rlInk" type="url" style="width:100%" placeholder="https://script.google.com/a/macros/…/exec" value="' + esc(T.rl.ink || '') + '"></label>' +
       '<div class="bar" style="margin-top:10px"><button class="btn pri" data-rlsave="1">保存</button></div></div>';
   }
-  /* 振り返りの答えを、生徒のノートの最後に自動で入れる */
+  /* 振り返りの答えを、生徒のホームとノートに自動で入れる */
   function reflectAutoBox() {
     if (!T.ra) { T.ra = 'loading'; call('api_reflectAuto').then(function (r) { T.ra = r; render(); }).catch(function (err) { T.ra = { on: false, err: err.message }; render(); }); }
     var r = T.ra === 'loading' ? null : T.ra;
-    return '<div class="rabox"><b>答えを生徒のノートに入れる</b> ' + hint('生徒がフォームを出すと、その生徒のノートのいちばん最後に「第○時 振り返り（日付）」のページを足し、質問と答えを書きます。書き直して出し直したときは、同じページを直します。フォームで「メールアドレスを収集する」をオンにしておいてください。これまでの回答は入れません。') + '<br>' +
+    return '<div class="rabox"><b>答えをマナビバに入れる</b>（生徒のホーム・ノート・評価の画面） ' + hint('生徒がフォームを出すと、答えが、その生徒のホーム（今日のノートのすぐ下・これまでの授業）と、評価の画面のノートの横に出ます。ノートのスライドにも、その日のページのすぐ後ろに「第○時 振り返り（日付）」のページを足します。教室の画面には出ません。フォームで「回答の編集を許可する」をオンにすると、生徒のホームに「書き直す」が出ます。書き直して出し直したときは、同じページを直します。フォームで「メールアドレスを収集する」をオンにしておいてください。これまでの回答は入れません。') + '<br>' +
       (!r ? '<span class="muted small">読み込んでいます…</span>' : r.noAuth ? '<div class="warnbox small">まだ権限がありません。Apps Script エディタで関数「authorize」を選んで「実行」し、許可してから、この画面を開き直してください。</div>' : r.on
         ? '<span class="pill p-ok">入れています</span> <span class="small">' + esc(r.title || '') + '</span>' + (r.mail === false ? ' <span class="pill p-warn">このフォームはメールアドレスを集めていません</span>' : '') + ' <button class="btn small" data-raoff="1">やめる</button>'
         : '<input id="raUrl" type="url" style="width:60%" placeholder="フォームの編集画面のURL（https://docs.google.com/forms/d/…/edit）"> <button class="btn small pri" data-raon="1">入れるようにする</button>' +
@@ -7635,6 +7658,7 @@
       rate: E.S.map(function (x, k) { return rateRow(r, k, true); }).join('') + (nS() > 1 ? '<div><b>合計 ' + (done(r) ? totalOf(r) : '—') + ' / ' + maxTotal() + '点</b></div>' : ''),
       exempt: '<div><button class="btn small' + (r.exempt ? ' pri' : '') + '" data-exempt="' + esc(r.email) + '" title="欠席などで成績に入れない">免除</button></div>',
       mark: '<div class="bar"><button class="btn" data-evmark="' + esc(r.email) + '">✎ 書き込む</button>' + (evHasMark(r.email) ? '<span class="small" style="color:var(--warn)">書き込みあり</span>' : '') + '</div>',
+      rf: E.D.rows.some(function (x) { return (x.rf || []).length; }) ? '<div class="small muted">📝 振り返り</div>' + ((r.rf || []).length ? '<div class="rfside">' + r.rf.map(function (x) { return '<div class="small muted">' + esc(x.at) + '</div>' + rfQa(x); }).join('') + '</div>' : '<div class="small">まだ出していません</div>') : '',
       words: E.wd ? '<div class="small muted">言葉のスタンプ</div>' + wordChips(E.wd.words, E.wd.map[r.email], 'evw', r.email) : '',
       save: '<div class="small muted">保存状態 <span class="sv" data-sv="' + esc(r.email) + '"></span></div>',
       nav: '<div class="arrows"><span></span><button class="btn" data-nav="-1">↑ 前の人</button><span></span><button class="btn" data-adj="-1">← 1つ下げる</button><button class="btn" data-nav="1">↓ 次の人</button><button class="btn" data-adj="1">→ 1つ上げる</button></div>',
@@ -7643,7 +7667,7 @@
     return '<div class="viewer">' + bigBox(r) + '<div class="side">' + sideOrder().map(function (id) { return B[id] ? '<div class="blk" data-blk="' + id + '"><span class="grip" draggable="true" data-grip="' + id + '" title="つかんで動かす">⠿</span>' + B[id] + '</div>' : ''; }).join('') + '</div></div>';
   }
   /* 右側の部品の並び。新しく増えた部品は、決まった位置に入れる */
-  var SIDE_DEF = ['info', 'prog', 'name', 'rate', 'exempt', 'mark', 'words', 'save', 'nav', 'keys'];
+  var SIDE_DEF = ['info', 'prog', 'name', 'rate', 'exempt', 'mark', 'rf', 'words', 'save', 'nav', 'keys'];
   function sideOrder() {
     var o = []; try { o = JSON.parse(localStorage.getItem('manabiba_side') || '[]'); } catch (e) {}
     o = o.filter(function (x) { return SIDE_DEF.indexOf(x) >= 0; });

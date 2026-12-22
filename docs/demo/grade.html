@@ -138,6 +138,8 @@
   var LSKEY = 'mnb1:' + "sensei@example.invalid" + ':';
   function lsGet(k) { try { var v = localStorage.getItem(LSKEY + k); return v ? JSON.parse(v) : null; } catch (e) { return null; } }
   function lsPut(k, o) { try { localStorage.setItem(LSKEY + k, JSON.stringify(o)); } catch (e) {} }
+  /* 振り返り（フォームの答え）：質問と答え。生徒のホームと、評価の画面で使う */
+  function rfQa(r) { return '<dl class="rfqa">' + (r.qa || []).map(function (x) { return '<dt>' + esc(x.q) + '</dt><dd>' + esc(x.a) + '</dd>'; }).join('') + '</dl>'; }
   function boot(key, fn, first, again) {
     var old = lsGet(key), shown = false;
     if (old) try { first(old, true); shown = true; } catch (e) { shown = false; }
@@ -808,6 +810,9 @@
   .notehost.frozen .inkbar,.notehost.frozen .inkstage,.inkwrap.frozen .inkbar,.inkwrap.frozen .inkstage{pointer-events:none;opacity:.8}
   .nvown{background:var(--accent);color:var(--accent-ink);font-weight:700;font-size:17px;padding:8px 16px}
   .newver{position:relative;border:1px solid #e8a33d;background:#fffaf0;color:#3a2a10;border-radius:12px;padding:10px 40px 10px 14px}.newver .nvh{margin-top:6px}.newver ul{margin:2px 0 0;padding-left:1.4em}.newver p{margin:8px 0 0}.newver .nvx{position:absolute;top:6px;right:8px;border:0;background:none;font-size:16px;cursor:pointer;color:inherit}
+  .rfb{background:var(--surface);border:1px solid var(--line);border-left:5px solid var(--accent);border-radius:12px;padding:10px 14px;margin-bottom:12px}.rfb[hidden]{display:none}.rfb h2{margin:0;font-size:17px}
+  .rfqa{margin:6px 0 0}.rfqa dt{font-size:13px;font-weight:700;color:var(--muted);margin-top:6px}.rfqa dd{margin:1px 0 0;white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.6}
+  .rfd{flex-basis:100%;min-width:0;font-size:14px}.rfd .btn{margin-top:8px}.rfd summary{cursor:pointer;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--muted)}.rfside{max-height:260px;overflow:auto;border:1px solid var(--line);border-radius:8px;padding:6px 10px}
   .notehost{background:var(--surface);border:1px solid var(--line);border-radius:12px;overflow:hidden;margin-bottom:12px}.notehost[hidden]{display:none}
   .nvbar{display:flex;gap:8px;align-items:center;padding:8px 12px;border-bottom:1px solid var(--line);flex-wrap:wrap}
   .nvbar h2{margin:0;font-size:16px;flex:1;min-width:10em}

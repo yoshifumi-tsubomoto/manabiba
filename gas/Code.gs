@@ -15,7 +15,7 @@
  */
 
 const APP_NAME = 'マナビバ';
-const APP_VERSION = '0.5.36';
+const APP_VERSION = '0.5.37';
 // 新しい版のお知らせ：公開している版の情報（{ version, url, history: [{ version, date, notes }] }）。先生の画面が読んで、今の版より新しければ知らせる
 const VERSION_URL = 'https://yoshifumi-tsubomoto.github.io/manabiba/version.json';
 
@@ -299,7 +299,7 @@ function api_teacherLinks() {
  * シートはすべて1行目が見出し。読み書きは見出し名で行い、列の並びには依存しない。
  * ===================================================================== */
 
-const SCHEMA_VERSION = 31; // 31：「答えの絵」シート、問い・答えに「絵」（問いに絵でも答えられる） // 30：「実験」「実験データ」シート（班で実験データを入れ、クラスのグラフに重ねる） // 29：「質問」シート（質問の流れ） // 28：「資料」シート（資料置き場） // 27：授業記録・授業の予定に「小課題ID」（課題の地図とつなぐ） // 26：「課題の地図」シート // 25：問いに「場面の列」、答えに「場面」（気づきを集める） // 24：座席表に「教室」（教室ごとの机の並び） // 23：班に「席」、「座席表」シート（理科室の班の机の並び） // 22：「問い」「答え」シート（問いかけ） // 21：「班の共有」シート // 20：「班」「班のスライド」「班メモ」シート // 19：授業記録に「点検」 // 18：「督促」シート // 17：「宿題の非表示」シート // 16：提出に「動画ID」 // 15：授業記録に「宿題の形」「宿題のページ」 // 14：「手書き」シート // 13：「授業の予定」シート // 12：「ものさし」シート、評価に「選択」、授業記録に「ものさし」 // 11：授業記録に「配る予定」 // 10：「書き込み」「スタンプ図形」シート  // 8：宿題に遅れ受付・遅れ減点 9：「ひとこと」シート（言葉のスタンプ）  // 2：テンプレートに「サムネイルID」「分類」 3：「お気に入り」「並び順」 4：単元に「教科」 5：「交流」シート 6：授業記録に「種類」（家庭学習） 7：宿題（授業記録に宿題ID・内容・返し方・段階・成績・観点）
+const SCHEMA_VERSION = 32; // 32：「振り返り」シート（フォームの答え。生徒のホームと評価の画面に出す） // 31：「答えの絵」シート、問い・答えに「絵」（問いに絵でも答えられる） // 30：「実験」「実験データ」シート（班で実験データを入れ、クラスのグラフに重ねる） // 29：「質問」シート（質問の流れ） // 28：「資料」シート（資料置き場） // 27：授業記録・授業の予定に「小課題ID」（課題の地図とつなぐ） // 26：「課題の地図」シート // 25：問いに「場面の列」、答えに「場面」（気づきを集める） // 24：座席表に「教室」（教室ごとの机の並び） // 23：班に「席」、「座席表」シート（理科室の班の机の並び） // 22：「問い」「答え」シート（問いかけ） // 21：「班の共有」シート // 20：「班」「班のスライド」「班メモ」シート // 19：授業記録に「点検」 // 18：「督促」シート // 17：「宿題の非表示」シート // 16：提出に「動画ID」 // 15：授業記録に「宿題の形」「宿題のページ」 // 14：「手書き」シート // 13：「授業の予定」シート // 12：「ものさし」シート、評価に「選択」、授業記録に「ものさし」 // 11：授業記録に「配る予定」 // 10：「書き込み」「スタンプ図形」シート  // 8：宿題に遅れ受付・遅れ減点 9：「ひとこと」シート（言葉のスタンプ）  // 2：テンプレートに「サムネイルID」「分類」 3：「お気に入り」「並び順」 4：単元に「教科」 5：「交流」シート 6：授業記録に「種類」（家庭学習） 7：宿題（授業記録に宿題ID・内容・返し方・段階・成績・観点）
 
 /** シートの定義（実装設計書「データ：シートごとの列の定義」と合わせる） */
 const SHEETS = {
@@ -341,6 +341,7 @@ const SHEETS = {
   '班メモ': ['メモID', 'クラス', '単元ID', '班', 'メールアドレス', '文面', '声', '日時'],
   '問い': ['問いID', 'クラス', '並び', '場面', '文', '答え方', '選択肢', '根拠', '理由必須', '名前', '前の問いID', '状態', '作成日時', '送った日時', 'まとめ', '場面の列', '絵'],
   '答えの絵': ['答えID', '問いID', 'メールアドレス', '絵', '日時'], // 答え・付箋に描いた小さな絵（線の記録。答えとは別に置き、見る分だけ読む）
+  '振り返り': ['回答ID', '授業ID', 'メールアドレス', '日時', '答え', '直すURL'], // 振り返りのフォームの答え（答え：[{q,a}] の JSON）
   '答え': ['答えID', '問いID', 'メールアドレス', '選択', '根拠', '理由', 'ノート', '日時', '場面', '絵'],
   '班の共有': ['共有ID', 'クラス', '単元ID', '班', '種類', 'ファイルID', '小さな画像', 'メールアドレス', '日時']
 };
@@ -2643,7 +2644,7 @@ function api_studentBoot() {
   const me = requireStudent_(true);
   if (me.student.checker) checkerEnsure_(me);
   return cachedBoot_('sb_' + me.email, function () {
-    return withTables_(['授業記録', '課題', '単元', 'ノート', 'ノートページ', '提出', 'ひとこと', '評価', '督促', '宿題の非表示', '書き込み', '手書き', '班', '班のスライド', '班メモ', '課題の地図'], function () {
+    return withTables_(['授業記録', '課題', '単元', 'ノート', 'ノートページ', '提出', 'ひとこと', '評価', '督促', '宿題の非表示', '書き込み', '手書き', '班', '班のスライド', '班メモ', '課題の地図', '振り返り'], function () {
       let group = null; try { group = groupView_(me); } catch (e) { group = null; }
       return { home: api_studentHome(), hw: api_myHomework(), marks: api_myMarks(), group: group };
     });
@@ -2675,7 +2676,8 @@ function api_studentHome() {
   // 家庭学習は、その生徒がページを足したものだけ
   const past = L.filter(function (l) { return (!today || l.id !== today.id) && !l.hw && (!l.home || pages[l.id]); }).map(view);
   let kmap = null; try { kmap = kmapForStudent_(cls); } catch (e) { kmap = null; }
-  return { today: today, past: past, kmap: kmap, reflectUrl: getSetting_('振り返りのURL') || '', reflectView: getSetting_('振り返りを見るURL') || '', inkApp: getSetting_('マナビバ手書きのURL') || '' };
+  const rf = reflectOf_(me); // 今日の分だけ渡す。前の授業の分は、あとから api_myReflections で読む
+  return { today: today, past: past, kmap: kmap, rfToday: today ? rf[today.id] || [] : [], rfPast: Object.keys(rf).filter(function (k) { return !today || k !== today.id; }).length, reflectUrl: getSetting_('振り返りのURL') || '', reflectView: getSetting_('振り返りを見るURL') || '', inkApp: getSetting_('マナビバ手書きのURL') || '' };
 }
 
 /**
@@ -2848,20 +2850,27 @@ function api_addMyPage(lessonId, templateId) {
   return { url: slideUrl_(sp.fileId, sl.getObjectId()), count: sp.pages.length + 1 };
 }
 
-/** 提出するページ：その日のページから、次の授業のページの手前まで（最大10枚） */
+/** ノートの全ページ：{ ids, rf: { ページID: 振り返りの回答ID } }（スピーカーノートのしるしで見分ける） */
+function noteSlides_(fileId) {
+  const L = Slides.Presentations.get(fileId, { fields: 'slides(objectId,slideProperties/notesPage/pageElements/shape/text/textElements/textRun/content)' }).slides || [];
+  const rf = {};
+  L.forEach(function (s) { const m = JSON.stringify(s.slideProperties || '').match(/mnb-reflect:([^"\\\s]+)/); if (m) rf[s.objectId] = m[1]; });
+  return { ids: L.map(function (s) { return s.objectId; }), rf: rf };
+}
+/** 提出するページ：その日のページから、次の授業のページの手前まで（最大10枚）。振り返りのページは入れない（教室の画面に映さないため） */
 function submitPages_(email, lessonId) {
   const mine = readTable_('ノートページ').filter(function (r) { return String(r['メールアドレス']).toLowerCase() === email; });
   const row = mine.filter(function (r) { return r['授業ID'] === lessonId; })[0];
   if (!row) throw new Error('この授業のページがノートにありません。先生に知らせてください。');
   const others = {};
   mine.forEach(function (r) { if (r['授業ID'] !== lessonId) others[r['ページID']] = 1; });
-  const slides = Slides.Presentations.get(row['ファイルID'], { fields: 'slides.objectId' }).slides || [];
-  const ids = slides.map(function (s) { return s.objectId; });
+  const N = noteSlides_(row['ファイルID']), ids = N.ids;
   const start = ids.indexOf(row['ページID']);
   if (start < 0) throw new Error('今日のページが見つかりません。ページを消していないか確かめてください。');
   const out = [];
   for (let i = start; i < ids.length && out.length < MAX_PAGES; i++) {
     if (i > start && others[ids[i]]) break;
+    if (N.rf[ids[i]]) continue;
     out.push(ids[i]);
   }
   return { fileId: row['ファイルID'], pages: out };
@@ -3089,6 +3098,7 @@ function api_evalList(lessonId, kanten) {
   const guess = Number(Object.keys(mx).sort(function (a, b) { return mx[b] - mx[a]; })[0]) || 0;
   const S = scalesByIds_(effScaleIds_(lesson, guess));
   const nudge = lesson.hw ? nudgesOf_(lessonId) : {};
+  const rf = {}; if (!lesson.hw) reflectRows_().forEach(function (r) { if (r.lid === lessonId) (rf[r.email] = rf[r.email] || []).push({ at: r.when, qa: r.qa }); });
   const rows = classStudents_(lesson.cls).map(function (s) {
     const sub = subs[s.email], e = ev[s.email];
     const evAt = e && e['更新日時'] ? new Date(e['更新日時']).getTime() : 0;
@@ -3099,7 +3109,7 @@ function api_evalList(lessonId, kanten) {
       score: e && e['得点'] !== '' ? Number(e['得点']) : null, max: e ? Number(e['満点']) || null : null,
       method: e ? String(e['方式'] || '') : '', binary: e ? String(e['二分法'] || '') : '', seq: e ? Number(e['更新番号']) || 0 : 0,
       resubAfterEval: !!(sub && e && evAt && sub.at.getTime() > evAt),
-      nudge: nudge[s.email] || null,
+      nudge: nudge[s.email] || null, rf: rf[s.email] || [],
       sel: selOf_(e, S)
     };
   });
@@ -5070,10 +5080,11 @@ function api_devSubmitHomework(lessonId, rate) {
   return n;
 }
 
-/* ===================== 振り返りのフォーム → 生徒のノートの最後に入れる ===================== */
+/* ===================== 振り返りのフォーム → 生徒のノートに入れる ===================== */
 /*
  * 先生が「入れる」を押すと、振り返りのフォームが送信されたときに onReflectSubmit が動く（先生のアカウントで）。
- * 送った生徒のその日の授業（なければ、そのクラスの最後の授業）の単元のノートの最後に「振り返り」のページを足す。
+ * 答えは「振り返り」シートに残し（生徒のホーム・評価の画面に出す）、その日の授業（なければ、そのクラスの最後の授業）のページのすぐ後ろに「振り返り」のページを足す。
+ * 振り返りのページは提出するページに数えない（submitPages_）ので、教室の画面には出ない。
  * 同じ回答を直して出し直したときは、同じページを書き直す（スピーカーノートに回答IDを残す）。
  */
 const REFLECT_HANDLER = 'onReflectSubmit';
@@ -5118,30 +5129,68 @@ function onReflectSubmit(e) {
     let a = ir.getResponse(); if (Array.isArray(a)) a = a.map(function (x) { return Array.isArray(x) ? x.join('・') : x; }).join('、');
     return { q: ir.getItem().getTitle(), a: String(a == null ? '' : a) };
   }).filter(function (x) { return x.a !== ''; });
-  reflectToNote_(email, res.getTimestamp() || new Date(), qa, res.getId());
+  // フォームで「回答の編集を許可する」がオンのときだけ、書き直すためのURLも残す
+  let edit = ''; try { if (e.source && e.source.canEditResponse()) edit = String(res.getEditResponseUrl() || ''); } catch (er) {}
+  reflectToNote_(email, res.getTimestamp() || new Date(), qa, res.getId(), edit);
 }
-/** 振り返りの答えを、その生徒のノートの最後に入れる。返す：{ fileId, pageId } か null（入れる先がない） */
-function reflectToNote_(email, at, qa, respId) {
+/** 振り返りの答えを「振り返り」シートに残し、その生徒のノートの、その日のページのすぐ後ろに入れる。返す：{ lessonId, fileId, pageId } か null（入れる先がない） */
+function reflectToNote_(email, at, qa, respId, editUrl) {
+  migrate_(); // 版を上げたあと、まだだれも画面を開いていないとき
   const st = findStudentByEmail_(email);
   if (!st) return null; // 名簿にない人（先生のテストなど）
   const cls = classLabel_(st);
   const L = lessons_().filter(function (l) { return l.cls === cls && !l.hw && !l.home; });
-  const today = L.filter(function (l) { return sameDay_(l.date, at); }).sort(function (a, b) { return b.date - a.date || b.n - a.n; })[0];
-  const last = today || L.sort(function (a, b) { return b.date - a.date; })[0];
+  // 出し直しは、はじめに出した授業のまま（翌日に直しても、次の授業に移さない）
+  const old = readTable_('振り返り').filter(function (r) { return String(r['回答ID']) === respId; })[0];
+  const kept = old && L.filter(function (l) { return l.id === old['授業ID']; })[0];
+  const same = L.filter(function (l) { return sameDay_(l.date, at); }).sort(function (a, b) { return b.date - a.date || b.n - a.n; })[0];
+  const last = kept || same || L.sort(function (a, b) { return b.date - a.date; })[0];
   if (!last) return null;
+  // 先に文字で残す（生徒のホームには、これがすぐ出る）。40人が一度に出しても取りこぼさないよう、順番が来るまで待つ
+  const row = { '回答ID': respId, '授業ID': last.id, 'メールアドレス': email, '日時': at, '答え': JSON.stringify(qa), '直すURL': editUrl || '' };
+  for (let i = 0; ; i++) {
+    try { withLock_(function () { upsert_('振り返り', ['回答ID'], row); }); break; } catch (e) { if (i >= 5) throw e; Utilities.sleep(500 + Math.random() * 1500); }
+  }
+  try { CacheService.getScriptCache().put('rf_' + email, String(Date.now()), 21600); } catch (e) {}
   const note = readTable_('ノート').filter(function (r) { return r['単元ID'] === last.unitId && String(r['メールアドレス']).toLowerCase() === email; })[0];
-  if (!note) return null;
-  const title = (today ? '第' + today.n + '時 ' : '') + '振り返り（' + Utilities.formatDate(at, 'Asia/Tokyo', 'M/d') + '）';
-  const tag = 'mnb-reflect:' + respId;
-  // 生徒ごとにノートが別なので、ロックはかけない（40人が一度に出しても待たせない）
-  const pres = SlidesApp.openById(note['ファイルID']);
-  let sl = pres.getSlides().filter(function (x) { try { return x.getNotesPage().getSpeakerNotesShape().getText().asString().indexOf(tag) >= 0; } catch (er) { return false; } })[0];
+  if (!note) return { lessonId: last.id };
+  const title = (kept || same ? '第' + last.n + '時 ' : '') + '振り返り（' + Utilities.formatDate(at, 'Asia/Tokyo', 'M/d') + '）';
+  // 生徒ごとにノートが別なので、ロックはかけない
+  const fileId = note['ファイルID'], N = noteSlides_(fileId), have = N.ids.filter(function (id) { return N.rf[id] === respId; })[0];
+  const pres = SlidesApp.openById(fileId);
+  let sl = have ? pres.getSlideById(have) : null;
   if (sl) sl.getPageElements().forEach(function (pe) { pe.remove(); });
-  else { sl = pres.appendSlide(SlidesApp.PredefinedLayout.BLANK); sl.getNotesPage().getSpeakerNotesShape().getText().setText(tag); }
+  else {
+    // 置く場所：その授業のページの続き（次の授業のページの手前）。その授業のページがなければ、いちばん最後
+    const mine = readTable_('ノートページ').filter(function (r) { return String(r['メールアドレス']).toLowerCase() === email && r['ファイルID'] === fileId; });
+    const pg = mine.filter(function (r) { return r['授業ID'] === last.id; })[0], others = {};
+    mine.forEach(function (r) { if (r['授業ID'] !== last.id) others[r['ページID']] = 1; });
+    let to = pg ? N.ids.indexOf(pg['ページID']) : -1;
+    if (to >= 0) { to++; while (to < N.ids.length && !others[N.ids[to]]) to++; }
+    sl = to >= 0 ? pres.insertSlide(to, SlidesApp.PredefinedLayout.BLANK) : pres.appendSlide(SlidesApp.PredefinedLayout.BLANK);
+    sl.getNotesPage().getSpeakerNotesShape().getText().setText('mnb-reflect:' + respId);
+  }
   reflectFill_(sl, pres.getPageWidth(), pres.getPageHeight(), title, qa);
+  const pageId = sl.getObjectId();
   pres.saveAndClose();
-  return { fileId: note['ファイルID'], pageId: sl.getObjectId() };
+  return { lessonId: last.id, fileId: fileId, pageId: pageId };
 }
+/** 「振り返り」シートの全部：[{ id, lid, email, at, when, qa, edit }]（古い順） */
+function reflectRows_() {
+  let R = []; try { R = readTable_('振り返り'); } catch (e) { return []; }
+  return R.map(function (r) {
+    const d = r['日時'] instanceof Date ? r['日時'] : new Date(r['日時']); let qa = []; try { qa = JSON.parse(r['答え']) || []; } catch (e) {}
+    return { id: String(r['回答ID']), lid: String(r['授業ID']), email: String(r['メールアドレス']).toLowerCase(), at: d.getTime() || 0, when: d.getTime() ? Utilities.formatDate(d, 'Asia/Tokyo', 'M/d H:mm') : '', qa: qa, edit: String(r['直すURL'] || '') };
+  }).sort(function (a, b) { return a.at - b.at; });
+}
+/** その生徒の振り返り（授業ID → 並び）。直すURLは本人にだけ渡す（「生徒として見る」では渡さない） */
+function reflectOf_(me) {
+  const out = {};
+  reflectRows_().forEach(function (r) { if (r.email === me.email) (out[r.lid] = out[r.lid] || []).push({ at: r.when, qa: r.qa, edit: me.viewer ? '' : r.edit }); });
+  return out;
+}
+/** 生徒：自分の振り返り（全部の授業の分） */
+function api_myReflections() { return reflectOf_(requireStudent_(true)); }
 function reflectFill_(sl, W, H, title, qa) {
   const m = 28, t = sl.insertTextBox(title, m, m * 0.6, W - m * 2, 40);
   t.getText().getTextStyle().setFontSize(24).setBold(true).setForegroundColor('#1d6a85');
@@ -6054,6 +6103,7 @@ function api_studentTick(wantMemos) {
   out.help = helpGet_(classLabel_(me.student)).some(function (x) { return x.e === me.email; });
   try { out.qs = qForStudent_(me); } catch (e) {}
   try { out.exp = expNow_(classLabel_(me.student)); } catch (e) {}
+  out.rfAt = CacheService.getScriptCache().get('rf_' + me.email) || ''; // 振り返りが届いた時刻（変わったら画面が読み直す）
   if (wantMemos) { const g = myGroup_(me); out.memos = g && g.unit ? groupMemos_(g, me) : []; }
   return out;
 }
