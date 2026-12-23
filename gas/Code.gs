@@ -15,7 +15,7 @@
  */
 
 const APP_NAME = 'マナビバ';
-const APP_VERSION = '0.5.42';
+const APP_VERSION = '0.5.43';
 // 新しい版のお知らせ：公開している版の情報（{ version, url, history: [{ version, date, notes }] }）。先生の画面が読んで、今の版より新しければ知らせる
 const VERSION_URL = 'https://yoshifumi-tsubomoto.github.io/manabiba/version.json';
 
@@ -297,7 +297,7 @@ function api_teacherLinks() {
  * シートはすべて1行目が見出し。読み書きは見出し名で行い、列の並びには依存しない。
  * ===================================================================== */
 
-const SCHEMA_VERSION = 32; // 32：「振り返り」シート（フォームの答え。生徒のホームと評価の画面に出す） // 31：「答えの絵」シート、問い・答えに「絵」（問いに絵でも答えられる） // 30：「実験」「実験データ」シート（班で実験データを入れ、クラスのグラフに重ねる） // 29：「質問」シート（質問の流れ） // 28：「資料」シート（資料置き場） // 27：授業記録・授業の予定に「小課題ID」（課題の地図とつなぐ） // 26：「課題の地図」シート // 25：問いに「場面の列」、答えに「場面」（気づきを集める） // 24：座席表に「教室」（教室ごとの机の並び） // 23：班に「席」、「座席表」シート（理科室の班の机の並び） // 22：「問い」「答え」シート（問いかけ） // 21：「班の共有」シート // 20：「班」「班のスライド」「班メモ」シート // 19：授業記録に「点検」 // 18：「督促」シート // 17：「宿題の非表示」シート // 16：提出に「動画ID」 // 15：授業記録に「宿題の形」「宿題のページ」 // 14：「手書き」シート // 13：「授業の予定」シート // 12：「ものさし」シート、評価に「選択」、授業記録に「ものさし」 // 11：授業記録に「配る予定」 // 10：「書き込み」「スタンプ図形」シート  // 8：宿題に遅れ受付・遅れ減点 9：「ひとこと」シート（言葉のスタンプ）  // 2：テンプレートに「サムネイルID」「分類」 3：「お気に入り」「並び順」 4：単元に「教科」 5：「交流」シート 6：授業記録に「種類」（家庭学習） 7：宿題（授業記録に宿題ID・内容・返し方・段階・成績・観点）
+const SCHEMA_VERSION = 33; // 33：「消した問い」「消した答え」「消した答えの絵」シート（ごみ箱。30日で消える） // 32：「振り返り」シート（フォームの答え。生徒のホームと評価の画面に出す） // 31：「答えの絵」シート、問い・答えに「絵」（問いに絵でも答えられる） // 30：「実験」「実験データ」シート（班で実験データを入れ、クラスのグラフに重ねる） // 29：「質問」シート（質問の流れ） // 28：「資料」シート（資料置き場） // 27：授業記録・授業の予定に「小課題ID」（課題の地図とつなぐ） // 26：「課題の地図」シート // 25：問いに「場面の列」、答えに「場面」（気づきを集める） // 24：座席表に「教室」（教室ごとの机の並び） // 23：班に「席」、「座席表」シート（理科室の班の机の並び） // 22：「問い」「答え」シート（問いかけ） // 21：「班の共有」シート // 20：「班」「班のスライド」「班メモ」シート // 19：授業記録に「点検」 // 18：「督促」シート // 17：「宿題の非表示」シート // 16：提出に「動画ID」 // 15：授業記録に「宿題の形」「宿題のページ」 // 14：「手書き」シート // 13：「授業の予定」シート // 12：「ものさし」シート、評価に「選択」、授業記録に「ものさし」 // 11：授業記録に「配る予定」 // 10：「書き込み」「スタンプ図形」シート  // 8：宿題に遅れ受付・遅れ減点 9：「ひとこと」シート（言葉のスタンプ）  // 2：テンプレートに「サムネイルID」「分類」 3：「お気に入り」「並び順」 4：単元に「教科」 5：「交流」シート 6：授業記録に「種類」（家庭学習） 7：宿題（授業記録に宿題ID・内容・返し方・段階・成績・観点）
 
 /** シートの定義（実装設計書「データ：シートごとの列の定義」と合わせる） */
 const SHEETS = {
@@ -341,6 +341,10 @@ const SHEETS = {
   '答えの絵': ['答えID', '問いID', 'メールアドレス', '絵', '日時'], // 答え・付箋に描いた小さな絵（線の記録。答えとは別に置き、見る分だけ読む）
   '振り返り': ['回答ID', '授業ID', 'メールアドレス', '日時', '答え', '直すURL'], // 振り返りのフォームの答え（答え：[{q,a}] の JSON）
   '答え': ['答えID', '問いID', 'メールアドレス', '選択', '根拠', '理由', 'ノート', '日時', '場面', '絵'],
+  // ごみ箱：消した問いを、答えごとここへ移す（もとのシートからはなくなるので、ほかの画面には出ない）
+  '消した問い': ['問いID', 'クラス', '並び', '場面', '文', '答え方', '選択肢', '根拠', '理由必須', '名前', '前の問いID', '状態', '作成日時', '送った日時', 'まとめ', '場面の列', '絵', '消した日時'],
+  '消した答え': ['答えID', '問いID', 'メールアドレス', '選択', '根拠', '理由', 'ノート', '日時', '場面', '絵', '消した日時'],
+  '消した答えの絵': ['答えID', '問いID', 'メールアドレス', '絵', '日時', '消した日時'],
   '班の共有': ['共有ID', 'クラス', '単元ID', '班', '種類', 'ファイルID', '小さな画像', 'メールアドレス', '日時']
 };
 
@@ -468,13 +472,18 @@ function cachedBoot_(key, fn) {
   return data;
 }
 
+/** 書いたままの文字で残す：スプレッドシートは「1/2」を日付に、「100%」を数に、「=」で始まる文字を式に変えてしまうので、頭に ' を付けて渡す（' は残らない） */
+const TEXT_COLS = ['文', '理由', '文面', '言葉', '理由メモ', '内容', '課題', '名称', '名前', 'メモ', '場面', '横軸', '縦軸', '横の単位', '縦の単位'];
+function cellText_(v) { return typeof v === 'string' && v !== '' ? "'" + v : v; }
+function cell_(h, v) { return typeof v === 'string' && (/^[=+]/.test(v) || TEXT_COLS.indexOf(h) >= 0) ? cellText_(v) : v; }
+
 /** 見出しに合わせて行を追加する（見出しに無い項目は無視する） */
 function appendRows_(name, objs) {
   TBL_MEMO_ = null;
   if (!objs.length) return;
   const sh = sheet_(name);
   const head = sh.getRange(1, 1, 1, sh.getLastColumn()).getValues()[0].map(String);
-  const rows = objs.map(function (o) { return head.map(function (h) { return o[h] === undefined ? '' : o[h]; }); });
+  const rows = objs.map(function (o) { return head.map(function (h) { return o[h] === undefined ? '' : cell_(h, o[h]); }); });
   sh.getRange(sh.getLastRow() + 1, 1, rows.length, head.length).setValues(rows);
 }
 
@@ -491,7 +500,7 @@ function updateOnly_(name, keys, obj) {
   const idx = keys.map(function (k) { return head.indexOf(k); });
   for (let r = 1; r < values.length; r++) {
     if (idx.every(function (c, i) { return String(values[r][c]) === String(obj[keys[i]]); })) {
-      const row = head.map(function (h, c) { return obj[h] === undefined ? values[r][c] : obj[h]; });
+      const row = head.map(function (h, c) { return cell_(h, obj[h] === undefined ? values[r][c] : obj[h]); });
       sh.getRange(r + 1, 1, 1, head.length).setValues([row]);
       return true;
     }
@@ -506,7 +515,7 @@ function upsert_(name, keys, obj) {
   const idx = keys.map(function (k) { return head.indexOf(k); });
   for (let r = 1; r < values.length; r++) {
     if (idx.every(function (c, i) { return String(values[r][c]) === String(obj[keys[i]]); })) {
-      const row = head.map(function (h, c) { return obj[h] === undefined ? values[r][c] : obj[h]; });
+      const row = head.map(function (h, c) { return cell_(h, obj[h] === undefined ? values[r][c] : obj[h]); });
       sh.getRange(r + 1, 1, 1, head.length).setValues([row]);
       return 'updated';
     }
@@ -5435,7 +5444,10 @@ function kmapClean_(m) {
   const tsub = String((m.today && m.today.sub) || '').split(',').filter(function (id) { return ids[id]; }); // 今日の小課題：いくつでも（「,」でつなぐ）
   const today = tsub.length && day(m.today.day) ? { sub: tsub.join(','), day: day(m.today.day) } : null;
   const hist = (Array.isArray(m.hist) ? m.hist : []).filter(function (h) { return h && ids[h.sub] && day(h.day); }).slice(-60).map(function (h) { return { sub: h.sub, day: h.day }; });
-  return { center: String(m.center || '').trim().slice(0, 200), subs: subs, today: today, hist: hist };
+  const seen = {}, links = (Array.isArray(m.links) ? m.links : []).filter(function (l) { // 小課題どうしの矢印 { a: から, b: へ }。1組に1本
+    if (!l || !ids[l.a] || !ids[l.b] || l.a === l.b) return false; const k = [l.a, l.b].sort().join('|'); if (seen[k]) return false; seen[k] = 1; return true;
+  }).slice(0, 60).map(function (l) { return { a: String(l.a), b: String(l.b) }; });
+  return { center: String(m.center || '').trim().slice(0, 200), subs: subs, links: links, today: today, hist: hist };
 }
 /** 先生：課題の地図を開く。返す：{ unit, map, sources:[{ id, text, type, count }]（このクラスに送った文字・気づきの問い） } */
 function api_kmapGet(cls) {
@@ -5484,7 +5496,7 @@ function kmapForStudent_(cls) {
   const m = kmapRead_(cls, unit.id); if (!m.center && !m.subs.length) return null;
   const today = Utilities.formatDate(new Date(), 'Asia/Tokyo', 'yyyy-MM-dd');
   const lt = lessons_().filter(function (l) { return l.cls === cls && l.unitId === unit.id && !l.hw && !l.home && Utilities.formatDate(l.date, 'Asia/Tokyo', 'yyyy-MM-dd') === today; }).map(function (l) { return l.kmSub || kmapMatch_(cls, unit.id, l.goal); }).filter(String).pop(); // 今日の授業がつながっている小課題
-  return { unitName: unit.name, center: m.center, subs: m.subs.map(function (x) { return { id: x.id, t: x.t, st: x.st }; }), today: lt || (m.today && m.today.day === today ? m.today.sub : '') };
+  return { unitName: unit.name, center: m.center, subs: m.subs.map(function (x) { return { id: x.id, t: x.t, st: x.st }; }), links: m.links || [], today: lt || (m.today && m.today.day === today ? m.today.sub : '') };
 }
 /** その授業で使う単元：今日の授業、なければいちばん新しい授業の単元 */
 function currentUnit_(cls) {
@@ -5940,7 +5952,64 @@ function api_toiSave(q) {
 /** 先生：授業の予定の問いを消す・並べ替える */
 function api_toiDelete(id) {
   requireTeacher_();
-  withLock_(function () { const sh = sheet_('問い'), r = readTable_('問い').filter(function (x) { return x['問いID'] === id && !x['クラス']; })[0]; if (r) sh.deleteRow(r._row); });
+  withLock_(function () { if (readTable_('問い').some(function (x) { return x['問いID'] === id && !x['クラス']; })) toiMove_(id, true); });
+  return true;
+}
+/* ごみ箱：消した問いと答えを、別のシートへ移す。TOI_KEEP 日たつと消える */
+const TOI_KEEP = 30, TOI_TRASH = [['答えの絵', '消した答えの絵'], ['答え', '消した答え'], ['問い', '消した問い']];
+/** 問いIDの行を、ごみ箱へ移す（del）／もとに戻す。必ずロックの中で呼ぶ。先に写して確定させてから、もとの行を消す（途中で止まっても失わない） */
+function toiMove_(id, del) {
+  TBL_MEMO_ = null;
+  const now = new Date(), T = del ? TOI_TRASH : TOI_TRASH.map(function (x) { return [x[1], x[0]]; });
+  const L = T.map(function (x) { return { from: x[0], to: x[1], rows: readTable_(x[0]).filter(function (r) { return r['問いID'] === id; }) }; });
+  L.forEach(function (x) {
+    if (!x.rows.length) return;
+    const key = SHEETS[x.to][0], have = {}; readTable_(x.to).forEach(function (r) { if (r['問いID'] === id) have[r[key]] = 1; }); // 前に途中で止まったときの、二重を防ぐ
+    const sh = sheet_(x.to), head = sh.getRange(1, 1, 1, sh.getLastColumn()).getValues()[0].map(String);
+    const V = x.rows.filter(function (r) { return !have[r[key]]; }).map(function (r) {
+      const o = Object.assign({}, r); if (del) o['消した日時'] = now; else if (x.to === '問い' && o['クラス']) o['状態'] = '終了'; // 戻した問いは、受付を終えた状態にする
+      return head.map(function (h) { return o[h] === undefined ? '' : cellText_(o[h]); });
+    });
+    if (V.length) sh.getRange(sh.getLastRow() + 1, 1, V.length, head.length).setValues(V);
+  });
+  SpreadsheetApp.flush();
+  L.forEach(function (x) { dropRows_(x.from, x.rows.map(function (r) { return r._row; })); });
+  TBL_MEMO_ = null;
+}
+/** 行を消す（続いた行はまとめて）。「答え」は行を詰めずに空にする：同じときに答えを直している生徒の行が、ずれないように */
+function dropRows_(name, rows) {
+  const sh = sheet_(name), G = []; rows.slice().sort(function (a, b) { return b - a; }).forEach(function (n) { const g = G[G.length - 1]; if (g && g[0] === n + 1) { g[0] = n; g[1]++; } else G.push([n, 1]); });
+  const w = sh.getLastColumn(), max = sh.getMaxRows();
+  G.forEach(function (g) { if (name === '答え' || g[1] >= max - 1) sh.getRange(g[0], 1, g[1], w).clearContent(); else sh.deleteRows(g[0], g[1]); });
+}
+/** 期限のすぎたものを、ごみ箱から完全に消す（1日に1回だけ見る） */
+function toiPurgeOld_() {
+  const c = CacheService.getScriptCache(); if (c.get('toiPurge')) return; c.put('toiPurge', '1', 21600);
+  try {
+    const lim = Date.now() - TOI_KEEP * 86400000, old = function (r) { return r['消した日時'] instanceof Date && r['消した日時'].getTime() < lim; };
+    if (!TOI_TRASH.some(function (x) { return readTable_(x[1]).some(old); })) return;
+    withLock_(function () { TOI_TRASH.forEach(function (x) { dropRows_(x[1], readTable_(x[1]).filter(old).map(function (r) { return r._row; })); }); });
+  } catch (e) { console.warn('ごみ箱の整理：' + e.message); }
+}
+/** 先生：このクラスの消した問いと、消した予定の問い（新しい順）。返す：[{ id, text, plan, obs, count, draws, at, left: あと何日 }] */
+function api_toiTrash(cls) {
+  requireTeacher_(); toiPurgeOld_();
+  const Q = readTable_('消した問い').filter(function (r) { return !r['クラス'] || String(r['クラス']) === String(cls); }); if (!Q.length) return [];
+  const n = {}, d = {}; readTable_('消した答え').forEach(function (a) { n[a['問いID']] = (n[a['問いID']] || 0) + 1; if (a['絵']) d[a['問いID']] = (d[a['問いID']] || 0) + 1; });
+  return Q.map(function (r) {
+    const id = r['問いID'], at = r['消した日時'] instanceof Date ? r['消した日時'].getTime() : 0;
+    return { id: id, text: String(r['文'] || ''), plan: !r['クラス'], obs: r['答え方'] === 'obs', count: n[id] || 0, draws: d[id] || 0, sentAt: r['送った日時'] instanceof Date ? r['送った日時'].getTime() : 0, at: at, left: Math.max(0, Math.ceil((at + TOI_KEEP * 86400000 - Date.now()) / 86400000)) };
+  }).sort(function (a, b) { return b.at - a.at; });
+}
+/** 先生：消した問いを、答えごと元に戻す（受付は終えた状態） */
+function api_toiRestore(id) {
+  requireTeacher_();
+  return withLock_(function () { if (!readTable_('消した問い').some(function (r) { return r['問いID'] === id; })) throw new Error('この問いは、もうごみ箱にありません。'); toiMove_(id, false); return true; });
+}
+/** 先生：ごみ箱から今すぐ完全に消す（もとに戻せない） */
+function api_toiPurge(id) {
+  requireTeacher_();
+  withLock_(function () { TOI_TRASH.forEach(function (x) { dropRows_(x[1], readTable_(x[1]).filter(function (r) { return r['問いID'] === id; }).map(function (r) { return r._row; })); }); });
   return true;
 }
 /** 送った問いを消す前に、消えるものを数える。返す：{ id, text, obs, open: 受付中か, count: 答え・付箋, draws: 答えの絵 } か null（もうない） */
@@ -5951,7 +6020,7 @@ function api_toiDeleteInfo(id) {
   return { id: id, text: String(r['文'] || ''), obs: r['答え方'] === 'obs', open: r['状態'] === '受付中', count: readTable_('答え').filter(function (a) { return a['問いID'] === id; }).length, draws: draws };
 }
 /**
- * 送った問いを、答え・付箋・答えの絵ごと消す（もとに戻せない）。
+ * 送った問いを、答え・付箋・答えの絵ごと「消した問い」へ移す（30日のあいだは api_toiRestore で戻せる）。
  * shown：先生に見せた { count, open }。順番待ちの中で数え直し、違っていたら消さずに { changed: true, info } を返す。
  */
 function api_toiDeleteSent(id, shown) {
@@ -5961,9 +6030,7 @@ function api_toiDeleteSent(id, shown) {
     const now = api_toiDeleteInfo(id); if (!now) return { done: true };
     if (now.count !== shown.count || now.open !== !!shown.open) return { changed: true, info: now };
     const cls = String(readTable_('問い').filter(function (x) { return x['問いID'] === id; })[0]['クラス']);
-    deleteWhere_('答え', function (a) { return a['問いID'] === id; });
-    try { deleteWhere_('答えの絵', function (a) { return a['問いID'] === id; }); } catch (e) {}
-    deleteWhere_('問い', function (x) { return x['問いID'] === id; });
+    toiMove_(id, true);
     return { done: true, cls: cls };
   });
   if (res.cls) toiEdit_(res.cls, function (L) { return L.filter(function (v) { return v.id !== id; }); });
@@ -6316,7 +6383,7 @@ function ansHead_() {
   const sh = sheet_('答え'); h = sh.getRange(1, 1, 1, sh.getLastColumn()).getValues()[0].map(String); c.put(k, JSON.stringify(h), 21600); return h;
 }
 function ansAppend_(o) { // 行を足すところだけ順番待ちをする（同時に足すと上書きし合うため）。待つのは1行足す間だけなので短い
-  const head = ansHead_(), row = head.map(function (k) { return o[k] === undefined ? '' : o[k]; }), lock = LockService.getScriptLock();
+  const head = ansHead_(), row = head.map(function (k) { return o[k] === undefined ? '' : cell_(k, o[k]); }), lock = LockService.getScriptLock();
   if (!lock.tryLock(25000)) throw new Error('混み合っています。少し待ってからもう一度押してください。');
   try { sheet_('答え').appendRow(row); SpreadsheetApp.flush(); } finally { lock.releaseLock(); }
   TBL_MEMO_ = null;
@@ -6326,7 +6393,7 @@ function ansRowOf_(aid) {
   const f = sh.getRange(2, head.indexOf('答えID') + 1, n, 1).createTextFinder(aid).matchEntireCell(true).findNext(); return f ? f.getRow() : 0;
 }
 function ansGet_(row) { const head = ansHead_(), v = sheet_('答え').getRange(row, 1, 1, head.length).getValues()[0], o = {}; head.forEach(function (h, i) { o[h] = v[i]; }); return o; }
-function ansSet_(row, o) { const head = ansHead_(), sh = sheet_('答え'); Object.keys(o).forEach(function (k) { const c = head.indexOf(k); if (c >= 0 && k !== '答えID') sh.getRange(row, c + 1).setValue(o[k]); }); TBL_MEMO_ = null; }
+function ansSet_(row, o) { const head = ansHead_(), sh = sheet_('答え'); Object.keys(o).forEach(function (k) { const c = head.indexOf(k); if (c >= 0 && k !== '答えID') sh.getRange(row, c + 1).setValue(cell_(k, o[k])); }); TBL_MEMO_ = null; }
 /** 生徒：班のノートのページで、ほかの人が今書いているものを見る（数秒ごとに呼ぶ）。
  *  known：{ メールアドレス: 前に受け取った更新時刻 }、rev：前に受け取ったスライドの版。
  *  返す：{ rev, img（スライドが変わったときだけ）, others: { メール: { at, pasted, d（変わったときだけ） } } } */

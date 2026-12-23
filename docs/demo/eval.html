@@ -7,7 +7,7 @@
   var NG = '体験版では、この操作はできません（見本のデータは変わりません）';
   // 書いたものの保存など、よく使う操作は「できたこと」にする（画面の中だけ。保存はしない）
   var OK = { api_inkSave: function () { return Date.now(); }, api_inkPaste: function () { var v = FX.api_noteView; return { img: v ? v[0][1].img : '' }; },
-    api_toiDeleteInfo: function (id) { var q = ((pick('api_toiInit', []) || {}).sent || []).filter(function (x) { return x.id === id; })[0]; return q ? { id: id, text: q.text, obs: q.type === 'obs', open: q.state === '受付中', count: q.count, draws: 0 } : null; } };
+    api_toiDeleteInfo: function (id) { var q = ((pick('api_toiInit', []) || {}).sent || []).filter(function (x) { return x.id === id; })[0]; return q ? { id: id, text: q.text, obs: q.type === 'obs', open: q.state === '受付中', count: q.count, draws: 0 } : null; }, api_toiTrash: function () { return []; } };
   function pick(fn, args) {
     var l = FX[fn]; if (!l || !l.length) return undefined;
     var a = JSON.stringify(args); for (var i = 0; i < l.length; i++) if (JSON.stringify(l[i][0]) === a) return l[i][1];
@@ -142,6 +142,34 @@
   /* 振り返り（フォームの答え）：質問と答え。生徒のホームと、評価の画面で使う */
   function rfShort(x) { return x.q.length <= 14 && x.a.length <= 12 && x.a.indexOf('\n') < 0; } // 日付・時限・5段階などは、1行にまとめる
   function rfIsHead(x) { return rfShort(x) && /^(月日|日付|日にち|時限|校時)$/.test(x.q.trim()); } // 見出しと同じ行に出す
+  /* 課題の地図：小課題どうしの矢印。カードの上を通らないよう、すき間を通して引く（先生の画面と生徒のホームで使う） */
+  function kmArrows(box, links, hit) {
+    var svg = box.querySelector('svg.kmarr'); if (!svg) return; if (!links || !links.length) { svg.innerHTML = ''; return; }
+    var R = box.getBoundingClientRect(), P = {}, tops = [];
+    [].forEach.call(box.querySelectorAll('.kmsub[data-kid]'), function (el) { var b = el.getBoundingClientRect(), t = Math.round(b.top - R.top); P[el.dataset.kid] = { l: b.left - R.left, r: b.right - R.left, t: t, b: b.bottom - R.top, x: (b.left + b.right) / 2 - R.left }; if (tops.indexOf(t) < 0) tops.push(t); });
+    tops.sort(function (a, b) { return a - b; }); var row = function (p) { return tops.indexOf(p.t); }, G = 18, col = '#7a4fb5', mid = box.id + 'Hd';
+    var path = function (L) { // 角を丸めた折れ線
+      L = L.filter(function (p, i) { return !i || Math.abs(p[0] - L[i - 1][0]) > .5 || Math.abs(p[1] - L[i - 1][1]) > .5; });
+      return L.map(function (p, i) {
+        if (!i) return 'M' + p[0] + ' ' + p[1]; if (i === L.length - 1) return 'L' + p[0] + ' ' + p[1];
+        var q = L[i - 1], n = L[i + 1], d1 = Math.hypot(p[0] - q[0], p[1] - q[1]), d2 = Math.hypot(n[0] - p[0], n[1] - p[1]), c = Math.min(8, d1 / 2, d2 / 2);
+        return 'L' + (p[0] - (p[0] - q[0]) / d1 * c) + ' ' + (p[1] - (p[1] - q[1]) / d1 * c) + ' Q' + p[0] + ' ' + p[1] + ' ' + (p[0] + (n[0] - p[0]) / d2 * c) + ' ' + (p[1] + (n[1] - p[1]) / d2 * c);
+      }).join(' ');
+    };
+    svg.innerHTML = '<defs><marker id="' + mid + '" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="11" markerHeight="11" markerUnits="userSpaceOnUse" orient="auto"><path d="M0 0L10 5L0 10z" fill="' + col + '"/></marker></defs>' + links.map(function (k, i) {
+      var a = P[k.a], b = P[k.b]; if (!a || !b) return ''; var ra = row(a), rb = row(b), lane = (i % 3 - 1) * 5, L, gap = Math.abs(a.r < b.l ? b.l - a.r : a.l - b.r);
+      if (ra === rb && gap < 60) { var y = Math.min(a.b, b.b) - 24 + lane * 2; L = a.r < b.l ? [[a.r, y], [b.l, y]] : [[a.l, y], [b.r, y]]; }
+      else {
+        var up = rb < ra, x1 = a.x + 18 + lane * 2, x2 = b.x - 18 + lane * 2; if (Math.abs(x1 - x2) < 60 && Math.abs(ra - rb) === 1) x2 = x1;
+        var ya = up ? a.t : a.b, g1 = up ? a.t - G + lane : a.b + G + lane, down = rb > ra, yb = down ? b.t : b.b, g2 = down ? b.t - G + lane : b.b + G + lane;
+        L = [[x1, ya], [x1, g1]];
+        if (ra !== rb && Math.abs(ra - rb) > 1) { var cx = b.l - G + lane; if (cx < 3) cx = b.r + G + lane; L.push([cx, g1], [cx, g2]); L.push([x2, g2]); } else L.push([x2, g1]);
+        L.push([x2, yb]);
+      }
+      var d = path(L);
+      return '<path d="' + d + '" fill="none" stroke="' + col + '" stroke-width="2.5" marker-end="url(#' + mid + ')"/>' + (hit ? '<path class="kmhit" data-kmcut="' + esc(k.a) + ':' + esc(k.b) + '" d="' + d + '" fill="none" stroke="transparent" stroke-width="16"><title>押すと、このつながりを消します</title></path>' : '');
+    }).join('');
+  }
   function rfMd(a) { var m = String(a).trim().match(/^\d{4}-(\d{1,2})-(\d{1,2})$/); return m ? +m[1] + '/' + +m[2] : a; } // 日付の答えは 12/19 の形で
   function rfHead(r) { return (r.qa || []).filter(rfIsHead).map(function (x) { return '<span class="rfh">' + esc(x.q) + ' <b>' + esc(rfMd(x.a)) + '</b></span>'; }).join(''); }
   function rfQa(r) {
@@ -801,7 +829,7 @@
   .pgsw{display:flex;gap:10px;align-items:center;margin:4px 0}.bbtn[disabled]{opacity:.4;cursor:default}
   .plist{display:flex;flex-direction:column;gap:4px;margin:6px 0}.prow{display:flex;gap:8px;align-items:center;padding:6px 8px;border:1px solid var(--line);border-radius:8px;background:var(--surface)}.prow.done{opacity:.6}.prow .t{flex:1}.pn2{font-weight:700;color:var(--muted);width:1.5em}
   .btn.bigbtn{font-size:17px;padding:12px 18px}
-  #tqDel{z-index:90}.tdbox{max-width:520px!important}.tdbox h2{margin:0}.tdq{border-left:4px solid var(--ng);background:var(--surface2);padding:8px 12px;border-radius:0 8px 8px 0;white-space:pre-wrap;max-height:30vh;overflow:auto;font-weight:700}.tdl{margin:4px 0 0;padding-left:1.4em}.tdng{margin:0;color:var(--ng);font-weight:700}.tdchk{display:flex;gap:10px;align-items:flex-start;padding:10px;border:1px solid var(--ng);border-radius:8px;cursor:pointer}.tdchk input{width:20px;height:20px;flex:none}.tdbar{justify-content:flex-end}.tdbar .btn:disabled{opacity:.4;cursor:not-allowed}.tdbar .btn:focus{outline:3px solid var(--accent,#1d6a86);outline-offset:2px}
+  #tqDel{z-index:90}.tdbox{max-width:520px!important}.tdbox h2{margin:0}.tdq{border-left:4px solid var(--ng);background:var(--surface2);padding:8px 12px;border-radius:0 8px 8px 0;white-space:pre-wrap;max-height:30vh;overflow:auto;font-weight:700}.tdl{margin:4px 0 0;padding-left:1.4em}.tdtr{border-top:1px solid var(--line);padding:10px 0;display:flex;gap:10px;align-items:center;flex-wrap:wrap}.tdtr>div{flex:1 1 260px}.tdbar{justify-content:flex-end}.tdbar .btn:disabled{opacity:.4;cursor:not-allowed}.tdbar .btn:focus{outline:3px solid var(--accent,#1d6a86);outline-offset:2px}
   .modal{position:fixed;inset:0;background:rgba(10,15,18,.55);z-index:40;display:grid;place-items:center;padding:16px}.modal .mbox{background:var(--surface);border-radius:14px;padding:16px;max-width:980px;width:100%;max-height:90vh;overflow:auto;display:flex;flex-direction:column;gap:10px}.modal .mbox>*{flex-shrink:0}.modal .seg button{padding:9px 18px;font-size:15px;font-weight:700}
   .big .pgarrow{position:absolute;left:50%;transform:translateX(-50%);z-index:3;min-width:160px;height:34px;border:0;border-radius:10px;background:rgba(27,42,50,.55);color:#fff;font:inherit;font-size:15px;font-weight:700;cursor:pointer;padding:0 16px}.big .pgarrow:hover{background:rgba(27,42,50,.8)}.big .pgarrow.u{top:48px}.big .pgarrow.d{bottom:6px}.big .pgno{position:absolute;bottom:8px;right:10px;z-index:3;background:rgba(27,42,50,.6);color:#fff;border-radius:999px;padding:2px 10px;font-size:13px}
   .blk{position:relative;padding-left:22px;border-top:3px solid transparent;border-bottom:3px solid transparent}.blk.dropb{border-top-color:var(--accent)}.blk.dropa{border-bottom-color:var(--accent)}.grip{position:absolute;left:0;top:2px;cursor:grab;color:var(--muted);opacity:.35;font-size:18px;line-height:1;user-select:none}.blk:hover .grip{opacity:1}
@@ -871,6 +899,12 @@
   .kmx{border:0;background:none;color:#999;cursor:pointer;font-size:16px}.kmacts{display:flex;gap:6px;align-items:center;flex-wrap:wrap}.kmtoday{color:#e07b24;font-size:13px}
   .kmsrcs,.kmcards{display:flex;flex-direction:column;gap:4px}.kmcards{max-height:46vh;overflow:auto;margin:6px 0}
   .kmn{display:block;border-left:5px solid var(--c);background:#fff;border-radius:6px;padding:4px 6px;font-size:13px;box-shadow:0 1px 2px rgba(0,0,0,.06)}.kmn button{border:0;background:none;color:#999;cursor:pointer;float:right}.kmn.used{opacity:.6}
+  #kmArea .kmsub{cursor:grab}#kmArea .kmsub{position:relative}#kmArea .kmttl,.kmghost .kmttl{cursor:text;padding-right:26px}.kmgrip{position:absolute;top:2px;right:2px;width:32px;height:32px;display:grid;place-items:center;cursor:grab;color:var(--muted);font-size:18px;line-height:1;touch-action:none}#kmArea .kmsub.kmhold{opacity:.35;outline:3px dashed var(--accent,#1d6a86);outline-offset:2px}.kmsub.kmghost{position:fixed;z-index:95;pointer-events:none;box-shadow:0 10px 28px rgba(0,0,0,.28);transform:rotate(1.5deg);margin:0;overflow:hidden;max-height:260px}body.kmdrag,body.kmdrag *{cursor:grabbing!important;user-select:none!important;-webkit-user-select:none!important}
+  svg.kmarr{position:absolute;inset:0;width:100%;height:100%;pointer-events:none;overflow:visible}.kmhit{pointer-events:stroke;cursor:pointer}.kmmap.haslnk{padding:12px 24px 40px}.haslnk .kmsubs,.kmmini.haslnk{gap:38px}
+  .kmlnk{display:flex;gap:4px;align-items:flex-start;font-size:13px;color:#6a3fa5}.kmlnk span{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.kmlnk button{border:0;background:none;color:#999;cursor:pointer;font-size:15px;line-height:1}
+  .kmlkbar{display:flex;gap:10px;align-items:center;flex-wrap:wrap;background:#efe7fa;color:#3d2466;border:2px solid #7a4fb5;border-radius:10px;padding:8px 12px;margin-bottom:8px;position:sticky;top:6px;z-index:6}.kmlkbar span{flex:1}#kmArea .kmsub.kmfrom{outline:4px solid #7a4fb5}#kmArea .kmsub.kmto,#kmArea .kmsub.kmto *{cursor:pointer}#kmArea .kmsub.kmto:hover{outline:4px dashed #7a4fb5}
+  .kmmini.haslnk{position:relative;padding:4px 20px 34px}
+  #kmArea .kmcards .kmn{cursor:grab;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}.kmn.kmnghost{position:fixed;z-index:95;pointer-events:none;box-shadow:0 8px 22px rgba(0,0,0,.3);transform:rotate(1.5deg);max-height:120px;overflow:hidden}.kmnghost b{display:inline-block;margin-left:6px;background:#1d6a86;color:#fff;border-radius:10px;padding:0 8px}.kndrag #kmArea .kmdrop{outline:4px solid #e07b24;outline-offset:1px;background:#fff4e8}
   .kmadd{border:2px dashed #b9c8cf;border-radius:10px;background:none;min-height:80px;cursor:pointer;color:#6b7b83;font:inherit}
   .kmside{display:flex;flex-direction:column;gap:10px}.kmbox{background:#fff;border:1px solid var(--line);border-radius:10px;padding:8px}.kmbox h4{margin:0 0 6px}.kmbox select{width:100%}
   .kmselbar{display:flex;gap:6px;align-items:center;flex-wrap:wrap}.kmselbar select{width:auto;max-width:140px}

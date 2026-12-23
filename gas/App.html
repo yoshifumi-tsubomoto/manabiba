@@ -117,6 +117,34 @@
   /* 振り返り（フォームの答え）：質問と答え。生徒のホームと、評価の画面で使う */
   function rfShort(x) { return x.q.length <= 14 && x.a.length <= 12 && x.a.indexOf('\n') < 0; } // 日付・時限・5段階などは、1行にまとめる
   function rfIsHead(x) { return rfShort(x) && /^(月日|日付|日にち|時限|校時)$/.test(x.q.trim()); } // 見出しと同じ行に出す
+  /* 課題の地図：小課題どうしの矢印。カードの上を通らないよう、すき間を通して引く（先生の画面と生徒のホームで使う） */
+  function kmArrows(box, links, hit) {
+    var svg = box.querySelector('svg.kmarr'); if (!svg) return; if (!links || !links.length) { svg.innerHTML = ''; return; }
+    var R = box.getBoundingClientRect(), P = {}, tops = [];
+    [].forEach.call(box.querySelectorAll('.kmsub[data-kid]'), function (el) { var b = el.getBoundingClientRect(), t = Math.round(b.top - R.top); P[el.dataset.kid] = { l: b.left - R.left, r: b.right - R.left, t: t, b: b.bottom - R.top, x: (b.left + b.right) / 2 - R.left }; if (tops.indexOf(t) < 0) tops.push(t); });
+    tops.sort(function (a, b) { return a - b; }); var row = function (p) { return tops.indexOf(p.t); }, G = 18, col = '#7a4fb5', mid = box.id + 'Hd';
+    var path = function (L) { // 角を丸めた折れ線
+      L = L.filter(function (p, i) { return !i || Math.abs(p[0] - L[i - 1][0]) > .5 || Math.abs(p[1] - L[i - 1][1]) > .5; });
+      return L.map(function (p, i) {
+        if (!i) return 'M' + p[0] + ' ' + p[1]; if (i === L.length - 1) return 'L' + p[0] + ' ' + p[1];
+        var q = L[i - 1], n = L[i + 1], d1 = Math.hypot(p[0] - q[0], p[1] - q[1]), d2 = Math.hypot(n[0] - p[0], n[1] - p[1]), c = Math.min(8, d1 / 2, d2 / 2);
+        return 'L' + (p[0] - (p[0] - q[0]) / d1 * c) + ' ' + (p[1] - (p[1] - q[1]) / d1 * c) + ' Q' + p[0] + ' ' + p[1] + ' ' + (p[0] + (n[0] - p[0]) / d2 * c) + ' ' + (p[1] + (n[1] - p[1]) / d2 * c);
+      }).join(' ');
+    };
+    svg.innerHTML = '<defs><marker id="' + mid + '" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="11" markerHeight="11" markerUnits="userSpaceOnUse" orient="auto"><path d="M0 0L10 5L0 10z" fill="' + col + '"/></marker></defs>' + links.map(function (k, i) {
+      var a = P[k.a], b = P[k.b]; if (!a || !b) return ''; var ra = row(a), rb = row(b), lane = (i % 3 - 1) * 5, L, gap = Math.abs(a.r < b.l ? b.l - a.r : a.l - b.r);
+      if (ra === rb && gap < 60) { var y = Math.min(a.b, b.b) - 24 + lane * 2; L = a.r < b.l ? [[a.r, y], [b.l, y]] : [[a.l, y], [b.r, y]]; }
+      else {
+        var up = rb < ra, x1 = a.x + 18 + lane * 2, x2 = b.x - 18 + lane * 2; if (Math.abs(x1 - x2) < 60 && Math.abs(ra - rb) === 1) x2 = x1;
+        var ya = up ? a.t : a.b, g1 = up ? a.t - G + lane : a.b + G + lane, down = rb > ra, yb = down ? b.t : b.b, g2 = down ? b.t - G + lane : b.b + G + lane;
+        L = [[x1, ya], [x1, g1]];
+        if (ra !== rb && Math.abs(ra - rb) > 1) { var cx = b.l - G + lane; if (cx < 3) cx = b.r + G + lane; L.push([cx, g1], [cx, g2]); L.push([x2, g2]); } else L.push([x2, g1]);
+        L.push([x2, yb]);
+      }
+      var d = path(L);
+      return '<path d="' + d + '" fill="none" stroke="' + col + '" stroke-width="2.5" marker-end="url(#' + mid + ')"/>' + (hit ? '<path class="kmhit" data-kmcut="' + esc(k.a) + ':' + esc(k.b) + '" d="' + d + '" fill="none" stroke="transparent" stroke-width="16"><title>押すと、このつながりを消します</title></path>' : '');
+    }).join('');
+  }
   function rfMd(a) { var m = String(a).trim().match(/^\d{4}-(\d{1,2})-(\d{1,2})$/); return m ? +m[1] + '/' + +m[2] : a; } // 日付の答えは 12/19 の形で
   function rfHead(r) { return (r.qa || []).filter(rfIsHead).map(function (x) { return '<span class="rfh">' + esc(x.q) + ' <b>' + esc(rfMd(x.a)) + '</b></span>'; }).join(''); }
   function rfQa(r) {
@@ -776,7 +804,7 @@
   .pgsw{display:flex;gap:10px;align-items:center;margin:4px 0}.bbtn[disabled]{opacity:.4;cursor:default}
   .plist{display:flex;flex-direction:column;gap:4px;margin:6px 0}.prow{display:flex;gap:8px;align-items:center;padding:6px 8px;border:1px solid var(--line);border-radius:8px;background:var(--surface)}.prow.done{opacity:.6}.prow .t{flex:1}.pn2{font-weight:700;color:var(--muted);width:1.5em}
   .btn.bigbtn{font-size:17px;padding:12px 18px}
-  #tqDel{z-index:90}.tdbox{max-width:520px!important}.tdbox h2{margin:0}.tdq{border-left:4px solid var(--ng);background:var(--surface2);padding:8px 12px;border-radius:0 8px 8px 0;white-space:pre-wrap;max-height:30vh;overflow:auto;font-weight:700}.tdl{margin:4px 0 0;padding-left:1.4em}.tdng{margin:0;color:var(--ng);font-weight:700}.tdchk{display:flex;gap:10px;align-items:flex-start;padding:10px;border:1px solid var(--ng);border-radius:8px;cursor:pointer}.tdchk input{width:20px;height:20px;flex:none}.tdbar{justify-content:flex-end}.tdbar .btn:disabled{opacity:.4;cursor:not-allowed}.tdbar .btn:focus{outline:3px solid var(--accent,#1d6a86);outline-offset:2px}
+  #tqDel{z-index:90}.tdbox{max-width:520px!important}.tdbox h2{margin:0}.tdq{border-left:4px solid var(--ng);background:var(--surface2);padding:8px 12px;border-radius:0 8px 8px 0;white-space:pre-wrap;max-height:30vh;overflow:auto;font-weight:700}.tdl{margin:4px 0 0;padding-left:1.4em}.tdtr{border-top:1px solid var(--line);padding:10px 0;display:flex;gap:10px;align-items:center;flex-wrap:wrap}.tdtr>div{flex:1 1 260px}.tdbar{justify-content:flex-end}.tdbar .btn:disabled{opacity:.4;cursor:not-allowed}.tdbar .btn:focus{outline:3px solid var(--accent,#1d6a86);outline-offset:2px}
   .modal{position:fixed;inset:0;background:rgba(10,15,18,.55);z-index:40;display:grid;place-items:center;padding:16px}.modal .mbox{background:var(--surface);border-radius:14px;padding:16px;max-width:980px;width:100%;max-height:90vh;overflow:auto;display:flex;flex-direction:column;gap:10px}.modal .mbox>*{flex-shrink:0}.modal .seg button{padding:9px 18px;font-size:15px;font-weight:700}
   .big .pgarrow{position:absolute;left:50%;transform:translateX(-50%);z-index:3;min-width:160px;height:34px;border:0;border-radius:10px;background:rgba(27,42,50,.55);color:#fff;font:inherit;font-size:15px;font-weight:700;cursor:pointer;padding:0 16px}.big .pgarrow:hover{background:rgba(27,42,50,.8)}.big .pgarrow.u{top:48px}.big .pgarrow.d{bottom:6px}.big .pgno{position:absolute;bottom:8px;right:10px;z-index:3;background:rgba(27,42,50,.6);color:#fff;border-radius:999px;padding:2px 10px;font-size:13px}
   .blk{position:relative;padding-left:22px;border-top:3px solid transparent;border-bottom:3px solid transparent}.blk.dropb{border-top-color:var(--accent)}.blk.dropa{border-bottom-color:var(--accent)}.grip{position:absolute;left:0;top:2px;cursor:grab;color:var(--muted);opacity:.35;font-size:18px;line-height:1;user-select:none}.blk:hover .grip{opacity:1}
@@ -846,6 +874,12 @@
   .kmx{border:0;background:none;color:#999;cursor:pointer;font-size:16px}.kmacts{display:flex;gap:6px;align-items:center;flex-wrap:wrap}.kmtoday{color:#e07b24;font-size:13px}
   .kmsrcs,.kmcards{display:flex;flex-direction:column;gap:4px}.kmcards{max-height:46vh;overflow:auto;margin:6px 0}
   .kmn{display:block;border-left:5px solid var(--c);background:#fff;border-radius:6px;padding:4px 6px;font-size:13px;box-shadow:0 1px 2px rgba(0,0,0,.06)}.kmn button{border:0;background:none;color:#999;cursor:pointer;float:right}.kmn.used{opacity:.6}
+  #kmArea .kmsub{cursor:grab}#kmArea .kmsub{position:relative}#kmArea .kmttl,.kmghost .kmttl{cursor:text;padding-right:26px}.kmgrip{position:absolute;top:2px;right:2px;width:32px;height:32px;display:grid;place-items:center;cursor:grab;color:var(--muted);font-size:18px;line-height:1;touch-action:none}#kmArea .kmsub.kmhold{opacity:.35;outline:3px dashed var(--accent,#1d6a86);outline-offset:2px}.kmsub.kmghost{position:fixed;z-index:95;pointer-events:none;box-shadow:0 10px 28px rgba(0,0,0,.28);transform:rotate(1.5deg);margin:0;overflow:hidden;max-height:260px}body.kmdrag,body.kmdrag *{cursor:grabbing!important;user-select:none!important;-webkit-user-select:none!important}
+  svg.kmarr{position:absolute;inset:0;width:100%;height:100%;pointer-events:none;overflow:visible}.kmhit{pointer-events:stroke;cursor:pointer}.kmmap.haslnk{padding:12px 24px 40px}.haslnk .kmsubs,.kmmini.haslnk{gap:38px}
+  .kmlnk{display:flex;gap:4px;align-items:flex-start;font-size:13px;color:#6a3fa5}.kmlnk span{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.kmlnk button{border:0;background:none;color:#999;cursor:pointer;font-size:15px;line-height:1}
+  .kmlkbar{display:flex;gap:10px;align-items:center;flex-wrap:wrap;background:#efe7fa;color:#3d2466;border:2px solid #7a4fb5;border-radius:10px;padding:8px 12px;margin-bottom:8px;position:sticky;top:6px;z-index:6}.kmlkbar span{flex:1}#kmArea .kmsub.kmfrom{outline:4px solid #7a4fb5}#kmArea .kmsub.kmto,#kmArea .kmsub.kmto *{cursor:pointer}#kmArea .kmsub.kmto:hover{outline:4px dashed #7a4fb5}
+  .kmmini.haslnk{position:relative;padding:4px 20px 34px}
+  #kmArea .kmcards .kmn{cursor:grab;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}.kmn.kmnghost{position:fixed;z-index:95;pointer-events:none;box-shadow:0 8px 22px rgba(0,0,0,.3);transform:rotate(1.5deg);max-height:120px;overflow:hidden}.kmnghost b{display:inline-block;margin-left:6px;background:#1d6a86;color:#fff;border-radius:10px;padding:0 8px}.kndrag #kmArea .kmdrop{outline:4px solid #e07b24;outline-offset:1px;background:#fff4e8}
   .kmadd{border:2px dashed #b9c8cf;border-radius:10px;background:none;min-height:80px;cursor:pointer;color:#6b7b83;font:inherit}
   .kmside{display:flex;flex-direction:column;gap:10px}.kmbox{background:#fff;border:1px solid var(--line);border-radius:10px;padding:8px}.kmbox h4{margin:0 0 6px}.kmbox select{width:100%}
   .kmselbar{display:flex;gap:6px;align-items:center;flex-wrap:wrap}.kmselbar select{width:auto;max-width:140px}
@@ -2076,13 +2110,15 @@
   function find(id) { if (H.today && H.today.id === id) return H.today; return H.past.filter(function (l) { return l.id === id; })[0] || HW.filter(function (l) { return l.id === id; })[0]; }
   function title(l) { return ln(l) + '（' + esc(l.dateText) + '）' + (l.goal ? ' ' + esc(l.goal) : ''); }
   /* 課題の地図（生徒）：この単元の中心課題・今日の課題・小課題の進み具合 */
+  function kmMiniArr() { requestAnimationFrame(function () { var m = $('kmMini'); if (m) kmArrows(m, H && H.kmap && H.kmap.links, false); }); }
   function renderKmap() {
-    var box = $('kmapBox'); if (!box) { box = document.createElement('div'); box.id = 'kmapBox'; $('today').before(box); }
+    var box = $('kmapBox'); if (!box) { box = document.createElement('div'); box.id = 'kmapBox'; $('today').before(box); if (window.ResizeObserver) new ResizeObserver(kmMiniArr).observe(box); } // 幅が変わったら引き直す
     var K = H && H.kmap; box.hidden = !K; if (!K) { box.innerHTML = ''; return; }
     var ST = { todo: ['まだ', '#9aa8af'], doing: ['取り組み中', '#e0a800'], done: ['わかった', '#2f9e6b'] }, tds = K.subs.filter(function (s) { return String(K.today || '').split(',').indexOf(s.id) >= 0; });
     box.innerHTML = '<div class="panel kmstu"><div class="kmcenter"><small>この単元の中心課題</small><div>' + esc(K.center || '（まだ決まっていません）') + '</div></div>' +
       (tds.length ? '<div class="kmtodayb"><small>今日の課題</small>' + tds.map(function (t) { return '<b>' + esc(t.t) + '</b>'; }).join('') + '</div>' : '') +
-      (K.subs.length ? '<div class="kmmini">' + K.subs.map(function (s) { var st = ST[s.st] || ST.todo; return '<div class="kmsub' + (String(K.today || '').split(',').indexOf(s.id) >= 0 ? ' today' : '') + '" style="--sc:' + st[1] + '"><div class="kmttl">' + esc(s.t) + '</div><span class="kmstat">' + st[0] + '</span></div>'; }).join('') + '</div>' : '') + '</div>';
+      (K.subs.length ? '<div class="kmmini' + ((K.links || []).length ? ' haslnk' : '') + '" id="kmMini">' + K.subs.map(function (s) { var st = ST[s.st] || ST.todo; return '<div class="kmsub' + (String(K.today || '').split(',').indexOf(s.id) >= 0 ? ' today' : '') + '" data-kid="' + esc(s.id) + '" style="--sc:' + st[1] + '"><div class="kmttl">' + esc(s.t) + '</div><span class="kmstat">' + st[0] + '</span></div>'; }).join('') + '<svg class="kmarr"></svg></div>' : '') + '</div>';
+    kmMiniArr();
   }
   function render() {
     renderKmap(); rfToday();
@@ -4459,6 +4495,10 @@
     if (prep) $('subtabs').innerHTML = [['units', '単元'], ['mat', '資料置き場'], ['tpl', 'テンプレート'], ['cls', 'クラス'], ['words', '言葉のスタンプ'], ['links', 'リンク']].map(function (x) { return '<button class="chip ' + (T.tab === x[0] ? 'on' : '') + '" data-tab="' + x[0] + '">' + x[1] + '</button>'; }).join('') +
       '';
     if (!T.init) return;
+    if (T.tab === 'kmap' && $('kmArea')) { // 課題の地図は、ほかの情報が裏で届いても全体は作り直さない（つかんでいる付箋や、書いている文が消えるため）
+      var f = document.activeElement; if (!(f && f.isContentEditable && $('kmArea').contains(f))) kmRender();
+      return;
+    }
     $('main').innerHTML = T.tab === 'mat' ? matTView() : T.tab === 'kmap' ? kmapView() : T.tab === 'toi' ? toiView() : T.tab === 'start' ? startView() : T.tab === 'units' ? (T.fold = Object.assign(T.fold || {}, { unit: true }), unitSection()) : T.tab === 'hw' || T.tab === 'hwout' ? hwView() : T.tab === 'cls' ? clsView() : T.tab === 'words' ? wordsView() + nudgeTView() : T.tab === 'links' ? linksView() : tplView();
     if (T.tab === 'links' && !T.rl) call('api_reflectLinks').then(function (r) { T.rl = r; render(); }).catch(function (e) { toast(e.message); });
     if (T.tab === 'cls' && !T.cc) loadCc();
@@ -5428,10 +5468,10 @@
       return '<li data-qdrag="r:' + k + '" data-qdrop="r:' + k + '" style="--c:' + c + '">' + (q.type === 'pick' && a.ch >= 0 ? '<i>' + TQ_LET[a.ch] + '</i> ' : '') + esc(a.no + ' ' + a.name) + '<br><small>' + esc(a.why || '理由なし') + '</small></li>';
     }).join('') + '</ol><div class="qnewg" data-qdrop="r:end">ここに付箋を置くと、指名の順に入る</div><p class="small muted">☆を押すか、付箋をここへドラッグすると並びます。順番もドラッグで入れかえられます。</p></aside>';
   }
-  /* 送った問いを消す：件数を数え直してから、画面の中の小さな窓で確かめる。答えがあるときは2段階 */
+  /* 送った問いを消す：件数を数え直してから、画面の中の小さな窓で確かめる。消した問いは、30日のあいだ「消した問い」から戻せる */
   var TD = null;
   function tqDelOpen(id) {
-    TD = { id: id, step: 1, from: document.activeElement }; tqDelDraw();
+    TD = { id: id, from: document.activeElement }; tqDelDraw();
     call('api_toiDeleteInfo', id).then(function (f) { if (!TD || TD.id !== id) return; if (!f) { tqDelShut(); toast('この問いは、もうありません'); tqLoad(); return; } TD.f = f; tqDelDraw(); })
       .catch(function (err) { if (TD && TD.id === id) { tqDelShut(); toast(err.message); } });
   }
@@ -5439,21 +5479,18 @@
   function tqDelDraw() {
     var el = $('tqDel'), f = TD.f, w = f && (f.obs ? '付箋' : '答え'), u = f && (f.obs ? '枚' : '件');
     if (!el) { el = document.createElement('div'); el.id = 'tqDel'; el.className = 'modal'; document.body.appendChild(el); }
-    var no = '<button class="btn" data-tddo="no">やめる</button>', red = function (dis) { return '<button class="btn rec" data-tddo="del"' + (dis ? ' disabled' : '') + '>消す</button>'; };
+    var no = '<button class="btn" data-tddo="no">やめる</button>', red = '<button class="btn rec" data-tddo="del">消す</button>';
     var gone = !f ? '' : '<ul class="tdl"><li>この問い</li>' + (f.count ? '<li><b>' + w + ' ' + f.count + u + '</b></li>' : '') + (f.draws ? '<li><b>答えの絵 ' + f.draws + '枚</b></li>' : '') + '</ul>';
     el.innerHTML = '<div class="mbox tdbox" role="dialog" aria-modal="true" aria-label="問いを消す確認">' + (!f ? '<h2>この問いを消しますか？</h2><p class="muted">答えの数を数えています…</p><div class="bar tdbar">' + no + '</div>' :
-      TD.step === 1 ? '<h2>この問いを消しますか？</h2>' + (TD.msg ? '<div class="ngbox"><b>' + esc(TD.msg) + '</b></div>' : '') + '<div class="tdq">' + esc(f.text) + '</div>' +
+      '<h2>この問いを消しますか？</h2>' + (TD.msg ? '<div class="ngbox"><b>' + esc(TD.msg) + '</b></div>' : '') + '<div class="tdq">' + esc(f.text) + '</div>' +
         '<div><b>消えるもの</b>' + gone + '</div>' + (f.open ? '<div class="warnbox">いま<b>受付中</b>です。消すと、<b>生徒の画面からも消えます</b>。</div>' : '') +
-        '<p class="tdng">もとに戻せません。</p><div class="bar tdbar">' + no + (f.open ? '<button class="btn" data-tddo="close">受付をやめるだけにする</button>' : '') + (f.count ? '<button class="btn" data-tddo="next">消す手続きへ進む</button>' : red()) + '</div>' :
-      '<h2>本当に消しますか？</h2><div class="tdq">' + esc(f.text) + '</div><label class="tdchk"><input type="checkbox" id="tdChk"> <span>' + w + ' <b>' + f.count + u + '</b>' + (f.draws ? 'と、答えの絵 <b>' + f.draws + '枚</b>' : '') + ' も消えて、もとに戻せないことを確かめました</span></label>' +
-        '<div class="bar tdbar">' + no + red(true) + '</div>') + '</div>';
+        '<p class="small" style="margin:0"><b>30日のあいだ</b>は、「消した問い」から、答えごと元に戻せます。</p><div class="bar tdbar">' + no + (f.open ? '<button class="btn" data-tddo="close">受付をやめるだけにする</button>' : '') + red + '</div>') + '</div>';
     el.querySelector('[data-tddo="no"]').focus(); // Enter を続けて押しても、消えない
   }
-  document.addEventListener('change', function (e) { if (e.target.id === 'tdChk') { var b = document.querySelector('#tqDel [data-tddo="del"]'); if (b) b.disabled = !e.target.checked; } });
   document.addEventListener('keydown', function (e) {
     if (!TD) return; var el = $('tqDel'); if (!el) return;
     if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); if (!TD.busy) tqDelShut(); return; }
-    if (e.key === 'Enter' && e.target.dataset && e.target.dataset.tddo !== 'no') { e.preventDefault(); e.stopPropagation(); return; } // 「消す」「進む」は、押すかスペースで
+    if (e.key === 'Enter' && e.target.dataset && e.target.dataset.tddo !== 'no') { e.preventDefault(); e.stopPropagation(); return; } // 「消す」は、押すかスペースで
     if (e.key === 'Tab') { var F = [].slice.call(el.querySelectorAll('button:not([disabled]),input')), i = F.indexOf(document.activeElement); e.preventDefault(); if (F.length) F[(i + (e.shiftKey ? -1 : 1) + F.length) % F.length].focus(); }
     e.stopPropagation();
   }, true);
@@ -5461,19 +5498,48 @@
     var b = e.target.closest && e.target.closest('[data-tddo]'); if (!b || !TD || TD.busy) return;
     var k = b.dataset.tddo, id = TD.id, f = TD.f;
     if (k === 'no') { tqDelShut(); return; }
-    if (k === 'next') { TD.step = 2; TD.msg = ''; tqDelDraw(); return; }
     TD.busy = true; [].forEach.call(document.querySelectorAll('#tqDel button,#tqDel input'), function (x) { x.disabled = true; }); b.textContent = k === 'del' ? '消しています…' : 'やめています…';
     var bad = function (err) { TD.busy = false; tqDelDraw(); toast(err.message); };
     if (k === 'close') { call('api_toiClose', id).then(function () { if (TQ.data && TQ.data.q.id === id) TQ.data.q.state = '終了'; tqDelShut(); tqLoad(); toast('受付をやめました。問いと答えは残っています'); }).catch(bad); return; }
     call('api_toiDeleteSent', id, { count: f.count, open: f.open }).then(function (r) {
-      if (r && r.changed) { TD.busy = false; TD.step = 1; TD.msg = r.info.count !== f.count ? '確かめているあいだに、' + (f.obs ? '付箋' : '答え') + 'が ' + f.count + ' から ' + r.info.count + ' に変わりました。まだ消していません。' : '確かめているあいだに、受付のようすが変わりました。まだ消していません。'; TD.f = r.info; tqDelDraw(); return; }
-      tqDelShut(); if (TQ.id === id) { TQ.id = ''; TQ.data = null; } tqLoad(); toast('問いを消しました');
+      if (r && r.changed) { TD.busy = false; TD.msg = r.info.count !== f.count ? '確かめているあいだに、' + (f.obs ? '付箋' : '答え') + 'が ' + f.count + ' から ' + r.info.count + ' に変わりました。まだ消していません。' : '確かめているあいだに、受付のようすが変わりました。まだ消していません。'; TD.f = r.info; tqDelDraw(); return; }
+      tqDelShut(); if (TQ.id === id) { TQ.id = ''; TQ.data = null; } tqLoad(); toast('問いを消しました。「消した問い」から戻せます');
     }).catch(bad);
+  });
+  /* 消した問い（ごみ箱）：答えごと戻せる。30日たつと消える */
+  function tqTrOpen() {
+    var el = document.createElement('div'), cls = TQ.cls; el.id = 'tqTr'; el.className = 'modal'; document.body.appendChild(el);
+    tqTrDraw(null); call('api_toiTrash', cls).then(function (L) { if ($('tqTr')) { TQ.trL = L; tqTrDraw(L); } }).catch(function (err) { tqTrShut(); toast(err.message); });
+  }
+  function tqTrShut() { var el = $('tqTr'); if (el) el.remove(); }
+  function tqTrDraw(L) {
+    var el = $('tqTr'); if (!el) return;
+    el.innerHTML = '<div class="mbox tdbox" role="dialog" aria-modal="true" aria-label="消した問い" style="max-width:720px!important"><div class="bar"><h2 style="flex:1">消した問い（' + esc(TQ.cls) + '）</h2><button class="btn small" data-trdo="shut">閉じる</button></div>' +
+      '<p class="small muted" style="margin:0">消してから30日のあいだは、答え・付箋ごと元に戻せます。戻した問いは、受付を終えた状態になります。</p>' +
+      (!L ? '<p class="muted">読み込んでいます…</p>' : !L.length ? '<p>消した問いはありません。</p>' : '<div>' + L.map(function (q) {
+        return '<div class="tdtr"><div><b>' + esc(q.text) + '</b><br><span class="small muted">' + (q.plan ? '予定の問い' : (q.sentAt ? tqWhen(q.sentAt) + ' に送った・' : '') + (q.obs ? '付箋 ' + q.count + '枚' : '答え ' + q.count + '件') + (q.draws ? '・絵 ' + q.draws + '枚' : '')) + '　' + tqWhen(q.at) + ' に消した（あと' + q.left + '日）</span></div>' +
+          '<button class="btn small pri" data-trdo="back" data-id="' + esc(q.id) + '">元に戻す</button><button class="lnk3 small" data-trdo="purge" data-id="' + esc(q.id) + '">完全に消す</button></div>';
+      }).join('') + '</div>') + '</div>';
+    el.querySelector('[data-trdo="shut"]').focus();
+  }
+  document.addEventListener('keydown', function (e) { if (e.key === 'Escape' && $('tqTr') && !TQ.trBusy) { e.preventDefault(); e.stopPropagation(); tqTrShut(); } }, true);
+  document.addEventListener('click', function (e) {
+    if (e.target.id === 'tqTr' && !TQ.trBusy) { tqTrShut(); return; }
+    var b = e.target.closest && e.target.closest('[data-trdo]'); if (!b || TQ.trBusy) return;
+    var k = b.dataset.trdo, id = b.dataset.id, q = (TQ.trL || []).filter(function (x) { return x.id === id; })[0];
+    if (k === 'shut') { tqTrShut(); return; }
+    if (!q || (k === 'purge' && !confirm('「' + q.text.slice(0, 40) + '」を完全に消しますか？' + (q.count ? '\n' + (q.obs ? '付箋 ' + q.count + '枚' : '答え ' + q.count + '件') + 'も消えます。' : '') + '\nもとに戻せません。'))) return;
+    TQ.trBusy = true; b.disabled = true; b.textContent = k === 'back' ? '戻しています…' : '消しています…';
+    call(k === 'back' ? 'api_toiRestore' : 'api_toiPurge', id).then(function () {
+      TQ.trBusy = false; TQ.trL = TQ.trL.filter(function (x) { return x.id !== id; });
+      if (k === 'purge') { tqTrDraw(TQ.trL); toast('完全に消しました'); return; }
+      tqTrShut(); if (!q.plan) { TQ.id = id; TQ.data = null; TQ.view = 'ans'; } tqLoad(); toast(q.plan ? '予定の問いに戻しました' : '答えごと元に戻しました（受付は終えた状態です）');
+    }).catch(function (err) { TQ.trBusy = false; tqTrDraw(TQ.trL); toast(err.message); });
   });
   function tqAnsView() {
     var I = TQ.init, d = TQ.data;
     var hist = I.sent.length ? '<select id="tqHist">' + I.sent.map(function (q) { return '<option value="' + esc(q.id) + '"' + (q.id === TQ.id ? ' selected' : '') + '>' + (q.state === '受付中' ? '【受付中】' : '') + (q.sentAt ? tqWhen(q.sentAt) + ' ' : '') + (q.prev ? '2回目・' : '') + esc(q.text.slice(0, 30)) + '（' + q.count + (q.type === 'obs' ? '枚' : '人') + '）</option>'; }).join('') + '</select>' +
-      (TQ.proj ? '' : '<button class="lnk3 small" data-tqdelsent="1" title="この問いと、その答え・付箋を消します（消す前に確かめます）" style="margin-left:6px">この問いを消す</button>') : '';
+      (TQ.proj ? '' : '<button class="lnk3 small" data-tqdelsent="1" title="この問いと、その答え・付箋を消します（消す前に確かめます）" style="margin-left:6px">この問いを消す</button><button class="lnk3 small" data-tqtrash="1" style="margin-left:6px">消した問い</button>') : (TQ.proj ? '' : '<button class="lnk3 small" data-tqtrash="1">消した問い</button>');
     if (!d || d.q.id !== TQ.id) return (TQ.proj ? '' : '<div class="qtop">' + hist + '</div>') + '<div class="panel muted">読み込んでいます…</div>';
     var q = d.q, open = q.state === '受付中', n = d.answers.length;
     var ppl = q.type === 'obs' ? d.answers.reduce(function (o, a) { o[a.email] = 1; return o; }, {}) : null;
@@ -5532,7 +5598,7 @@
         return '<div class="qpq' + (m.id === q.id ? ' on' : '') + '"><button class="qpqb" data-tqplan="' + esc(q.id) + '"><small>' + esc(q.when || '') + (q.when ? '・' : '') + ({ pick: '選ぶ', text: '文字', note: 'ノート', obs: '気づき' })[q.type] + '</small>' + esc(q.text) + '</button>' +
           '<span class="qpqops"><button data-tqup="' + i + '" title="上へ"' + (i ? '' : ' disabled') + '>▲</button><button data-tqdel="' + esc(q.id) + '" title="消す">×</button></span></div>';
       }).join('') : '<p class="small muted">まだありません。右で作って「予定に入れる」を押すと、ここに並びます。</p>') +
-      '<button class="btn small" data-tqnew="1" style="width:100%">＋ 新しい問い</button></aside>' +
+      '<button class="btn small" data-tqnew="1" style="width:100%">＋ 新しい問い</button><button class="lnk3 small" data-tqtrash="1" style="margin-top:8px">消した問い</button></aside>' +
       '<section class="qed"><div class="qlbl">問い</div><textarea id="tqText" rows="2" placeholder="例：スチールウールを燃やすと、重さはどうなる？">' + esc(m.text) + '</textarea>' +
       '<div class="qlbl">答え方</div><div class="qkinds">' + tp('pick', '選ぶ（予想など）') + tp('text', '文字') + tp('note', 'ノートで答える') + tp('obs', '気づきを集める（何枚でも）') + '</div>' +
       (m.type === 'obs' ? '<p class="small muted">演示を見ながら、生徒が気づいたことを何枚でも出せます。種類（👀 気づいた・❓ ふしぎ・💡 考え）は、生徒が先にもあとにも選べます。送ったあと「＋ 場面を足す」で、場面ごとに分けて見られます。</p>' : '') +
@@ -5605,6 +5671,7 @@
       return;
     }
     if (d.tqclose) { b.disabled = true; call('api_toiClose', TQ.id).then(function () { TQ.data.q.state = '終了'; TQ.init.open = ''; tqLoad(); toast('受付をやめました'); }).catch(function (err) { b.disabled = false; toast(err.message); }); return; }
+    if (d.tqtrash) { tqTrOpen(); return; }
     if (d.tqdelsent) { if (TQ.id) tqDelOpen(TQ.id); return; }
     if (d.tqreopen) { b.disabled = true; call('api_toiReopen', TQ.id).then(function () { TQ.data.q.state = '受付中'; TQ.init.open = TQ.id; tqLoad(); toast('受付を再開しました。生徒の画面に問いがまた出ます'); }).catch(function (err) { b.disabled = false; toast(err.message); }); return; }
     if (d.tqagain) { var q0 = TQ.data.q; tqSend(tqFromQ(q0), q0.id); return; }
@@ -5612,7 +5679,7 @@
     if (d.tqnew) { TQ.mk = tqNewMk(); TQ.pal = -1; tqRender(); return; }
     if (d.tqup) { var P = TQ.init.plans, i = +d.tqup; P.splice(i - 1, 0, P.splice(i, 1)[0]); tqRender(); bgSave(call('api_toiOrder', P.map(function (x) { return x.id; })), function () {}); return; }
     if (d.tqdel) { var pd = TQ.init.plans.filter(function (x) { return x.id === d.tqdel; })[0]; if (!pd || !confirm('予定の問い「' + pd.text.slice(0, 40) + '」を消しますか？')) return;
-      TQ.init.plans = TQ.init.plans.filter(function (x) { return x.id !== d.tqdel; }); if (m.id === d.tqdel) m.id = ''; tqRender(); bgSave(call('api_toiDelete', d.tqdel), function () {}); toast('予定の問いを消しました'); return; }
+      TQ.init.plans = TQ.init.plans.filter(function (x) { return x.id !== d.tqdel; }); if (m.id === d.tqdel) m.id = ''; tqRender(); bgSave(call('api_toiDelete', d.tqdel), function () {}); toast('予定の問いを消しました。「消した問い」から戻せます'); return; }
     if (d.tqtype) { m.type = d.tqtype; if (m.type === 'pick' && m.ch.length < 2) m.ch = [{ t: '' }, { t: '' }, { t: '' }]; tqRender(); return; }
     if (d.tqpal !== undefined) { TQ.pal = TQ.pal === +d.tqpal ? -1 : +d.tqpal; tqRender(); return; }
     if (d.tqset) { var sp = d.tqset.split(':'), ci = +sp[0], cur = tqCol(m.ch, ci); m.ch.forEach(function (c, j) { if (j !== ci && tqCol(m.ch, j) === sp[1]) c.c = cur; }); m.ch[ci].c = sp[1]; TQ.pal = -1; tqRender(); return; } // 同じ色が2つにならないよう、入れかえる
@@ -5757,14 +5824,14 @@
   }
   function kmLoadFlow() { var cls = KM.cls; call('api_kmapGet', cls).then(function (d) { if (KM.cls !== cls || !KM.d) return; KM.d.flow = d.flow; KM.d.sources = d.sources; kmRender(); }).catch(function (e) { toast(e.message); }); } // 書いている地図はそのまま、授業の流れだけ読み直す
   function kmLoadAns() { var id = KM.src; KM.ans = null; if (!id) return; call('api_toiAnswers', id).then(function (r) { if (KM.src === id) { KM.ans = r; kmRender(); } }).catch(function (e) { toast(e.message); }); }
-  function kmSave() { clearTimeout(KM.saveT); var cls = KM.cls, d = KM.d; KM.saveT = setTimeout(function () { call('api_kmapSave', cls, d.unit.id, d.map).then(function (m) { if (KM.d === d && m && m.subs) { d.map.subs.forEach(function (s, i) { if (m.subs[i]) s.id = m.subs[i].id; }); } }).catch(function (e) { toast('課題の地図を保存できませんでした：' + e.message); }); }, 700); }
+  function kmSave() { clearTimeout(KM.saveT); var cls = KM.cls, d = KM.d; KM.saveT = setTimeout(function () { var sent = d.map.subs.slice(); /* 返事を待つあいだに並べ替えても、IDが入れかわらないように */ call('api_kmapSave', cls, d.unit.id, d.map).then(function (m) { if (KM.d === d && m && m.subs) { sent.forEach(function (s, i) { if (m.subs[i]) s.id = m.subs[i].id; }); } }).catch(function (e) { toast('課題の地図を保存できませんでした：' + e.message); }); }, 700); }
   function kmView() { return kmapView(); }
   function kmapView() {
     var d = T.init; if (!KM.cls) KM.cls = T.cls || ((d.classes || [])[0] || {}).cls || '';
     if (!KM.d && !KM.loading) kmLoad();
     return '<div id="kmArea">' + kmInner() + '</div>';
   }
-  function kmRender() { var a = $('kmArea'); if (a) { a.innerHTML = kmInner(); requestAnimationFrame(kmLines); } }
+  function kmRender() { var a = $('kmArea'); if ((KMD && KMD.on) || (KND && KND.on)) return; /* つかんでいるあいだは描き直さない（放したときに描く） */ if (a) { var L = a.querySelector('.kmcards'), y = L && KM.drawn === KM.src ? L.scrollTop : 0; a.innerHTML = kmInner(); KM.drawn = KM.src; if (y && (L = a.querySelector('.kmcards'))) L.scrollTop = y; /* 付箋の一覧の位置を保つ */ requestAnimationFrame(kmLines); } }
   function kmId() { return 'K' + Date.now().toString(36) + Math.floor(Math.random() * 1e4).toString(36); }
   function kmHas(list, id) { return !!id && String(list || '').split(',').indexOf(id) >= 0; } // 小課題は「,」でつないでいくつでも
   function kmTodayLesson() { var F = KM.d && KM.d.flow; return F ? F.lessons.filter(function (l) { return l.today; }).pop() : null; }
@@ -5776,15 +5843,17 @@
   }
   function kmSubHtml(s, i) {
     var tl = kmTodayLesson(), st = kmStOf(s.st), M = KM.d.map, isT = tl && tl.sub ? kmHas(tl.sub, s.id) : M.today && kmHas(M.today.sub, s.id) && M.today.day === kmToday(), past = M.hist.filter(function (h) { return kmHas(h.sub, s.id) && h.day !== kmToday(); }), open = KM.open[s.id];
-    return '<div class="kmsub' + (isT ? ' today' : '') + '" style="--sc:' + st[2] + '"><div class="kmttl" contenteditable="true" data-kmt="' + i + '">' + esc(s.t) + '</div>' +
+    return '<div class="kmsub' + (isT ? ' today' : '') + (KM.lk ? KM.lk === s.id ? ' kmfrom' : ' kmto' : '') + '" data-kid="' + esc(s.id) + '" data-kmi="' + i + '" style="--sc:' + st[2] + '"><span class="kmgrip" title="つかんで動かす（カードの空いているところでも動かせます）">⠿</span><div class="kmttl" contenteditable="true" data-kmt="' + i + '">' + esc(s.t) + '</div>' +
       '<div class="kmmeta"><button class="kmstat" data-kmst="' + i + '" title="押すと「まだ→取り組み中→わかった」と変わります">' + st[1] + '</button>' +
       (s.src.length ? '<button class="chip" data-kmsrc="' + esc(s.id) + '">気づき ' + s.src.length + '件 ' + (open ? '▴' : '▾') + '</button>' : '') +
       '<span class="kmmv"><button data-kmmv="' + i + ':-1" title="左へ動かす"' + (i ? '' : ' disabled') + '>◀</button><button data-kmmv="' + i + ':1" title="右へ動かす"' + (i < M.subs.length - 1 ? '' : ' disabled') + '>▶</button></span>' +
       '<button class="kmx" data-kmdel="' + i + '" title="この小課題を消す">×</button></div>' +
       (open ? '<div class="kmsrcs">' + s.src.map(function (c, j) { return '<div class="kmn" style="--c:' + obsCol(c.k) + '">' + esc(c.t) + '<button data-kmunsrc="' + i + ':' + j + '" title="この付箋を外す">×</button></div>'; }).join('') + '</div>' : '') +
       kmChips(s) +
+      (M.links || []).filter(function (l) { return l.a === s.id; }).map(function (l) { var o = M.subs.filter(function (x) { return x.id === l.b; })[0]; return o ? '<div class="kmlnk"><span>→ ' + esc(o.t) + '</span><button data-kmcut="' + esc(l.a) + ':' + esc(l.b) + '" title="このつながりを消す">×</button></div>' : ''; }).join('') +
       '<div class="kmacts">' + (isT ? '<b class="kmtoday">★ 今日の課題</b><button class="btn small" data-kmtoday="-' + esc(s.id) + '" title="この小課題だけ、今日の課題から外します">外す</button>' : '<button class="btn small" data-kmtoday="' + esc(s.id) + '" title="今日の課題に足します（いくつでも）">今日の課題にする</button>') +
       (KM.d.flow && !KM.d.flow.drafts.some(function (x) { return kmHas(x.sub, s.id); }) && !isT ? '<button class="btn small" data-kmplan="' + esc(s.id) + '" title="授業の予定の最後に、この小課題を課題にした予定を入れます">予定に入れる</button>' : '') +
+      (M.subs.length > 1 ? '<button class="btn small" data-kmlk="' + esc(s.id) + '" title="ほかの小課題へ、矢印でつなぎます">つなぐ →</button>' : '') +
       (past.length ? '<span class="small muted">扱った日：' + past.map(function (h) { return h.day.slice(5).replace('-', '/'); }).join('・') + '</span>' : '') + '</div></div>';
   }
   function kmSrcPanel() {
@@ -5801,7 +5870,7 @@
       return '<label class="kmn' + (used[a.id] ? ' used' : '') + '" style="--c:' + (q.type === 'obs' ? obsCol(a.kind) : '#1d6a86') + '"><input type="checkbox" data-kmsel="' + esc(a.id) + '"' + (KM.sel[a.id] ? ' checked' : '') + '> ' + esc(a.why) + (used[a.id] ? ' <small>✓</small>' : '') + '</label>';
     }).join('') : '<p class="small muted">この種類の付箋はありません。</p>') + '</div>' +
       '<div class="kmselbar"><span class="small">' + nsel + '枚 選んでいます</span><button class="btn small pri" data-kmmk="1"' + (nsel ? '' : ' disabled') + '>選んだ付箋で小課題を作る</button>' +
-      (D.map.subs.length ? '<select id="kmTo">' + D.map.subs.map(function (s, i) { return '<option value="' + i + '">' + esc(s.t.slice(0, 20)) + '</option>'; }).join('') + '</select><button class="btn small" data-kmto="1"' + (nsel ? '' : ' disabled') + '>につなぐ</button>' : '') + '</div>';
+      (D.map.subs.length ? '<select id="kmTo">' + D.map.subs.map(function (s, i) { return '<option value="' + i + '">' + esc(s.t.slice(0, 20)) + '</option>'; }).join('') + '</select><button class="btn small" data-kmto="1"' + (nsel ? '' : ' disabled') + '>につなぐ</button>' : '') + '<span class="small muted kmneed"' + (nsel ? ' hidden' : '') + '>付箋をつかんで、小課題のカードの上で放すと入ります。何枚かまとめるときは、先に ✓ を入れます</span></div>';
     return h;
   }
   function kmFlowHtml() {
@@ -5823,11 +5892,108 @@
     if (!KM.d.unit) return bar + '<div class="panel muted">このクラスはまだ授業を開始していません。単元の授業を始めると、その単元の課題の地図を作れます。</div>';
     var M = KM.d.map, n = M.subs.length, done = M.subs.filter(function (s) { return s.st === 'done'; }).length;
     return bar + '<div class="small muted">単元「' + esc(KM.d.unit.name) + '」の課題の地図。生徒のホームに、中心課題と小課題・今日の課題が出ます。書いたものは自動で保存します。</div>' +
-      '<div class="kmwrap"><div><div class="kmlegend">' + KM_ST.map(function (x) { return '<span><i style="background:' + x[2] + '"></i>' + x[1] + '</span>'; }).join('') + '<span>・小課題 ' + n + 'つのうち ' + done + 'つ わかった</span></div>' +
-      '<div class="kmmap" id="kmMap"><svg id="kmLines"></svg><div class="kmcenter" id="kmCtr"><small>中心課題</small><div contenteditable="true" data-kmcenter="1" data-ph="例：炭酸水素ナトリウムを加熱すると、何ができるのだろう？">' + esc(M.center) + '</div></div>' +
-      '<div class="kmsubs">' + M.subs.map(kmSubHtml).join('') + '<button class="kmadd" data-kmadd="1">＋ 小課題を足す</button></div></div></div>' +
+      '<div class="kmwrap"><div><div class="kmlegend">' + KM_ST.map(function (x) { return '<span><i style="background:' + x[2] + '"></i>' + x[1] + '</span>'; }).join('') + '<span>・小課題 ' + n + 'つのうち ' + done + 'つ わかった</span></div>' + kmLkBar() +
+      '<div class="kmmap' + ((M.links || []).length ? ' haslnk' : '') + '" id="kmMap"><svg id="kmLines"></svg><div class="kmcenter" id="kmCtr"><small>中心課題</small><div contenteditable="true" data-kmcenter="1" data-ph="例：炭酸水素ナトリウムを加熱すると、何ができるのだろう？">' + esc(M.center) + '</div></div>' +
+      '<div class="kmsubs">' + M.subs.map(kmSubHtml).join('') + '<button class="kmadd" data-kmadd="1">＋ 小課題を足す</button></div><svg class="kmarr"></svg></div></div>' +
       '<aside class="kmside"><div class="kmbox">' + kmFlowHtml() + '</div><div class="kmbox">' + kmSrcPanel() + '</div></aside></div>';
   }
+  /* 小課題のカードをつかんで並べ替える（マウスはそのまま、タッチは ⠿ か長押し）。動かしているあいだに並びが変わり、放すと保存する */
+  var KMD = null;
+  function kmdStart() {
+    var k = KMD; if (!k.el.isConnected) k.el = document.querySelector('#kmArea .kmsub[data-kmi="' + k.el.dataset.kmi + '"]'); // 押しているあいだに描き直されたとき
+    if (!k.el) { KMD = null; return; }
+    var B = k.el.getBoundingClientRect(); k.on = true; clearTimeout(k.timer);
+    var g = k.el.cloneNode(true); g.classList.add('kmghost'); g.style.width = B.width + 'px'; k.dx = k.x - B.left; k.dy = Math.min(k.y - B.top, 240); k.g = g; document.body.appendChild(g);
+    k.el.classList.add('kmhold'); document.body.classList.add('kmdrag'); try { getSelection().removeAllRanges(); } catch (e) {}
+    if (document.activeElement && document.activeElement.blur) document.activeElement.blur();
+    k.scr = setInterval(function () { var h = innerHeight, v = k.y < 60 ? -14 : k.y > h - 60 ? 14 : 0; if (v) { scrollBy(0, v); kmdOver(); } }, 30);
+    kmdMove(k.x, k.y);
+  }
+  function kmdMove(x, y) { KMD.x = x; KMD.y = y; KMD.g.style.left = (x - KMD.dx) + 'px'; KMD.g.style.top = (y - KMD.dy) + 'px'; kmdOver(); }
+  function kmdOver() {
+    if (!KMD.el.isConnected) { kmdEnd(false); return; }
+    var k = KMD, t = document.elementFromPoint(k.x, k.y), add = t && t.closest('#kmArea .kmadd'), c = t && t.closest('#kmArea .kmsub'), box = k.el.parentNode;
+    if (add) { if (k.el.nextElementSibling !== add) { box.insertBefore(k.el, add); kmLines(); } k.last = null; return; }
+    if (!c || c === k.el) { k.last = null; return; }
+    if (c === k.last) return; k.last = c; // 入れかわったカードの上にいるあいだは、行ったり来たりしない
+    box.insertBefore(k.el, k.el.compareDocumentPosition(c) & Node.DOCUMENT_POSITION_FOLLOWING ? c.nextSibling : c); kmLines();
+  }
+  function kmdEnd(ok) {
+    var k = KMD; KMD = null; clearTimeout(k.timer); if (!k.on) return;
+    clearInterval(k.scr); k.g.remove(); document.body.classList.remove('kmdrag');
+    var M = KM.d && KM.d.map, was = k.map === M && M ? M.subs : null;
+    if (was && ok) {
+      var o = Array.prototype.map.call(k.el.parentNode.querySelectorAll('.kmsub'), function (el) { return +el.dataset.kmi; });
+      if (o.length === was.length && o.some(function (n, i) { return n !== i; })) { M.subs = o.map(function (n) { return was[n]; }); kmSave(); }
+    }
+    kmRender();
+    var stop = function (e) { e.preventDefault(); e.stopPropagation(); }; document.addEventListener('click', stop, { capture: true, once: true }); setTimeout(function () { document.removeEventListener('click', stop, true); }, 0); // 放したときの「押した」を数えない
+  }
+  document.addEventListener('pointerdown', function (e) {
+    var el = e.target.closest && e.target.closest('#kmArea .kmsub'); if (!el || KMD || e.button > 0 || !e.isPrimary || e.target.closest('button,[contenteditable],input,select,a')) return;
+    KMD = { el: el, map: KM.d.map, x: e.clientX, y: e.clientY, touch: e.pointerType !== 'mouse', grip: !!e.target.closest('.kmgrip'), pid: e.pointerId };
+    if (KMD.touch && !KMD.grip) { var k = KMD; k.timer = setTimeout(function () { if (KMD === k && !k.on) kmdStart(); }, 300); }
+  });
+  document.addEventListener('pointermove', function (e) {
+    if (!KMD || e.pointerId !== KMD.pid) return;
+    if (KMD.on) { kmdMove(e.clientX, e.clientY); return; }
+    if (Math.hypot(e.clientX - KMD.x, e.clientY - KMD.y) > 6) { if (KMD.touch && !KMD.grip) kmdEnd(false); else { KMD.x = e.clientX; KMD.y = e.clientY; kmdStart(); } }
+  });
+  document.addEventListener('pointerup', function (e) { if (KMD && e.pointerId === KMD.pid) kmdEnd(true); });
+  document.addEventListener('pointercancel', function (e) { if (KMD && e.pointerId === KMD.pid) kmdEnd(false); });
+  document.addEventListener('touchmove', function (e) { if (KMD && KMD.on) e.preventDefault(); }, { passive: false });
+  document.addEventListener('contextmenu', function (e) { if (KMD && KMD.on) e.preventDefault(); });
+  document.addEventListener('keydown', function (e) { if (e.key === 'Escape' && KMD && KMD.on) { e.preventDefault(); kmdEnd(false); } });
+  /* 右の付箋（気づき）をつかんで、小課題のカードに入れる（マウスはそのまま、タッチは長押し）。✓ の付いた付箋をつかむと、✓ の分をまとめて入れる */
+  var KND = null;
+  function kmPick(ids) { return ((KM.ans && KM.ans.answers) || []).filter(function (a) { return ids[a.id]; }).map(function (a) { return { a: a.id, t: a.why, k: KM.ans.q.type === 'obs' ? a.kind : -1 }; }); }
+  function kmPutIn(to, pick) { // 入れた枚数を返す（もう入っているものは足さない）
+    var have = {}, n = 0; to.src.forEach(function (c) { have[c.a] = 1; }); pick.forEach(function (c) { if (!have[c.a]) { to.src.push(c); n++; } }); KM.open[to.id] = true; return n;
+  }
+  function kndStart() {
+    var k = KND, id = k.id, ids = {}; clearTimeout(k.timer);
+    if (KM.sel[id]) Object.keys(KM.sel).forEach(function (x) { ids[x] = 1; }); else ids[id] = 1;
+    k.pick = kmPick(ids); if (!k.pick.length) { KND = null; return; }
+    k.on = true; var B = k.el.getBoundingClientRect(), g = document.createElement('div'); g.className = 'kmn kmnghost'; g.style.cssText = k.el.style.cssText; g.style.width = Math.min(B.width, 260) + 'px';
+    g.textContent = (k.pick.filter(function (c) { return c.a === id; })[0] || k.pick[0]).t; if (k.pick.length > 1) { var n = document.createElement('b'); n.textContent = k.pick.length + '枚'; g.appendChild(n); }
+    k.g = g; document.body.appendChild(g); document.body.classList.add('kmdrag', 'kndrag'); try { getSelection().removeAllRanges(); } catch (e) {}
+    k.scr = setInterval(function () { var v = k.y < 60 ? -14 : k.y > innerHeight - 60 ? 14 : 0; if (v) { scrollBy(0, v); kndOver(); } }, 30);
+    kndMove(k.x, k.y);
+  }
+  function kndMove(x, y) { KND.x = x; KND.y = y; KND.g.style.left = (x + 10) + 'px'; KND.g.style.top = (y + 8) + 'px'; kndOver(); }
+  function kndOver() {
+    var t = document.elementFromPoint(KND.x, KND.y), c = t && t.closest('#kmArea .kmsub, #kmArea .kmadd'); if (c === KND.over) return;
+    if (KND.over) KND.over.classList.remove('kmdrop'); KND.over = c || null; if (c) c.classList.add('kmdrop');
+  }
+  function kndEnd(ok) {
+    var k = KND; KND = null; clearTimeout(k.timer); if (!k.on) return;
+    clearInterval(k.scr); k.g.remove(); document.body.classList.remove('kmdrag', 'kndrag'); if (k.over) k.over.classList.remove('kmdrop');
+    var M = KM.d && KM.d.map, c = k.over;
+    if (ok && c && M && M === k.map) {
+      if (c.classList.contains('kmadd')) { M.subs.push({ id: kmId(), t: k.pick[0].t.slice(0, 120), st: 'todo', src: k.pick }); KM.sel = {}; kmSave(); toast('小課題を作りました。名前は押して書き直せます'); }
+      else { var to = M.subs.filter(function (x) { return x.id === c.dataset.kid; })[0], n = to ? kmPutIn(to, k.pick) : 0; if (n) { KM.sel = {}; kmSave(); } toast(n ? '「' + to.t.slice(0, 20) + '」に ' + n + '枚 入れました' : 'もう入っています'); }
+    }
+    kmRender();
+    var stop = function (e) { e.preventDefault(); e.stopPropagation(); }; document.addEventListener('click', stop, { capture: true, once: true }); setTimeout(function () { document.removeEventListener('click', stop, true); }, 0);
+  }
+  document.addEventListener('pointerdown', function (e) {
+    var el = e.target.closest && e.target.closest('#kmArea .kmcards .kmn'), i = el && el.querySelector('[data-kmsel]'); if (!i || KND || KMD || KM.lk || e.button > 0 || !e.isPrimary) return;
+    var k = KND = { el: el, id: i.dataset.kmsel, map: KM.d.map, x: e.clientX, y: e.clientY, touch: e.pointerType !== 'mouse', pid: e.pointerId };
+    if (k.touch) k.timer = setTimeout(function () { if (KND === k && !k.on) kndStart(); }, 300);
+  });
+  document.addEventListener('mousedown', function (e) { // 文字の選択を始めさせない（つかんでいるあいだに、一覧が勝手に送られるため）
+    if (e.button || !e.target.closest || !e.target.closest('#kmArea .kmcards .kmn')) return;
+    e.preventDefault(); var f = document.activeElement; if (f && f.isContentEditable) f.blur(); // 書きかけの小課題の文は、ここで保存する
+  });
+  document.addEventListener('pointermove', function (e) {
+    if (!KND || e.pointerId !== KND.pid) return; if (KND.on) { kndMove(e.clientX, e.clientY); return; }
+    if (Math.hypot(e.clientX - KND.x, e.clientY - KND.y) > 6) { if (KND.touch) kndEnd(false); else { KND.x = e.clientX; KND.y = e.clientY; kndStart(); } }
+  });
+  document.addEventListener('pointerup', function (e) { if (KND && e.pointerId === KND.pid) kndEnd(true); });
+  document.addEventListener('pointercancel', function (e) { if (KND && e.pointerId === KND.pid) kndEnd(false); });
+  document.addEventListener('touchmove', function (e) { if (KND && KND.on) e.preventDefault(); }, { passive: false });
+  document.addEventListener('contextmenu', function (e) { if (KND && KND.on) e.preventDefault(); });
+  document.addEventListener('keydown', function (e) { if (e.key === 'Escape' && KND && KND.on) { e.preventDefault(); kndEnd(false); } });
   function kmLines() {
     var m = $('kmMap'), svg = $('kmLines'), c = $('kmCtr'); if (!m || !svg || !c) return;
     var R = m.getBoundingClientRect(), C = c.getBoundingClientRect(), x0 = C.left + C.width / 2 - R.left, y0 = C.bottom - R.top;
@@ -5835,19 +6001,46 @@
       var B = el.getBoundingClientRect(), x1 = B.left + B.width / 2 - R.left, y1 = B.top - R.top, my = (y0 + y1) / 2;
       return '<path d="M' + x0 + ' ' + y0 + ' C' + x0 + ' ' + my + ' ' + x1 + ' ' + my + ' ' + x1 + ' ' + y1 + '" fill="none" stroke="' + (getComputedStyle(el).getPropertyValue('--sc') || '#888') + '" stroke-width="3" stroke-linecap="round" opacity=".7"/>';
     }).join('');
+    kmArrows(m, KM.d && KM.d.map && KM.d.map.links, true);
   }
+  /* 小課題どうしをつなぐ：「つなぐ →」を押す → 相手のカードを押す。押すところを選んでいるあいだは、ほかの操作を止める */
+  function kmLkBar() {
+    var s = KM.lk && KM.d.map.subs.filter(function (x) { return x.id === KM.lk; })[0]; if (!s) return '';
+    return '<div class="kmlkbar"><span>「<b>' + esc(s.t) + '</b>」から矢印を引く先の小課題を押してください</span><button class="btn small" data-kmlkno="1">やめる</button></div>';
+  }
+  function kmLink(a, b) {
+    var M = KM.d.map, L = M.links = M.links || [], same = L.some(function (l) { return l.a === a && l.b === b; }), rev = L.filter(function (l) { return l.a === b && l.b === a; })[0];
+    KM.lk = ''; if (rev) { rev.a = a; rev.b = b; } else if (!same) L.push({ a: a, b: b });
+    kmRender(); if (!same) kmSave(); toast(same ? 'もうつながっています' : rev ? '矢印の向きを変えました' : 'つなぎました。生徒のホームの地図にも出ます');
+  }
+  ['pointerdown', 'mousedown', 'click'].forEach(function (n) {
+    document.addEventListener(n, function (e) {
+      if (!KM.lk || !e.target.closest) return; var c = e.target.closest('#kmArea .kmsub'); if (!c) return;
+      e.preventDefault(); e.stopPropagation(); if (n !== 'click') return;
+      if (c.dataset.kid === KM.lk) { KM.lk = ''; kmRender(); } else kmLink(KM.lk, c.dataset.kid);
+    }, true);
+  });
+  document.addEventListener('keydown', function (e) { if (e.key === 'Escape' && KM.lk && T.tab === 'kmap') { e.preventDefault(); KM.lk = ''; kmRender(); } });
+  document.addEventListener('click', function (e) {
+    var h = e.target.closest && e.target.closest('#kmArea [data-kmcut]'); if (!h || !KM.d || !KM.d.map) return;
+    var k = h.dataset.kmcut.split(':'), M = KM.d.map, nm = function (id) { return (M.subs.filter(function (x) { return x.id === id; })[0] || { t: '' }).t.slice(0, 30); };
+    if (!confirm('「' + nm(k[0]) + '」→「' + nm(k[1]) + '」のつながりを消しますか？')) return;
+    M.links = M.links.filter(function (l) { return !(l.a === k[0] && l.b === k[1]); }); kmRender(); kmSave();
+  });
   window.addEventListener('resize', function () { if (T.tab === 'kmap') kmLines(); });
   document.addEventListener('click', function (e) {
     if (!e.target.closest || !e.target.closest('#kmArea')) return;
     var b = e.target.closest('button'); if (!b) return; var d = b.dataset, M = KM.d && KM.d.map;
-    if (d.kmcls) { KM.cls = d.kmcls; KM.d = null; KM.src = ''; KM.ans = null; KM.sel = {}; kmRender(); kmLoad(); return; }
+    if (d.kmcls) { KM.cls = d.kmcls; KM.d = null; KM.src = ''; KM.ans = null; KM.sel = {}; KM.lk = ''; kmRender(); kmLoad(); return; }
     if (!M) return;
+    if (d.kmlk) { KM.lk = d.kmlk; kmRender(); return; }
+    if (d.kmlkno) { KM.lk = ''; kmRender(); return; }
     if (d.kmadd) { M.subs.push({ id: kmId(), t: '新しい小課題', st: 'todo', src: [] }); kmRender(); kmSave(); var els = document.querySelectorAll('#kmArea [data-kmt]'); var last = els[els.length - 1]; if (last) { last.focus(); document.execCommand && document.execCommand('selectAll', false, null); } return; }
     if (d.kmst !== undefined) { var s = M.subs[+d.kmst], k = KM_ST.map(function (x) { return x[0]; }).indexOf(s.st); s.st = KM_ST[(k + 1) % 3][0]; kmRender(); kmSave(); return; }
     if (d.kmsrc) { KM.open[d.kmsrc] = !KM.open[d.kmsrc]; kmRender(); return; }
     if (d.kmunsrc) { var p = d.kmunsrc.split(':'); M.subs[+p[0]].src.splice(+p[1], 1); kmRender(); kmSave(); return; }
     if (d.kmmv) { var mv = d.kmmv.split(':'), a = +mv[0], z = a + (+mv[1]); if (z < 0 || z >= M.subs.length) return; var tmp = M.subs[a]; M.subs[a] = M.subs[z]; M.subs[z] = tmp; kmRender(); kmSave(); return; }
-    if (d.kmdel !== undefined) { var sd = M.subs[+d.kmdel]; if (!confirm('小課題「' + sd.t + '」を消しますか？')) return; M.subs.splice(+d.kmdel, 1); M.hist = M.hist.filter(function (h) { return h.sub !== sd.id; }); if (M.today && M.today.sub === sd.id) M.today = null; kmRender(); kmSave(); return; }
+    if (d.kmdel !== undefined) { var sd = M.subs[+d.kmdel]; if (!confirm('小課題「' + sd.t + '」を消しますか？')) return; M.subs.splice(+d.kmdel, 1); M.links = (M.links || []).filter(function (l) { return l.a !== sd.id && l.b !== sd.id; }); M.hist = M.hist.filter(function (h) { return h.sub !== sd.id; }); if (M.today && M.today.sub === sd.id) M.today = null; kmRender(); kmSave(); return; }
     if (d.kmplan) {
       var sp = M.subs.filter(function (x) { return x.id === d.kmplan; })[0]; if (!sp) return; b.disabled = true;
       KM.d.flow.drafts.push({ id: '', goal: sp.t, sub: sp.id, tpl: false }); kmRender(); // すぐ出す
@@ -5870,16 +6063,16 @@
     }
     if (d.kmkf) { KM.kf = d.kmkf; kmRender(); return; }
     if (d.kmmk || d.kmto) {
-      var A = (KM.ans && KM.ans.answers) || [], pick = A.filter(function (a) { return KM.sel[a.id]; }).map(function (a) { return { a: a.id, t: a.why, k: KM.ans.q.type === 'obs' ? a.kind : -1 }; });
+      var pick = kmPick(KM.sel);
       if (!pick.length) return;
       if (d.kmmk) M.subs.push({ id: kmId(), t: pick[0].t.slice(0, 120), st: 'todo', src: pick });
-      else { var to = M.subs[+$('kmTo').value], have = {}; to.src.forEach(function (c) { have[c.a] = 1; }); pick.forEach(function (c) { if (!have[c.a]) to.src.push(c); }); KM.open[to.id] = true; }
+      else kmPutIn(M.subs[+$('kmTo').value], pick);
       KM.sel = {}; kmRender(); kmSave(); toast(d.kmmk ? '小課題を作りました。名前は押して書き直せます' : 'つなぎました'); return;
     }
   });
   document.addEventListener('change', function (e) {
     if (e.target.id === 'kmSrc') { KM.src = e.target.value; KM.sel = {}; kmLoadAns(); kmRender(); return; }
-    if (e.target.dataset && e.target.dataset.kmsel) { if (e.target.checked) KM.sel[e.target.dataset.kmsel] = 1; else delete KM.sel[e.target.dataset.kmsel]; var bar = document.querySelector('#kmArea .kmselbar'); if (bar) { var n = Object.keys(KM.sel).length; bar.querySelector('.small').textContent = n + '枚 選んでいます'; bar.querySelectorAll('button').forEach(function (x) { x.disabled = !n; }); } }
+    if (e.target.dataset && e.target.dataset.kmsel) { if (e.target.checked) KM.sel[e.target.dataset.kmsel] = 1; else delete KM.sel[e.target.dataset.kmsel]; var bar = document.querySelector('#kmArea .kmselbar'); if (bar) { var n = Object.keys(KM.sel).length; bar.querySelector('.small').textContent = n + '枚 選んでいます'; bar.querySelectorAll('button').forEach(function (x) { x.disabled = !n; }); bar.querySelector('.kmneed').hidden = !!n; } }
   });
   document.addEventListener('focusout', function (e) {
     var t = e.target; if (!t.closest || !t.closest('#kmArea') || !KM.d) return; var M = KM.d.map;
