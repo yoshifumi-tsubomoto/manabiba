@@ -1,0 +1,91 @@
+--- a/gas/Code.gs
++++ b/gas/Code.gs
+@@ -17,3 +17,3 @@
+ const APP_NAME = 'マナビバ';
+-const APP_VERSION = '0.5.46';
++const APP_VERSION = '0.5.46.1';
+ // 新しい版のお知らせ：公開している版の情報（{ version, url, history: [{ version, date, notes }] }）。先生の画面が読んで、今の版より新しければ知らせる
+@@ -299,3 +299,3 @@
+ 
+-const SCHEMA_VERSION = 35; // 35：「みんなの問い」に「仕分けた人」 // 34：「みんなの問い」「みんなの問いの票」「問いボード」「仮説シート」シート // 33：「消した問い」「消した答え」「消した答えの絵」シート（ごみ箱。30日で消える） // 32：「振り返り」シート（フォームの答え。生徒のホームと評価の画面に出す） // 31：「答えの絵」シート、問い・答えに「絵」（問いに絵でも答えられる） // 30：「実験」「実験データ」シート（班で実験データを入れ、クラスのグラフに重ねる） // 29：「質問」シート（質問の流れ） // 28：「資料」シート（資料置き場） // 27：授業記録・授業の予定に「小課題ID」（課題の地図とつなぐ） // 26：「課題の地図」シート // 25：問いに「場面の列」、答えに「場面」（気づきを集める） // 24：座席表に「教室」（教室ごとの机の並び） // 23：班に「席」、「座席表」シート（理科室の班の机の並び） // 22：「問い」「答え」シート（問いかけ） // 21：「班の共有」シート // 20：「班」「班のスライド」「班メモ」シート // 19：授業記録に「点検」 // 18：「督促」シート // 17：「宿題の非表示」シート // 16：提出に「動画ID」 // 15：授業記録に「宿題の形」「宿題のページ」 // 14：「手書き」シート // 13：「授業の予定」シート // 12：「ものさし」シート、評価に「選択」、授業記録に「ものさし」 // 11：授業記録に「配る予定」 // 10：「書き込み」「スタンプ図形」シート  // 8：宿題に遅れ受付・遅れ減点 9：「ひとこと」シート（言葉のスタンプ）  // 2：テンプレートに「サムネイルID」「分類」 3：「お気に入り」「並び順」 4：単元に「教科」 5：「交流」シート 6：授業記録に「種類」（家庭学習） 7：宿題（授業記録に宿題ID・内容・返し方・段階・成績・観点）
++const SCHEMA_VERSION = 36; // 35：「みんなの問い」に「仕分けた人」 // 34：「みんなの問い」「みんなの問いの票」「問いボード」「仮説シート」シート // 33：「消した問い」「消した答え」「消した答えの絵」シート（ごみ箱。30日で消える） // 32：「振り返り」シート（フォームの答え。生徒のホームと評価の画面に出す） // 31：「答えの絵」シート、問い・答えに「絵」（問いに絵でも答えられる） // 30：「実験」「実験データ」シート（班で実験データを入れ、クラスのグラフに重ねる） // 29：「質問」シート（質問の流れ） // 28：「資料」シート（資料置き場） // 27：授業記録・授業の予定に「小課題ID」（課題の地図とつなぐ） // 26：「課題の地図」シート // 25：問いに「場面の列」、答えに「場面」（気づきを集める） // 24：座席表に「教室」（教室ごとの机の並び） // 23：班に「席」、「座席表」シート（理科室の班の机の並び） // 22：「問い」「答え」シート（問いかけ） // 21：「班の共有」シート // 20：「班」「班のスライド」「班メモ」シート // 19：授業記録に「点検」 // 18：「督促」シート // 17：「宿題の非表示」シート // 16：提出に「動画ID」 // 15：授業記録に「宿題の形」「宿題のページ」 // 14：「手書き」シート // 13：「授業の予定」シート // 12：「ものさし」シート、評価に「選択」、授業記録に「ものさし」 // 11：授業記録に「配る予定」 // 10：「書き込み」「スタンプ図形」シート  // 8：宿題に遅れ受付・遅れ減点 9：「ひとこと」シート（言葉のスタンプ）  // 2：テンプレートに「サムネイルID」「分類」 3：「お気に入り」「並び順」 4：単元に「教科」 5：「交流」シート 6：授業記録に「種類」（家庭学習） 7：宿題（授業記録に宿題ID・内容・返し方・段階・成績・観点）
+ 
+@@ -303,2 +303,3 @@
+ const SHEETS = {
++  '連絡': ['クラス', '文', '更新日時'],
+   '設定': ['項目', '値'],
+@@ -2658,5 +2659,5 @@
+   return cachedBoot_('sb_' + me.email, function () {
+-    return withTables_(['授業記録', '課題', '単元', 'ノート', 'ノートページ', '提出', 'ひとこと', '評価', '督促', '宿題の非表示', '書き込み', '手書き', '班', '班のスライド', '班メモ', '課題の地図', '振り返り'], function () {
++    return withTables_(['授業記録', '課題', '単元', 'ノート', 'ノートページ', '提出', 'ひとこと', '評価', '督促', '宿題の非表示', '書き込み', '手書き', '班', '班のスライド', '班メモ', '課題の地図', '振り返り', '連絡'], function () {
+       let group = null; try { group = groupView_(me); } catch (e) { group = null; }
+-      return { home: api_studentHome(), hw: api_myHomework(), marks: api_myMarks(), group: group };
++      return { notice: noticeOf_(classLabel_(me.student)), home: api_studentHome(), hw: api_myHomework(), marks: api_myMarks(), group: group };
+     });
+@@ -7076 +7077,16 @@
+ 
++/* ===================== 連絡（本校で足した機能）：先生がクラスごとに短い連絡を書き、生徒のホームに出す ===================== */
++function noticeOf_(cls) {
++  const r = readTable_('連絡').filter(function (x) { return String(x['クラス']) === cls; })[0];
++  return r ? String(r['文'] || '') : '';
++}
++/** 先生：クラスの連絡を読む */
++function api_noticeGet(cls) { requireTeacher_(); return noticeOf_(String(cls || '')); }
++/** 先生：クラスの連絡を保存する（空なら消える） */
++function api_noticeSave(cls, text) {
++  requireTeacher_();
++  cls = String(cls || ''); text = String(text || '').trim().slice(0, 200);
++  if (!classStudents_(cls).length) throw new Error('クラスが見つかりません。');
++  withLock_(function () { upsert_('連絡', ['クラス'], { 'クラス': cls, '文': text, '更新日時': new Date() }); });
++  return text;
++}
+--- a/gas/App.html
++++ b/gas/App.html
+@@ -1760,2 +1760,3 @@
+     <div class="notehost" id="noteHost" hidden></div>
++    <div class="panel" id="noticeBox" hidden></div>
+     <div class="rfb" id="rfToday" hidden></div>
+@@ -1786,2 +1787,4 @@
+   });
++  /* 連絡（本校で足した機能） */
++  function noticeShow(t) { var b = $('noticeBox'); b.hidden = !t; b.innerHTML = t ? '<h2>先生からの連絡</h2><div style="white-space:pre-wrap">' + esc(t) + '</div>' : ''; }
+   /* ホーム・宿題・書き込みを1回の呼び出しで読む。前回の内容があれば先に出す */
+@@ -1789,2 +1792,3 @@
+     var apply = function (b) {
++      noticeShow(b.notice);
+       H = b.home; MKS = b.marks || {}; GP = b.group || null; if (GP && GP.act) gactApply(GP.act); renderGroup(); if (typeof shelfRender === 'function') shelfRender();
+@@ -4508,5 +4512,5 @@
+   })();
+-  var PREP = ['units', 'mat', 'tpl', 'cls', 'words', 'links'];
++  var PREP = ['units', 'mat', 'tpl', 'cls', 'words', 'links', 'notice'];
+   var EVALG = !!(NAV && NAV.group === 'eval');
+-  var T = { tab: ['start', 'toi', 'kmap', 'mat', 'hw', 'hwout', 'units', 'tpl', 'cls', 'words', 'links'].indexOf(INIT_TAB) >= 0 ? INIT_TAB : 'start', init: null, cls: null, unitId: '', goal: '', tplId: '', deadline: '', reflect: true, cands: [], job: null, thumbs: {}, set: null };
++  var T = { tab: ['start', 'toi', 'kmap', 'mat', 'hw', 'hwout', 'units', 'tpl', 'cls', 'words', 'links', 'notice'].indexOf(INIT_TAB) >= 0 ? INIT_TAB : 'start', init: null, cls: null, unitId: '', goal: '', tplId: '', deadline: '', reflect: true, cands: [], job: null, thumbs: {}, set: null };
+   /* テンプレートの小さい画像（まだないものはサーバーで少しずつ作る） */
+@@ -4591,3 +4595,3 @@
+     $('subtabs').hidden = !prep;
+-    if (prep) $('subtabs').innerHTML = [['units', '単元'], ['mat', '資料置き場'], ['tpl', 'テンプレート'], ['cls', 'クラス'], ['words', '言葉のスタンプ'], ['links', 'リンク']].map(function (x) { return '<button class="chip ' + (T.tab === x[0] ? 'on' : '') + '" data-tab="' + x[0] + '">' + x[1] + '</button>'; }).join('') +
++    if (prep) $('subtabs').innerHTML = [['units', '単元'], ['mat', '資料置き場'], ['tpl', 'テンプレート'], ['cls', 'クラス'], ['words', '言葉のスタンプ'], ['links', 'リンク'], ['notice', '連絡']].map(function (x) { return '<button class="chip ' + (T.tab === x[0] ? 'on' : '') + '" data-tab="' + x[0] + '">' + x[1] + '</button>'; }).join('') +
+       '';
+@@ -4598,3 +4602,3 @@
+     }
+-    $('main').innerHTML = T.tab === 'mat' ? matTView() : T.tab === 'kmap' ? kmapView() : T.tab === 'toi' ? toiView() : T.tab === 'start' ? startView() : T.tab === 'units' ? (T.fold = Object.assign(T.fold || {}, { unit: true }), unitSection()) : T.tab === 'hw' || T.tab === 'hwout' ? hwView() : T.tab === 'cls' ? clsView() : T.tab === 'words' ? wordsView() + nudgeTView() : T.tab === 'links' ? linksView() : tplView();
++    $('main').innerHTML = T.tab === 'notice' ? noticeView() : T.tab === 'mat' ? matTView() : T.tab === 'kmap' ? kmapView() : T.tab === 'toi' ? toiView() : T.tab === 'start' ? startView() : T.tab === 'units' ? (T.fold = Object.assign(T.fold || {}, { unit: true }), unitSection()) : T.tab === 'hw' || T.tab === 'hwout' ? hwView() : T.tab === 'cls' ? clsView() : T.tab === 'words' ? wordsView() + nudgeTView() : T.tab === 'links' ? linksView() : tplView();
+     if (T.tab === 'links' && !T.rl) call('api_reflectLinks').then(function (r) { T.rl = r; render(); }).catch(function (e) { toast(e.message); });
+@@ -6869,2 +6873,16 @@
+   });
++  /* 連絡（本校で足した機能）：準備の「連絡」 */
++  var NT = { cls: '', text: null };
++  function noticeLoad(cls) { NT = { cls: cls, text: null }; call('api_noticeGet', cls).then(function (t) { if (NT.cls === cls) { NT.text = t; render(); } }).catch(function (e) { toast(e.message); }); }
++  function noticeView() {
++    if (!NT.cls && T.init.classes.length) noticeLoad(T.init.classes[0].cls);
++    return '<div class="panel"><h2>連絡</h2><p class="small muted">書いた文が、そのクラスの生徒のホームに出ます。空にして保存すると消えます。</p>' +
++      '<div class="chips">' + T.init.classes.map(function (c) { return '<button class="chip ' + (NT.cls === c.cls ? 'on' : '') + '" data-ntccls="' + esc(c.cls) + '">' + esc(c.cls) + '</button>'; }).join('') + '</div>' +
++      '<textarea id="ntcText" rows="3" maxlength="200" aria-label="連絡の文"' + (NT.text === null ? ' disabled' : '') + '>' + esc(NT.text || '') + '</textarea><div><button class="btn pri" data-ntcsave="1"' + (NT.text === null ? ' disabled' : '') + '>保存</button></div></div>';
++  }
++  document.addEventListener('click', function (e) {
++    var b = e.target.closest('[data-ntccls],[data-ntcsave]'); if (!b) return;
++    if (b.dataset.ntccls) { noticeLoad(b.dataset.ntccls); render(); return; }
++    call('api_noticeSave', NT.cls, $('ntcText').value).then(function (t) { NT.text = t; toast('連絡を保存しました'); }).catch(function (err) { toast(err.message); });
++  });
+   function wordsView() {

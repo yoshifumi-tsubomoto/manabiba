@@ -40,6 +40,7 @@ GitHub（プログラムを配るだけ）
 2. [導入（テンプレートのコピーと公開）](guide/02-dounyu.md)
 3. [新しい版への更新](guide/03-koushin.md)
 4. [データと個人情報](guide/04-data.md)
+5. [自分の学校に合わせて直す（Claude に頼む）](guide/05-kaizou.md)
 
 ## ファイル
 
@@ -48,10 +49,16 @@ GitHub（プログラムを配るだけ）
 | `gas/` | マナビバ本体（`Code.gs`・`App.html`・`appsscript.json`） |
 | `ink/` | マナビバ手書き（どの Google スライドにも手で書ける、小さな別のアプリ） |
 | `guide/` | 手引き |
+| `spec/` | 仕様書（直すときに Claude に渡す） |
+| `tools/` | 直したあとの検査と、見本の画面を作る道具 |
 
 ## 新しい版が出たら
 
 Google Apps Script のしくみ上、自動では更新されません。[更新のしかた](guide/03-koushin.md) のとおり、ファイルを貼り替えてください。版ごとの変わったことは [Releases](https://github.com/yoshifumi-tsubomoto/manabiba/releases) にあります。
+
+## 自分の学校に合わせて直す
+
+[仕様書](spec/SPEC.md)とソースコードを Claude に渡すと、プログラムを書かなくても機能を足したり変えたりできます。[直し方](guide/05-kaizou.md) と [ソースコード一式（zip）](https://yoshifumi-tsubomoto.github.io/manabiba/manabiba-source.zip) を見てください。
 
 ## 要望・不具合の連絡
 
