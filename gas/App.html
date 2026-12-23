@@ -118,6 +118,8 @@
   function rfShort(x) { return x.q.length <= 14 && x.a.length <= 12 && x.a.indexOf('\n') < 0; } // 日付・時限・5段階などは、1行にまとめる
   function rfIsHead(x) { return rfShort(x) && /^(月日|日付|日にち|時限|校時)$/.test(x.q.trim()); } // 見出しと同じ行に出す
   /* 課題の地図：小課題どうしの矢印。カードの上を通らないよう、すき間を通して引く（先生の画面と生徒のホームで使う） */
+  /* 仮説シートの欄（先生と生徒で共通）：測るもの → 変えるもの → 変えないもの → 数え方 → 仮説 */
+  var HYF = [['measure', '何が変わるのを調べる？', '例：電流の大きさ'], ['change', 'それに関係していそうで、変えられるものは？', '例：電池の数、豆電球の数、つなぎ方'], ['keep', '1つだけ変えて、ほかは同じにするものは？', '例：豆電球の種類、導線の長さ'], ['count', '変わったことを、どうやって数字で表す？', '例：電流計で、3回ずつはかる'], ['guess', '仮説（〜を〜すると、〜は〜なるだろう。なぜなら〜）', '例：電池を増やすと、電流は大きくなるだろう。なぜなら…']];
   function kmArrows(box, links, hit) {
     var svg = box.querySelector('svg.kmarr'); if (!svg) return; if (!links || !links.length) { svg.innerHTML = ''; return; }
     var R = box.getBoundingClientRect(), P = {}, tops = [];
@@ -880,6 +882,23 @@
   .kmlkbar{display:flex;gap:10px;align-items:center;flex-wrap:wrap;background:#efe7fa;color:#3d2466;border:2px solid #7a4fb5;border-radius:10px;padding:8px 12px;margin-bottom:8px;position:sticky;top:6px;z-index:6}.kmlkbar span{flex:1}#kmArea .kmsub.kmfrom{outline:4px solid #7a4fb5}#kmArea .kmsub.kmto,#kmArea .kmsub.kmto *{cursor:pointer}#kmArea .kmsub.kmto:hover{outline:4px dashed #7a4fb5}
   .kmmini.haslnk{position:relative;padding:4px 20px 34px}
   #kmArea .kmcards .kmn{cursor:grab;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}.kmn.kmnghost{position:fixed;z-index:95;pointer-events:none;box-shadow:0 8px 22px rgba(0,0,0,.3);transform:rotate(1.5deg);max-height:120px;overflow:hidden}.kmnghost b{display:inline-block;margin-left:6px;background:#1d6a86;color:#fff;border-radius:10px;padding:0 8px}.kndrag #kmArea .kmdrop{outline:4px solid #e07b24;outline-offset:1px;background:#fff4e8}
+  .qbstep{display:flex;justify-content:flex-start;text-align:left;gap:10px;align-items:center;flex-wrap:wrap;margin:8px 0;padding:8px 12px}.qbcur,.qbraw{margin:8px 0;padding:8px 12px}.qbx{border:0;background:none;color:inherit;cursor:pointer;font-size:15px}
+  .qbcov{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}.qbcov span{border:1px dashed var(--line);border-radius:999px;padding:2px 10px;font-size:13px;color:var(--muted)}.qbcov .has{border:1px solid #1d6a86;color:#1d6a86;background:#eef4f6;font-weight:700}
+  .qbrl{display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:4px;max-height:34vh;overflow:auto;margin:8px 0}.qbtool{margin:8px 0}.qbtool input:not([type=checkbox]){flex:1 1 200px;max-width:340px}
+  .qbselbar{position:sticky;top:6px;z-index:6;display:flex;gap:6px;align-items:center;flex-wrap:wrap;background:#efe7fa;color:#3d2466;border:2px solid #7a4fb5;border-radius:10px;padding:8px 12px;margin-bottom:8px}.qbselbar input,.qbselbar select{width:auto;max-width:200px}
+  .qbcols{display:grid;grid-template-columns:1.35fr 1fr 1fr;gap:10px;align-items:start}@media (max-width:900px){.qbcols{grid-template-columns:1fr}}
+  .qbl{background:var(--surface2);border:2px solid transparent;border-top:6px solid var(--c);border-radius:10px;padding:8px;min-height:120px}.qbl h4{margin:0}.qbl>p{margin:2px 0 8px}.qbl.qbover{border-color:var(--c)}.qbun{margin-bottom:10px;min-height:0}
+  .qbgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:8px;margin-top:6px;align-items:start}.qbg{margin-bottom:10px}.qbgh{display:flex;gap:8px;align-items:center;justify-content:space-between;margin-bottom:4px}
+  .qbc{background:var(--surface);color:var(--ink);border:1px solid var(--line);border-radius:8px;padding:8px;margin-bottom:6px;cursor:grab;box-shadow:0 1px 2px rgba(0,0,0,.06)}.qbgrid .qbc{margin:0}.qbc.on{outline:2px solid #7a4fb5}.qbc.insub{border-left:5px solid #2f9e6b}
+  .qbct{display:flex;gap:6px;align-items:flex-start}.qbct input{width:18px;height:18px;flex:none;margin:3px 0 0}.qbtx{font-weight:700;font-size:15px}.qbm{display:flex;gap:4px;flex-wrap:wrap;align-items:center;margin:4px 0}
+  .qbtag{display:inline-block;font-size:12px;border-radius:6px;padding:1px 6px;background:#eef4f6;color:#1d4f63;margin-right:4px}.qbtag.v{background:#fff4e8;color:#8a4a08}.qbre{font-size:13px;background:#fbf7e6;color:#5a4a10;border-radius:6px;padding:4px 6px;margin-top:4px}.qbsub{font-size:13px;color:#23784f;font-weight:700}
+  .qbf{display:flex;gap:8px;align-items:center;justify-content:space-between;margin-top:4px}.qbf select{width:auto;font-size:13px;padding:3px 6px}.qbghost{max-height:none;opacity:.92}.linkbtn{border:0;background:none;color:var(--accent);text-decoration:underline;cursor:pointer;font:inherit;font-size:13px;padding:2px}
+  .toimodal .toimodal-in.qbaibox{max-width:900px;width:min(900px,94vw)}#kmArea .qbtool input:not([type=checkbox]),.qbselbar input,.qbform input{border:1px solid var(--line);border-radius:8px;padding:8px 10px;font:inherit;background:var(--surface);color:var(--ink)}.qbdr{max-height:56vh;overflow:auto;margin:8px 0}.qbdr h4{margin:10px 0 4px}.qbdi{display:grid;grid-template-columns:130px 1fr;gap:8px;padding:6px 0;border-bottom:1px solid var(--line);align-items:start}.qbdi select{width:100%;font-size:13px}.qbpre{white-space:pre-wrap;max-height:30vh;overflow:auto;font-size:12px;background:var(--surface2);padding:8px;border-radius:8px}
+  .qbhy{border-top:1px solid var(--line);padding:6px 0}.qbhy dl{display:grid;grid-template-columns:max-content 1fr;gap:2px 10px;margin:4px 0;font-size:14px}.qbhy dt{color:var(--muted)}.qbhy dd{margin:0}
+  .qbstu h3{margin:4px 0 8px;font-size:17px}.qbrs{display:flex;flex-direction:column;gap:6px;margin-bottom:8px}.qbrs .kmn{border-width:0 0 0 5px;border-style:solid;border-color:var(--c);text-align:left;font:inherit;padding:10px;cursor:pointer;background:var(--surface2);color:var(--ink)}
+  .qbform label,.qbhs label{display:block;font-size:14px;margin-bottom:8px}.qbform input,.qbform textarea,.qbhs textarea{width:100%;margin-top:2px;font-size:16px}.qbraw0{border-left:5px solid #7a4fb5;padding-left:8px;margin:0 0 10px}
+  .qbmine{margin-top:12px}.qbmine summary{cursor:pointer;padding:6px 0}.qbq{border:1px solid var(--line);border-radius:10px;padding:10px;margin:6px 0}.qbw{color:#1d6a86;font-weight:700}.qbfd{display:flex;gap:6px;margin-top:6px;align-items:flex-start}.qbfd select{width:auto;flex:none}.qbfd textarea{flex:1;min-width:0}
+  .qbhypo{border:2px solid #2f9e6b;border-radius:12px;padding:10px;margin-bottom:12px}.qbhs{border-top:1px solid var(--line);padding:8px 0}.qbhs textarea,.qbfd textarea{field-sizing:content}.qbgt{display:block;margin-top:8px}@media (max-width:600px){.qbfd{flex-direction:column}.qbfd textarea{width:100%}}
   .kmadd{border:2px dashed #b9c8cf;border-radius:10px;background:none;min-height:80px;cursor:pointer;color:#6b7b83;font:inherit}
   .kmside{display:flex;flex-direction:column;gap:10px}.kmbox{background:#fff;border:1px solid var(--line);border-radius:10px;padding:8px}.kmbox h4{margin:0 0 6px}.kmbox select{width:100%}
   .kmselbar{display:flex;gap:6px;align-items:center;flex-wrap:wrap}.kmselbar select{width:auto;max-width:140px}
@@ -2120,8 +2139,80 @@
       (K.subs.length ? '<div class="kmmini' + ((K.links || []).length ? ' haslnk' : '') + '" id="kmMini">' + K.subs.map(function (s) { var st = ST[s.st] || ST.todo; return '<div class="kmsub' + (String(K.today || '').split(',').indexOf(s.id) >= 0 ? ' today' : '') + '" data-kid="' + esc(s.id) + '" style="--sc:' + st[1] + '"><div class="kmttl">' + esc(s.t) + '</div><span class="kmstat">' + st[0] + '</span></div>'; }).join('') + '<svg class="kmarr"></svg></div>' : '') + '</div>';
     kmMiniArr();
   }
+  /* ===== みんなの問い（生徒）：疑問を問いに直す → 3票で選ぶ → 自分の問いの行き先・自分の問い・班の仮説シート ===== */
+  var QB = { d: null, f: null, at: null, busy: false, hs: {} };
+  function qbLoad() { return call('api_qbMine').then(function (d) { QB.d = d; if (!qbTyping()) qbRender(); }).catch(function () {}); }
+  function qbTyping() { var f = document.activeElement; return !!(f && f.closest && f.closest('#qbBox') && /^(INPUT|TEXTAREA|SELECT)$/.test(f.tagName)); }
+  function qbTpl(f) { var a = (f.a || '').trim(), b = (f.factor || '').trim(); return a && b ? a + 'は、' + b + 'によって変わるのだろうか。' : ''; }
+  function qbForm() {
+    var f = QB.f; if (!f) return '';
+    return '<div class="qbform">' + (f.raw ? '<p class="small muted">はじめの疑問</p><p class="qbraw0">' + esc(f.raw) + '</p>' : '') +
+      (f.id ? '' : '<label>調べたいこと<input data-qbf="a" maxlength="80" value="' + esc(f.a || '') + '" placeholder="例：豆電球の明るさ"></label>') +
+      '<label>何が関係していそう？<input data-qbf="factor" maxlength="200" value="' + esc(f.factor || '') + '" placeholder="例：電池の数"></label><label>どうなると思う？（予想）<input data-qbf="guess" maxlength="200" value="' + esc(f.guess || '') + '" placeholder="例：電池が多いほど、明るくなると思う"></label>' +
+      '<label>調べられる問い<textarea data-qbf="t" rows="2" maxlength="200" placeholder="「〜は、〜によって変わるのだろうか。」">' + esc(f.t || '') + '</textarea></label><p class="small muted">上の2つを書くと、問いの形が入ります。形に合わないときは、自分の言葉で書いてかまいません。</p><div class="bar"><button class="btn pri" data-qbsave="1">' + (f.id ? '直す' : '問いを出す') + '</button><button class="btn" data-qbno="1">やめる</button></div></div>';
+  }
+  function qbWhere(q) {
+    if (q.sub) return '🤝 みんなで追究：小課題「' + esc(q.sub) + '」に入りました';
+    if (q.lane === 'みんなで') return '🤝 みんなの問いの候補です';
+    if (q.lane === 'つながる') return '🔗 ' + (q.where ? esc(q.where) + ' につながる問いです' : 'ほかの単元につながる問いです');
+    if (q.lane === '自分で') return '🔭 自分で追究できる、発展の問いです';
+    return '';
+  }
+  function qbMineHtml(D) {
+    if (!D.mine.length) return '';
+    var c = function (q) {
+      var w = qbWhere(q); return '<div class="qbq"><b>' + esc(q.t) + '</b>' + (q.raw && q.raw !== q.t ? '<div class="small muted">はじめの疑問：' + esc(q.raw) + '</div>' : '') + (q.guess ? '<div class="small muted">予想：' + esc(q.guess) + '</div>' : '') + (w ? '<div class="small qbw">' + w + '</div>' : '') +
+        (D.stage === 'make' && q.now && D.me ? '<div style="margin-top:6px"><button class="btn small" data-qbmod="' + esc(q.id) + '">書き直す</button></div>' : '') +
+        '<div class="qbfd"><select data-qbst="' + esc(q.id) + '"' + (D.me ? '' : ' disabled') + '>' + [['', 'まだ調べていない'], ['調べている', '調べている'], ['解けた', '解けた']].map(function (o) { return '<option value="' + o[0] + '"' + (o[0] === q.st ? ' selected' : '') + '>' + o[1] + '</option>'; }).join('') + '</select><textarea data-qbfound="' + esc(q.id) + '" rows="1" maxlength="1000" placeholder="わかったこと・調べたこと"' + (D.me ? '' : ' disabled') + '>' + esc(q.found) + '</textarea></div></div>';
+    }, A = D.mine.filter(function (q) { return q.now; }), B = D.mine.filter(function (q) { return !q.now; });
+    return '<details class="qbmine"' + (QB.open !== false ? ' open' : '') + '><summary><b>自分の問い ' + D.mine.length + '</b></summary>' + A.map(c).join('') + (B.length ? '<h4 class="small">前の単元の問い</h4>' + B.map(function (q) { return '<div class="small muted">' + esc(q.unit) + '</div>' + c(q); }).join('') : '') + '</details>';
+  }
+  function qbBoardHtml(D) {
+    if (!D.board.length) return ''; var G = {}, O = [], vote = D.stage === 'vote'; D.board.forEach(function (q) { if (!G[q.g]) { G[q.g] = []; O.push(q.g); } G[q.g].push(q); });
+    var has = function (id, k) { return D.votes.some(function (v) { return v.q === id && v.k === k; }); };
+    return (vote ? '<h3>みんなで追究したい問いを選ぼう</h3><p class="small">2つの見方で、全部で3票まで。<b>あと ' + (3 - D.votes.length) + ' 票</b>（もう一度押すと取り消せます）</p>' : '<details class="qbmine"><summary><b>みんなの問い ' + D.board.length + '</b></summary>') + O.map(function (g) {
+      return '<div class="qbg">' + (g ? '<b class="qbgt">' + esc(g) + '</b>' : '') + G[g].map(function (q) {
+        return '<div class="qbq"><b>' + esc(q.t) + '</b>' + (q.me ? ' <span class="small muted">（自分の問い）</span>' : '') + (vote ? '<div class="bar">' + [['a', '🔬 調べられそう'], ['b', '🧭 単元のなぞに近づく']].map(function (k) { return '<button class="chip' + (has(q.id, k[0]) ? ' on' : '') + '" data-qbv="' + esc(q.id) + ':' + k[0] + '"' + (D.me ? '' : ' disabled') + '>' + k[1] + '</button>'; }).join('') + '</div>'
+          : '<div class="small muted">' + (q.v ? '調べられそう ' + q.v.a + '・なぞに近づく ' + q.v.b : '') + (q.sub ? '　→ 小課題「' + esc(q.sub) + '」' : '') + '</div>') + '</div>'; }).join('') + '</div>'; }).join('') + (vote ? '' : '</details>');
+  }
+  function qbHypoHtml(D) {
+    if (!D.hypo) return '';
+    return '<div class="qbhypo"><h3>仮説シート' + (D.hypo.group ? '（' + esc(D.hypo.group) + '）' : '') + '</h3>' + D.hypo.subs.map(function (s) {
+      return '<div class="qbhs"><b>' + esc(s.t) + '</b>' + HYF.map(function (f, i) { return '<label>' + (i < 4 ? (i + 1) + ' ' : '') + f[1] + '<textarea rows="1" maxlength="300" data-hy="' + esc(s.id) + ':' + f[0] + '" placeholder="' + f[2] + '"' + (D.me ? '' : ' disabled') + '>' + esc(s.v[f[0]] || '') + '</textarea></label>'; }).join('') + '</div>'; }).join('') + '<p class="small muted">書いた欄は、自動で保存されます。' + (D.hypo.group ? '班で1枚です。' : '') + '</p></div>';
+  }
+  function qbRender() {
+    var box = $('qbBox'); if (!box) { box = document.createElement('div'); box.id = 'qbBox'; var k = $('kmapBox'); if (k) k.after(box); else $('today').before(box); }
+    var D = QB.d, h = ''; if (!D) { box.innerHTML = ''; return; }
+    if (D.stage === 'make' && D.me) h += '<h3>❓ 疑問を、調べられる問いに直そう</h3>' + (QB.f ? qbForm() : (D.raw.length ? '<p class="small">自分が書いた疑問です。1つ選んで、問いに直します。</p><div class="qbrs">' + D.raw.map(function (r) { return '<button class="kmn" style="--c:#7a4fb5" data-qbpick="' + esc(r.a) + '">' + esc(r.t) + '</button>'; }).join('') + '</div>' : '') + '<button class="btn" data-qbfree="1">＋ 新しい疑問から作る</button>');
+    h += qbHypoHtml(D) + (D.stage === 'vote' ? qbBoardHtml(D) : '') + qbMineHtml(D) + (D.stage === 'done' ? qbBoardHtml(D) : '');
+    box.innerHTML = h ? '<div class="panel qbstu">' + h + '</div>' : '';
+  }
+  function qbDo(p) { QB.busy = true; return p.then(function (r) { QB.busy = false; return r; }, function (e) { QB.busy = false; toast(e.message); return null; }); }
+  document.addEventListener('click', function (e) {
+    var b = e.target.closest && e.target.closest('#qbBox button'); if (!b || !QB.d) return; var d = b.dataset, D = QB.d;
+    if (d.qbpick) { var r = D.raw.filter(function (x) { return x.a === d.qbpick; })[0]; QB.f = { src: r.a, raw: r.t }; qbRender(); return; }
+    if (d.qbfree) { QB.f = {}; qbRender(); return; }
+    if (d.qbmod) { var q = D.mine.filter(function (x) { return x.id === d.qbmod; })[0]; QB.f = { id: q.id, raw: q.raw, factor: q.factor, guess: q.guess, t: q.t, own: true }; qbRender(); $('qbBox').scrollIntoView({ block: 'nearest' }); return; }
+    if (d.qbno) { QB.f = null; qbRender(); return; }
+    if (d.qbsave) { var f = QB.f; if (!(f.t || '').trim()) { toast('問いの文を書いてください'); return; } b.disabled = true; qbDo(call('api_qbSave', { id: f.id, src: f.src, raw: f.raw || f.a, factor: f.factor, guess: f.guess, t: f.t })).then(function (r) { if (r) { QB.f = null; QB.d = r; toast('問いを出しました'); } qbRender(); }); return; }
+    if (d.qbv) { var k = d.qbv.split(':'), had = D.votes.some(function (v) { return v.q === k[0] && v.k === k[1]; }); if (!had && D.votes.length >= 3) { toast('3票までです。どれかを取り消してから選んでください'); return; }
+      D.votes = had ? D.votes.filter(function (v) { return !(v.q === k[0] && v.k === k[1]); }) : D.votes.concat([{ q: k[0], k: k[1] }]); qbRender(); clearTimeout(QB.vt); QB.vt = setTimeout(function () { qbDo(call('api_qbVote', D.votes)).then(function (r) { if (!r) qbLoad(); }); }, 600); return; }
+  });
+  document.addEventListener('input', function (e) {
+    var t = e.target, k = t.dataset && t.dataset.qbf; if (!k || !QB.f) return; QB.f[k] = t.value; if (k === 't') QB.f.own = !!t.value.trim();
+    if ((k === 'a' || k === 'factor') && !QB.f.own) { QB.f.t = qbTpl(QB.f); var x = document.querySelector('#qbBox [data-qbf="t"]'); if (x) x.value = QB.f.t; }
+  });
+  document.addEventListener('change', function (e) {
+    var t = e.target, d = t.dataset || {}; if (!QB.d || !t.closest || !t.closest('#qbBox')) return;
+    var id = d.qbst || d.qbfound;
+    if (id) { var q = QB.d.mine.filter(function (x) { return x.id === id; })[0]; var w = t.closest('.qbfd'); q.st = w.querySelector('select').value; q.found = w.querySelector('textarea').value; qbDo(call('api_qbFound', id, q.st, q.found)).then(function (r) { if (r) toast('保存しました'); }); return; }
+    if (d.hy) { var k = d.hy.split(':'), s = QB.d.hypo.subs.filter(function (x) { return x.id === k[0]; })[0]; s.v[k[1]] = t.value; qbDo(call('api_hypoSave', k[0], k[1], t.value)).then(function (v) { if (v) { s.v = v; if (!qbTyping()) qbRender(); } }); }
+  });
+  document.addEventListener('toggle', function (e) { if (e.target.parentNode && e.target.classList && e.target.classList.contains('qbmine') && e.target.closest('#qbBox')) QB.open = e.target.open; }, true);
+  function qbTick(at) { if (QB.at !== null && at && at !== QB.at && !QB.busy) qbLoad(); QB.at = at; }
+  setInterval(function () { if (QB.d && QB.d.hypo && QB.d.hypo.group && document.visibilityState === 'visible' && !qbTyping() && !QB.busy) qbLoad(); }, 20000); // 班の人が書いた欄を出す
   function render() {
-    renderKmap(); rfToday();
+    renderKmap(); qbRender(); rfToday();
     var t = H.today;
     if (!t) {
       $('today').innerHTML = '<h2>今日の授業</h2><p class="muted">今は授業が始まっていません。先生が授業を開始すると、ここに今日の授業カードが出ます。</p>' +
@@ -2719,11 +2810,11 @@
     var wantMemos = !!(GP && GP.hasUnit);
     GMPOLL = true;
     call('api_studentTick', wantMemos).then(function (r) {
-      GMPOLL = false; if (r.rfAt !== undefined) { if (RFAT !== null && r.rfAt && r.rfAt !== RFAT) rfLoad(); RFAT = r.rfAt; } toiSetList(r.tois !== undefined ? r.tois : (r.toi ? [r.toi] : [])); if (r.act) gactApply(r.act); if (r.help !== undefined && !HELP.busy && HELP.on !== r.help) { HELP.on = r.help; helpRender(); } if (r.qs) qsSet(r.qs); if (r.exp !== undefined) exSet(r.exp);
+      GMPOLL = false; if (r.qbAt !== undefined) qbTick(r.qbAt); if (r.rfAt !== undefined) { if (RFAT !== null && r.rfAt && r.rfAt !== RFAT) rfLoad(); RFAT = r.rfAt; } toiSetList(r.tois !== undefined ? r.tois : (r.toi ? [r.toi] : [])); if (r.act) gactApply(r.act); if (r.help !== undefined && !HELP.busy && HELP.on !== r.help) { HELP.on = r.help; helpRender(); } if (r.qs) qsSet(r.qs); if (r.exp !== undefined) exSet(r.exp);
       if (wantMemos && r.memos && JSON.stringify(r.memos) !== JSON.stringify(GP.memos)) { GP.memos = r.memos; renderMemos(); }
     }).catch(function () { GMPOLL = false; });
   }
-  setInterval(studentTick, 5000); setTimeout(studentTick, 1500);
+  setInterval(studentTick, 5000); setTimeout(studentTick, 1500); setTimeout(qbLoad, 600);
   /* 質問の流れ（生徒）：授業がある日に、質問を出す・ほかの人の質問に「わたしも」。名前は先生が「氏名あり」にしたときだけ出る */
   var QS = { v: null, all: false, busy: false };
   function qsSet(v) { if (!v || QS.busy) return; var c = JSON.stringify(v) !== JSON.stringify(QS.v); QS.v = v; if (c) qsRender(); }
@@ -5890,6 +5981,8 @@
     var bar = '<div class="clsbar"><span class="muted small">クラス</span>' + d.classes.map(function (c) { return '<button class="chip ' + (KM.cls === c.cls ? 'on' : '') + '" data-kmcls="' + esc(c.cls) + '">' + esc(c.cls) + '</button>'; }).join('') + '</div>';
     if (!KM.d) return bar + '<div class="panel muted">読み込んでいます…</div>';
     if (!KM.d.unit) return bar + '<div class="panel muted">このクラスはまだ授業を開始していません。単元の授業を始めると、その単元の課題の地図を作れます。</div>';
+    bar += '<div class="bar" style="margin:8px 0"><div class="seg"><button class="' + (QB.on ? '' : 'on') + '" data-kmview="m">地図</button><button class="' + (QB.on ? 'on' : '') + '" data-kmview="q">みんなの問い</button></div>' + (QB.on ? '<span class="small muted">単元「' + esc(KM.d.unit.name) + '」。気づき・疑問を、学級で追究する課題へまとめます。</span>' : '') + '</div>';
+    if (QB.on) return bar + qbHtml();
     var M = KM.d.map, n = M.subs.length, done = M.subs.filter(function (s) { return s.st === 'done'; }).length;
     return bar + '<div class="small muted">単元「' + esc(KM.d.unit.name) + '」の課題の地図。生徒のホームに、中心課題と小課題・今日の課題が出ます。書いたものは自動で保存します。</div>' +
       '<div class="kmwrap"><div><div class="kmlegend">' + KM_ST.map(function (x) { return '<span><i style="background:' + x[2] + '"></i>' + x[1] + '</span>'; }).join('') + '<span>・小課題 ' + n + 'つのうち ' + done + 'つ わかった</span></div>' + kmLkBar() +
@@ -5897,6 +5990,159 @@
       '<div class="kmsubs">' + M.subs.map(kmSubHtml).join('') + '<button class="kmadd" data-kmadd="1">＋ 小課題を足す</button></div><svg class="kmarr"></svg></div></div>' +
       '<aside class="kmside"><div class="kmbox">' + kmFlowHtml() + '</div><div class="kmbox">' + kmSrcPanel() + '</div></aside></div>';
   }
+  /* ===== みんなの問い（先生）：課題の地図の「みんなの問い」。直していない疑問 → 仕分け（みんなで・つながる・自分で）→ 小課題。AI は下書きだけ ===== */
+  var QB = { cls: '', d: null, on: false, sel: {}, ai: null, txt: '', raw: {}, busy: 0, left: false };
+  var QBL = [['みんなで', '🤝', '#1d6a86', '学級で追究する問い'], ['つながる', '🔗', '#7a4fb5', '小学校や、ほかの学年・単元で学ぶ問い（いつ学ぶかを、生徒に予告します）'], ['自分で', '🔭', '#c26a12', '発展として、自分で追究する問い']];
+  var QBH = { '実験': '🔬', '観察': '🔍', '資料': '📖', '考える': '💭' };
+  function qbLoad(quiet) {
+    var cls = KM.cls; if (!quiet) QB.d = null; QB.cls = cls;
+    return call('api_qbGet', cls).then(function (d) { if (KM.cls !== cls) return; QB.d = d; if (!quiet || !qbHold()) kmRender(); }).catch(function (e) { if (!quiet) { QB.d = { err: e.message }; kmRender(); } });
+  }
+  function qbTyping() { var f = document.activeElement; return !!(f && /^(INPUT|TEXTAREA|SELECT)$/.test(f.tagName) && f.type !== 'checkbox' && f.closest('#kmArea')); }
+  function qbHold() { return !!(QB.ai || QB.busy || QBD || qbTyping()); }
+  function qbIds() { var L = (QB.d && QB.d.list) || []; return L.filter(function (q) { return QB.sel[q.id]; }).map(function (q) { return q.id; }); }
+  function qbFind(id) { return QB.d.list.filter(function (q) { return q.id === id; })[0]; }
+  /** 問いを変える：すぐ画面に出して、裏で保存する */
+  function qbEdit(E) {
+    E.forEach(function (e) { var q = qbFind(e.id); if (q) Object.keys(e).forEach(function (k) { q[k] = e[k]; }); });
+    kmRender(); QB.busy++;
+    return call('api_qbEdit', KM.cls, E).then(function () { QB.busy--; }).catch(function (err) { QB.busy--; toast(err.message); qbLoad(true); });
+  }
+  function qbSet(o) { QB.busy++; if (o.stage !== undefined) QB.d.stage = o.stage; if (o.hypo !== undefined) QB.d.hypo = o.hypo; kmRender(); return call('api_qbSet', KM.cls, o).then(function () { QB.busy--; return qbLoad(true); }).catch(function (e) { QB.busy--; toast(e.message); qbLoad(true); }); }
+  function qbSubT(id) { var s = id && KM.d.map.subs.filter(function (x) { return x.id === id; })[0]; return s ? s.t : ''; }
+  function qbCard(q) {
+    var st = qbSubT(q.sub), v = q.v || { a: 0, b: 0 };
+    return '<div class="qbc' + (QB.sel[q.id] ? ' on' : '') + (st ? ' insub' : '') + '" data-qbc="' + esc(q.id) + '"><div class="qbct"><input type="checkbox" data-qbsel="' + esc(q.id) + '"' + (QB.sel[q.id] ? ' checked' : '') + ' aria-label="選ぶ"><span class="qbtx">' + esc(q.t) + '</span></div>' +
+      (q.raw && q.raw !== q.t ? '<div class="small muted">はじめの疑問：' + esc(q.raw) + '</div>' : '') +
+      (q.guess ? '<div class="small muted">予想：' + esc(q.guess) + '</div>' : '') +
+      (q.re && q.re !== q.t ? '<div class="qbre">言い直しの案：' + esc(q.re) + ' <button class="linkbtn" data-qbre="' + esc(q.id) + '">この文にする</button></div>' : '') +
+      '<div class="qbm">' + (q.how ? '<span class="qbtag">' + (QBH[q.how] || '') + ' ' + esc(q.how) + '</span>' : '') + (q.codes || []).map(function (c, i) { return '<span class="qbtag" title="' + esc((q.at0 || [])[i] || c) + '">' + esc(((q.at0 || [])[i] || c).replace(/^.*：/, '')) + '</span>'; }).join('') +
+      (v.a || v.b ? '<span class="qbtag v">調べられそう ' + v.a + '</span><span class="qbtag v">なぞに近づく ' + v.b + '</span>' : '') + (q.st ? '<span class="qbtag v">' + esc(q.st) + '</span>' : '') + '<span class="small muted">' + esc(q.name || '') + '</span></div>' +
+      (q.reason ? '<div class="small muted">' + esc(q.reason) + '</div>' : '') + (st ? '<div class="qbsub">→ 小課題「' + esc(st) + '」</div>' : '') + (q.found ? '<div class="small">わかったこと：' + esc(q.found) + '</div>' : '') +
+      '<div class="qbf"><select data-qblane="' + esc(q.id) + '" aria-label="行き先">' + [['', '行き先を決める']].concat(QBL.map(function (l) { return [l[0], l[1] + ' ' + l[0]]; })).concat([['しまう', '出さない']]).map(function (o) { return '<option value="' + o[0] + '"' + (q.lane === o[0] ? ' selected' : '') + '>' + o[1] + '</option>'; }).join('') + '</select><button class="linkbtn" data-qbed="' + esc(q.id) + '">文を直す</button></div></div>';
+  }
+  function qbLane(l) {
+    var L = QB.d.list.filter(function (q) { return q.lane === l[0]; }), all = L.length; if (QB.left && l[0] === 'みんなで') L = L.filter(function (q) { return !qbSubT(q.sub); });
+    var G = {}, O = []; L.forEach(function (q) { var g = q.group || ''; if (!G[g]) { G[g] = []; O.push(g); } G[g].push(q); });
+    O.sort(function (a, b) { return !a - !b || G[b].length - G[a].length; });
+    var sc = function (q) { return (q.v.a || 0) + (q.v.b || 0); };
+    return '<section class="qbl" data-qbdrop="' + l[0] + '" style="--c:' + l[2] + '"><h4>' + l[1] + ' ' + l[0] + ' <small>' + all + '</small></h4><p class="small muted">' + l[3] + '</p>' + (O.length ? O.map(function (g) {
+      var A = G[g].slice().sort(function (a, b) { return sc(b) - sc(a); });
+      return '<div class="qbg"><div class="qbgh"><b>' + esc(g || (O.length > 1 ? 'まとまりなし' : '')) + '</b>' + (l[0] === 'みんなで' && g && A.some(function (q) { return !qbSubT(q.sub); }) ? '<button class="btn small" data-qbmkg="' + esc(g) + '" title="このまとまりの問いから、小課題を1つ作って、課題の地図に入れます">小課題にする</button>' : '') + '</div>' + A.map(qbCard).join('') + '</div>';
+    }).join('') : '<p class="small muted qbno">ここに入れる問いを、つかんで運ぶか、カードの「行き先」で選びます。</p>') + '</section>';
+  }
+  function qbHtml() {
+    var D = QB.d; if (!D || QB.cls !== KM.cls) { if (!QB.d || QB.cls !== KM.cls) { if (QB.cls !== KM.cls || !QB.loading) { QB.loading = true; QB.sel = {}; QB.raw = {}; qbLoad().then(function () { QB.loading = false; }); } } return '<div class="panel muted">読み込んでいます…</div>'; }
+    if (D.err) return '<div class="panel muted">' + esc(D.err) + '</div>'; if (!D.unit) return '';
+    var ST = [['', '準備', '生徒の画面には、自分の問いだけが出ます'], ['make', '① 問いに直す', '生徒のホームに「疑問を、調べられる問いに直そう」が出ます。あとからまた開くと、授業でわいた新しい問いを足せます'], ['vote', '② 選ぶ', '「みんなで」に入れた問いに、1人3票まで付けます（名前と票の数は、まだ出ません）'], ['done', '③ 決まり', '自分の問いがどこへ行ったか・票の数が、生徒の画面に出ます']], now = ST.filter(function (x) { return x[0] === D.stage; })[0];
+    var L = D.list, un = L.filter(function (q) { return !q.lane; }), hid = L.filter(function (q) { return q.lane === 'しまう'; }), left = L.filter(function (q) { return q.lane === 'みんなで' && !qbSubT(q.sub); }).length, cov = {}; L.forEach(function (q) { if (q.lane !== 'しまう') q.codes.forEach(function (c) { cov[c] = (cov[c] || 0) + 1; }); });
+    var n = qbIds().length, M = KM.d.map;
+    return '<div class="panel qbstep"><div class="seg">' + ST.map(function (x) { return '<button class="' + (x[0] === D.stage ? 'on' : '') + '" data-qbst="' + x[0] + '">' + x[1] + '</button>'; }).join('') + '</div><span class="small muted">' + now[2] + '</span></div>' +
+      '<div class="panel qbcur"><div class="bar"><b>この単元の学習内容</b>' + D.scope.map(function (c) { var b = D.cur.bigs.filter(function (x) { return x.c === c; })[0]; return '<span class="chip on">' + b.g + '年 ' + esc(b.t) + ' <button class="qbx" data-qbsc="' + c + '" title="外す">×</button></span>'; }).join('') +
+      '<select id="qbScAdd"><option value="">＋ 足す</option>' + D.cur.bigs.filter(function (b) { return D.scope.indexOf(b.c) < 0; }).map(function (b) { return '<option value="' + b.c + '">' + b.g + '年 ' + esc(b.t) + '</option>'; }).join('') + '</select>' + (D.guessed && D.scope.length ? '<span class="small muted">単元の名前から選びました。違うときは直してください</span>' : '') +
+      '<label class="small">教科書 <select id="qbBook"><option value="">選ばない</option>' + D.books.map(function (b) { return '<option value="' + b.k + '"' + (b.k === D.book ? ' selected' : '') + '>' + esc(b.n + '「' + b.t + '」') + '</option>'; }).join('') + '</select></label></div>' +
+      (D.cur.items.length ? '<div class="qbcov">' + D.cur.items.map(function (x) { return '<span class="' + (cov[x.c] ? 'has' : '') + '" title="' + esc(x.d) + '">' + esc(x.t) + ' ' + (cov[x.c] || '0') + '</span>'; }).join('') + '</div><p class="small muted">数は、関係する問いの数です。0 の内容は、まだ問いが出ていません（学習指導要領の項目。指を置くと本文が出ます）。</p>' : '<p class="small muted">学習内容を選ぶと、AI の仕分けが使えます。</p>') + '</div>' +
+      '<details class="panel qbraw"' + (QB.rawOpen !== undefined ? (QB.rawOpen ? ' open' : '') : D.raw.length && !L.length ? ' open' : '') + '><summary><b>まだ問いに入れていない生徒の疑問 ' + D.raw.length + '</b> <span class="small muted">「問いかけ」で集めた、❓の付箋と、「？」や「か」で終わる答え</span></summary>' +
+      (D.raw.length ? '<div class="qbrl">' + D.raw.map(function (r) { return '<label class="kmn" style="--c:#7a4fb5"><input type="checkbox" data-qbraw="' + esc(r.a) + '"' + (QB.raw[r.a] ? ' checked' : '') + '> ' + esc(r.t) + ' <small class="muted">' + esc(r.name) + '</small></label>'; }).join('') + '</div><div class="bar"><button class="btn small pri" data-qbrawin="sel">選んだ疑問を入れる</button><button class="btn small" data-qbrawin="all">全部入れる</button></div>' : '<p class="small muted">ありません。</p>') + '</details>' +
+      '<div class="bar qbtool">' + (D.ai.on ? '<button class="btn pri" data-qbai="1"' + (un.length && D.scope.length ? '' : ' disabled') + '>🤖 AIに仕分けの下書きを頼む（' + un.length + '）</button>' : '<span class="small muted">AIの仕分けは、セットアップの「AI」で使えるようになります</span>') +
+      '<input id="qbNew" maxlength="200" placeholder="先生の問いを足す" value="' + esc(QB.txt) + '"><button class="btn small" data-qbnew="1">足す</button>' +
+      '<label class="small"><input type="checkbox" id="qbLeft"' + (QB.left ? ' checked' : '') + '> 小課題に入っていない問いだけ（' + left + '）</label><label class="small"><input type="checkbox" id="qbHypo"' + (D.hypo ? ' checked' : '') + '> 班の仮説シートを生徒に出す</label></div>' +
+      (n ? '<div class="qbselbar"><b>' + n + 'つ選んでいます</b>' + QBL.map(function (l) { return '<button class="btn small" data-qbto="' + l[0] + '">' + l[1] + ' ' + l[0] + '</button>'; }).join('') + '<input id="qbGrp" maxlength="30" placeholder="まとまりの見出し"><button class="btn small" data-qbgrp="1">見出しを付ける</button><button class="btn small pri" data-qbmk="1">小課題にする</button>' +
+        (M.subs.length ? '<select id="qbToSub"><option value="">今ある小課題に入れる</option>' + M.subs.map(function (s) { return '<option value="' + esc(s.id) + '">' + esc(s.t.slice(0, 30)) + '</option>'; }).join('') + '</select>' : '') + '<button class="btn small" data-qbclr="1">選ぶのをやめる</button></div>' : '') +
+      (un.length ? '<section class="qbl qbun" data-qbdrop="" style="--c:#6b7b83"><h4>先生が決める <small>' + un.length + '</small></h4><div class="qbgrid">' + un.map(qbCard).join('') + '</div></section>' : '') +
+      (L.length ? '<div class="qbcols">' + QBL.map(qbLane).join('') + '</div>' : '<div class="panel muted">まだ問いがありません。「① 問いに直す」にして生徒に直してもらうか、上の疑問をそのまま入れてください。</div>') +
+      (hid.length ? '<details class="panel"><summary>出さない問い ' + hid.length + ' <span class="small muted">「みんなの問い」には出ません。書いた生徒の「自分の問い」には残ります</span></summary><div class="qbgrid">' + hid.map(qbCard).join('') + '</div></details>' : '') +
+      (D.sheets.length ? '<details class="panel"><summary><b>班の仮説シート ' + D.sheets.length + '</b></summary>' + D.sheets.map(function (h) { return '<div class="qbhy"><b>' + esc(h.g) + '</b> <span class="small muted">' + esc(qbSubT(h.sub)) + '</span><dl>' + HYF.map(function (f) { return h.v[f[0]] ? '<dt>' + f[1] + '</dt><dd>' + esc(h.v[f[0]]) + '</dd>' : ''; }).join('') + '</dl></div>'; }).join('') + '</details>' : '') + qbAiHtml();
+  }
+  function qbAiHtml() {
+    var A = QB.ai; if (!A) return ''; var cl = QB.d.ai.method === 'claude', h = '<div class="toimodal" data-qbaix="1"><div class="toimodal-in qaibox qbaibox"><b>🤖 ' + (cl ? 'AI' : 'Gemini') + ' の仕分けの下書き</b>';
+    if (A.items) {
+      return h + '<p class="small">決めるのは先生です。行き先を直してから入れてください。どの問いも消えません。' + (A.err ? '<br><b>途中で止まりました：' + esc(A.err) + '</b>（ここまでの分は入れられます）' : '') + '</p>' + (A.wait ? '<p class="muted">続きを仕分けています…（' + A.items.length + ' / ' + A.total + '）</p>' : '') +
+        '<div class="qbdr">' + [['', '先生が決める']].concat(QBL).map(function (l) {
+          var X = A.items.filter(function (x) { return x.lane === l[0]; }); if (!X.length) return '';
+          return '<h4>' + (l[0] ? l[1] + ' ' + l[0] : l[1]) + ' ' + X.length + '</h4>' + X.map(function (x) { return '<div class="qbdi"><select data-qbdl="' + esc(x.id) + '">' + [['', '先生が決める']].concat(QBL.map(function (y) { return [y[0], y[0]]; })).map(function (o) { return '<option value="' + o[0] + '"' + (o[0] === x.lane ? ' selected' : '') + '>' + o[1] + '</option>'; }).join('') + '</select><div><b>' + esc(x.t) + '</b><div class="small">' + (x.group ? '<span class="qbtag">' + esc(x.group) + '</span>' : '') + (x.how ? '<span class="qbtag">' + QBH[x.how] + ' ' + x.how + '</span>' : '') + x.at0.map(function (c) { return '<span class="qbtag">' + esc(c) + '</span>'; }).join('') + '</div><div class="small muted">' + esc(x.reason) + (x.re ? '　言い直しの案：' + esc(x.re) : '') + '</div></div></div>'; }).join('');
+        }).join('') + '</div><div class="bar"><button class="btn pri" data-qbaiok="1"' + (A.wait ? ' disabled' : '') + '>この下書きを入れる</button><button class="btn" data-qbaix="1">やめる</button></div></div></div>';
+    }
+    if (!A.p) return h + '<p class="muted">' + (A.wait ? 'AI が仕分けています…（少しかかります）' : '渡す文を作っています…') + '</p></div></div>';
+    if (A.wait) return h + '<p class="muted">AI が仕分けています…（少しかかります）</p></div></div>';
+    var P = A.p, mk = P.hits ? '<p class="small"><b>名前を ' + P.hits + ' か所「○○」にしました</b></p>' : '<p class="small muted">名簿の名前は見つかりませんでした。ひらがなの名前やあだ名は消せないので、気になるときは問いの文を確かめてください。</p>';
+    if (P.sus.length) mk += '<div class="small qaisus"><b>⚠ 名前かもしれないところが ' + P.sus.length + ' つあります</b><ul>' + P.sus.map(function (s) { return '<li>' + esc(s.t) + '（' + esc(s.w.join('・')) + '）</li>'; }).join('') + '</ul></div>';
+    mk += '<details class="small"><summary>AI に渡す文を見る</summary><pre class="qbpre">' + esc(P.user) + '</pre></details>';
+    return h + '<p class="small">問いの文 ' + P.total + ' と、学習指導要領の学習内容・小学校の内容・教科書5社の単元と章の名前を渡します。生徒の名前は渡しません。</p>' + mk +
+      (cl ? '<div class="bar"><button class="btn pri" data-qbaigo="1">送って仕分ける</button><button class="btn" data-qbaix="1">やめる</button></div>'
+        : (P.total > P.n ? '<p class="small">一度に ' + P.n + ' ずつです。残りは、入れたあとにもう一度頼みます。</p>' : '') + '<ol class="small"><li>「頼み方をコピー」を押す</li><li>学校のアカウントの Gemini に貼り付けて送る</li><li>答えを全部コピーして、下に貼る</li></ol><div class="bar"><button class="btn" data-qbaicp="1">頼み方をコピー</button><a class="btn" href="https://gemini.google.com/app" target="_blank" rel="noopener">Gemini を開く ↗</a></div><textarea id="qbAiAns" rows="6" style="width:100%" placeholder="Gemini の答えを、ここに貼る"></textarea><div class="bar"><button class="btn pri" data-qbaild="1">答えを読み込む</button><button class="btn" data-qbaix="1">やめる</button></div>') + '</div></div>';
+  }
+  function qbAiGo() { // 30ずつ、残りがなくなるまで頼む
+    var A = QB.ai, cls = KM.cls, ids = QB.d.list.filter(function (q) { return !q.lane; }).map(function (q) { return q.id; }), got = []; A.wait = true; kmRender();
+    (function next() {
+      var part = ids.splice(0, 30); if (!part.length) { A.wait = false; kmRender(); return; }
+      var gs = {}; got.concat(QB.d.list).forEach(function (x) { if (x.group) gs[x.group] = 1; });
+      call('api_qbAi', cls, part, Object.keys(gs)).then(function (r) { if (QB.ai !== A) return; got = got.concat(r.items); A.items = got; kmRender(); next(); })
+        .catch(function (e) { if (QB.ai !== A) return; A.wait = false; if (got.length) A.err = e.message; else { QB.ai = null; toast(e.message); } kmRender(); });
+    })();
+  }
+  /** 選んだ問いから小課題を作る／今ある小課題に入れる */
+  function qbToSub(ids, subId) {
+    var M = KM.d.map, Q = ids.map(qbFind).filter(Boolean); if (!Q.length) return;
+    var sub = M.subs.filter(function (s) { return s.id === subId; })[0]; if (!sub) { if (M.subs.length >= 20) { toast('小課題は20までです'); return; } sub = { id: kmId(), t: Q.slice().sort(function (a, b) { return b.v.a + b.v.b - a.v.a - a.v.b; })[0].t.slice(0, 120), st: 'todo', src: [] }; M.subs.push(sub); }
+    Q.forEach(function (q) { var a = q.src || q.id; M.subs.forEach(function (s) { if (s !== sub) s.src = s.src.filter(function (c) { return c.a !== a; }); }); if (!sub.src.some(function (c) { return c.a === a; })) sub.src.push({ a: a, t: q.t, k: 1 }); });
+    kmSave(); QB.sel = {}; qbEdit(Q.map(function (q) { return { id: q.id, lane: 'みんなで', sub: sub.id }; })); toast('「' + sub.t.slice(0, 24) + '」に ' + Q.length + 'つ入れました。小課題の文は「地図」で書き直せます');
+  }
+  document.addEventListener('click', function (e) {
+    var b = e.target.closest && e.target.closest('#kmArea button,#kmArea [data-qbaix]'); if (!b) return; var d = b.dataset;
+    if (d.kmview) { QB.on = d.kmview === 'q'; if (QB.on) QB.d = null; kmRender(); return; }
+    if (!QB.on || !QB.d || !QB.d.list) return;
+    if (d.qbaix) { if (b.classList.contains('toimodal') && e.target !== b) return; QB.ai = null; kmRender(); return; }
+    if (d.qbst !== undefined) { if (d.qbst === QB.d.stage) return; if (d.qbst === 'vote' && !QB.d.list.some(function (q) { return q.lane === 'みんなで'; })) { toast('先に、「みんなで」に問いを入れてください'); return; } qbSet({ stage: d.qbst }); return; }
+    if (d.qbsc) { qbSet({ scope: QB.d.scope.filter(function (c) { return c !== d.qbsc; }) }); return; }
+    if (d.qbrawin) { var ids = d.qbrawin === 'all' ? QB.d.raw.map(function (r) { return r.a; }) : Object.keys(QB.raw); if (!ids.length) { toast('疑問に ✓ を入れてください'); return; } b.disabled = true; call('api_qbAdd', KM.cls, ids, '').then(function (r) { QB.d = r; QB.raw = {}; kmRender(); }).catch(function (x) { toast(x.message); kmRender(); }); return; }
+    if (d.qbnew) { var t = $('qbNew').value.trim(); if (!t) return; b.disabled = true; QB.txt = ''; call('api_qbAdd', KM.cls, [], t).then(function (r) { QB.d = r; kmRender(); }).catch(function (x) { QB.txt = t; toast(x.message); kmRender(); }); return; }
+    if (d.qbto) { var S = qbIds(); QB.sel = {}; qbEdit(S.map(function (i) { return { id: i, lane: d.qbto }; })); return; }
+    if (d.qbgrp) { var g = $('qbGrp').value.trim(), S2 = qbIds(); QB.sel = {}; qbEdit(S2.map(function (i) { return { id: i, group: g }; })); return; }
+    if (d.qbclr) { QB.sel = {}; kmRender(); return; }
+    if (d.qbmk) { qbToSub(qbIds(), ''); return; }
+    if (d.qbmkg) { qbToSub(QB.d.list.filter(function (q) { return q.lane === 'みんなで' && q.group === d.qbmkg && !qbSubT(q.sub); }).map(function (q) { return q.id; }), ''); return; }
+    if (d.qbre) { var q = qbFind(d.qbre); qbEdit([{ id: q.id, t: q.re, re: '' }]); return; }
+    if (d.qbed) { var q2 = qbFind(d.qbed), nt = prompt('問いの文を直します（生徒の画面の文も変わります。はじめの疑問は残ります）', q2.t); if (nt && nt.trim() && nt.trim() !== q2.t) qbEdit([{ id: q2.id, t: nt.trim().slice(0, 200) }]); return; }
+    if (d.qbai) { var A = QB.ai = {}; kmRender(); call('api_qbAiPrompt', KM.cls).then(function (r) { if (QB.ai === A) { A.p = r; A.total = r.total; kmRender(); } }).catch(function (x) { QB.ai = null; toast(x.message); kmRender(); }); return; }
+    if (d.qbaigo) { qbAiGo(); return; }
+    if (d.qbaicp) { var tx = QB.ai.p.prompt; (navigator.clipboard ? navigator.clipboard.writeText(tx) : Promise.reject()).then(function () { toast('コピーしました。Gemini に貼り付けてください'); }, function () { var ta = $('qbAiAns'); ta.value = tx; ta.select(); document.execCommand('copy'); ta.value = ''; toast('コピーしました'); }); return; }
+    if (d.qbaild) { var A2 = QB.ai, v = $('qbAiAns').value; b.disabled = true; call('api_qbAiApply', KM.cls, A2.p.ids, v).then(function (r) { A2.items = r.items; kmRender(); }).catch(function (x) { toast(x.message); b.disabled = false; }); return; }
+    if (d.qbaiok) { var I = QB.ai.items; QB.ai = null; qbEdit(I.map(function (x) { return { id: x.id, lane: x.lane, codes: x.codes, at0: x.at0, group: x.group, how: x.how, reason: x.reason, re: x.re }; })).then(function () { toast('下書きを入れました。つかんで運ぶと直せます'); }); return; }
+  });
+  document.addEventListener('change', function (e) {
+    var t = e.target; if (!QB.on || !QB.d || !t.closest || !t.closest('#kmArea')) return; var d = t.dataset;
+    if (d.qbsel) { if (t.checked) QB.sel[d.qbsel] = 1; else delete QB.sel[d.qbsel]; kmRender(); return; }
+    if (d.qbraw) { if (t.checked) QB.raw[d.qbraw] = 1; else delete QB.raw[d.qbraw]; return; }
+    if (d.qblane) { t.blur(); qbEdit([{ id: d.qblane, lane: t.value }]); return; }
+    if (d.qbdl) { t.blur(); QB.ai.items.forEach(function (x) { if (x.id === d.qbdl) x.lane = t.value; }); var bx = document.querySelector('.qbdr'), y = bx.scrollTop; kmRender(); bx = document.querySelector('.qbdr'); if (bx) bx.scrollTop = y; return; }
+    if (t.id === 'qbScAdd' && t.value) { var c = t.value; t.blur(); qbSet({ scope: QB.d.scope.concat([c]) }); return; }
+    if (t.id === 'qbBook') { var k = t.value; t.blur(); QB.d.book = k; qbSet({ book: k }); return; }
+    if (t.id === 'qbLeft') { QB.left = t.checked; kmRender(); return; }
+    if (t.id === 'qbHypo') { qbSet({ hypo: t.checked }); toast(t.checked ? '「取り組み中」か「今日の課題」の小課題に、仮説シートが出ます' : '仮説シートを閉じました'); return; }
+    if (t.id === 'qbToSub' && t.value) { var s = t.value; t.blur(); qbToSub(qbIds(), s); return; }
+  });
+  document.addEventListener('input', function (e) { if (e.target.id === 'qbNew') QB.txt = e.target.value; });
+  document.addEventListener('keydown', function (e) { if (e.key === 'Enter' && !e.isComposing && e.target.id === 'qbNew') { var b = document.querySelector('[data-qbnew]'); if (b) b.click(); } });
+  document.addEventListener('toggle', function (e) { if (e.target.classList && e.target.classList.contains('qbraw')) QB.rawOpen = e.target.open; }, true);
+  setInterval(function () { if (QB.on && QB.d && QB.d.unit && $('kmArea') && T.tab === 'kmap' && document.visibilityState === 'visible' && !qbHold() && !Object.keys(QB.sel).length && !Object.keys(QB.raw).length) qbLoad(true); }, 10000);
+  /* 問いのカードをつかんで、別の行き先へ運ぶ（マウス。タッチは「行き先」か ✓ で選ぶ） */
+  var QBD = null;
+  function qbdEnd(ok) {
+    var k = QBD; QBD = null; if (!k || !k.g) return; clearInterval(k.scr); k.g.remove(); document.body.classList.remove('kmdrag'); if (k.over) k.over.classList.remove('qbover');
+    if (ok && k.over && k.over.dataset.qbdrop !== qbFind(k.id).lane) { var S = QB.sel[k.id] ? qbIds() : [k.id], l = k.over.dataset.qbdrop; QB.sel = {}; qbEdit(S.map(function (i) { return { id: i, lane: l }; })); } else kmRender();
+  }
+  document.addEventListener('pointerdown', function (e) { var c = e.target.closest && e.target.closest('#kmArea [data-qbc]'); if (!c || QBD || e.button || e.pointerType !== 'mouse' || e.target.closest('button,select,input')) return; QBD = { id: c.dataset.qbc, el: c, x: e.clientX, y: e.clientY }; });
+  document.addEventListener('pointermove', function (e) {
+    var k = QBD; if (!k) return;
+    if (!k.g) { if (Math.hypot(e.clientX - k.x, e.clientY - k.y) < 6) return; var B = k.el.getBoundingClientRect(); k.g = k.el.cloneNode(true); k.g.classList.add('kmnghost', 'qbghost'); k.g.style.width = B.width + 'px'; k.dx = k.x - B.left; k.dy = Math.min(k.y - B.top, 100); document.body.appendChild(k.g); document.body.classList.add('kmdrag'); try { getSelection().removeAllRanges(); } catch (x) {}
+      k.scr = setInterval(function () { var v = k.y < 60 ? -14 : k.y > innerHeight - 60 ? 14 : 0; if (v) scrollBy(0, v); }, 30); }
+    k.x = e.clientX; k.y = e.clientY; k.g.style.left = (k.x - k.dx) + 'px'; k.g.style.top = (k.y - k.dy) + 'px';
+    var t = document.elementFromPoint(k.x, k.y), o = t && t.closest('[data-qbdrop]'); if (o !== k.over) { if (k.over) k.over.classList.remove('qbover'); k.over = o; if (o) o.classList.add('qbover'); }
+  });
+  document.addEventListener('pointerup', function () { qbdEnd(true); }); document.addEventListener('pointercancel', function () { qbdEnd(false); });
+  document.addEventListener('selectstart', function (e) { if (QBD) e.preventDefault(); });
+  document.addEventListener('keydown', function (e) { if (e.key === 'Escape' && QBD) qbdEnd(false); });
   /* 小課題のカードをつかんで並べ替える（マウスはそのまま、タッチは ⠿ か長押し）。動かしているあいだに並びが変わり、放すと保存する */
   var KMD = null;
   function kmdStart() {
