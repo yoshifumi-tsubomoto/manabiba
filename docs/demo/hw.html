@@ -694,6 +694,13 @@
   .helpbtn{position:fixed;left:max(16px,env(safe-area-inset-left,0px));bottom:max(16px,env(safe-area-inset-bottom,0px));z-index:70;border:2px solid #c2671b;border-radius:999px;padding:10px 16px;background:var(--surface);color:#c2671b;font:inherit;font-weight:700;cursor:pointer;box-shadow:0 4px 14px rgba(0,0,0,.15)}.helpbtn.on{background:#c2671b;color:#fff;animation:helppulse 1.6s infinite}@keyframes helppulse{50%{box-shadow:0 0 0 8px rgba(194,103,27,.25)}}
   .helppanel .hph[data-helpdrag]{cursor:move;touch-action:none;user-select:none}.helppanel .hpc{display:flex;justify-content:space-between;align-items:center;margin-top:6px;border-top:1px solid #f0d6bd;padding-top:4px}
   .helppanel.flash{animation:hpflash 1s ease-in-out 3}@keyframes hpflash{0%,100%{box-shadow:0 8px 24px rgba(0,0,0,.25)}50%{box-shadow:0 0 0 8px rgba(226,107,27,.55),0 8px 24px rgba(0,0,0,.25);transform:scale(1.04)}}
+  .helpbtn .hs{display:none}body:has(.helpbtn) .busypill{bottom:76px}
+  /* 大きく開いた画面では、左の道具の列のいちばん下に入れる（写真の並びやコメントに重ねない） */
+  body.wson .helpbtn{left:3px;bottom:8px;width:52px;min-height:52px;padding:4px 0;border-radius:10px;box-shadow:none}body.wson .helpbtn .hl{display:none}body.wson .helpbtn .hs{display:flex;flex-direction:column;align-items:center;font-size:18px;line-height:1.15}body.wson .helpbtn small{font-size:10px;line-height:1.1;white-space:nowrap}
+  @media (min-width:901px){body:has(.helpbtn) .notehost .shelf{padding-left:152px}} /* 左下のボタンの分をあける */
+  body.wson .wsrail{margin-bottom:66px}body.wson .busypill{left:76px;top:60px;bottom:auto}
+  @media (max-width:560px){body.wson .helpbtn{left:3px;width:44px}body.wson .helpbtn small{font-size:8px}body.wson .busypill{left:60px}}
+  @media (orientation:landscape){body.wson .toifab{bottom:76px}}
   .helppanel{position:fixed;right:16px;bottom:16px;z-index:60;width:280px;max-height:60vh;overflow:auto;background:#fff7ef;color:#3a2a10;border:2px solid #c2671b;border-radius:12px;box-shadow:0 8px 24px rgba(0,0,0,.25);padding:8px 10px}.helppanel .hph{display:flex;gap:8px;align-items:baseline;margin-bottom:4px}.helppanel .hph .lnk3{margin-left:auto;font-size:12px}.helppanel .hpr{display:flex;gap:6px;align-items:center;justify-content:space-between;border-top:1px solid #f0d9c2;padding:5px 0}
   .vapick{position:relative}.vamenu{position:absolute;top:100%;left:0;z-index:40;background:var(--surface);border:1px solid var(--line);border-radius:10px;box-shadow:0 8px 24px rgba(0,0,0,.15);padding:6px;max-height:60vh;overflow:auto;min-width:200px;display:flex;flex-direction:column}.vamenu a{padding:4px 8px;border-radius:6px;color:var(--ink);text-decoration:none;white-space:nowrap}.vamenu a:hover{background:var(--accent-soft)}
   .viewbar{position:sticky;top:0;z-index:90;display:flex;gap:10px;align-items:center;flex-wrap:wrap;background:#5b3fa0;color:#fff;padding:8px 16px}.viewbar span{opacity:.85;font-size:13px}.viewbar .btn{margin-left:auto}
@@ -856,16 +863,14 @@
   .inkwrap.inkinline.full{position:fixed;inset:0;z-index:50;border-radius:0;margin:0;border:0}
   .inkwrap.inkinline.full .inkstage{flex:1;height:auto!important}
   .notehost.frozen .inkbar,.notehost.frozen .inkstage,.inkwrap.frozen .inkbar,.inkwrap.frozen .inkstage{pointer-events:none;opacity:.8}
-  .nvown{background:var(--accent);color:var(--accent-ink);font-weight:700;font-size:17px;padding:8px 16px}
+  .nvown{background:var(--accent);color:var(--accent-ink);font-weight:700;font-size:17px;padding:8px 12px 8px 16px;display:flex;gap:6px 12px;align-items:center;flex-wrap:wrap}.nvown .nvsp{flex:1}.nvown .nvn{font-size:14px;opacity:.9}.nvown .small{font-weight:400;font-size:14px}.nvown a.small,.nvown .lnk3{color:inherit;margin:0;text-decoration:underline}.nvown .btn.pri{background:var(--surface);color:var(--accent);border-color:var(--surface);font-size:16px}
   .newver{position:relative;border:1px solid #e8a33d;background:#fffaf0;color:#3a2a10;border-radius:12px;padding:10px 40px 10px 14px}.newver .nvh{margin-top:6px}.newver ul{margin:2px 0 0;padding-left:1.4em}.newver p{margin:8px 0 0}.newver .nvx{position:absolute;top:6px;right:8px;border:0;background:none;font-size:16px;cursor:pointer;color:inherit}
   .rfb{background:var(--surface);border:1px solid var(--line);border-left:5px solid var(--accent);border-radius:12px;padding:10px 14px;margin-bottom:12px}.rfb[hidden]{display:none}.rfb h2{margin:0;font-size:17px}
   .rfs{display:flex;flex-wrap:wrap;gap:2px 16px;margin-top:6px;font-size:17px;color:var(--muted)}.rfs b{color:var(--ink);font-size:20px}.rfl{display:flex;flex-wrap:wrap;gap:2px 14px;align-items:baseline}.rfb .rfl:not(:first-child){margin-top:12px}.rfh{font-size:14px;color:var(--muted);margin-right:10px}.rfh b{color:var(--ink)}.rfl .rfh{margin-right:0}
   .rfqa{margin:6px 0 0}.rfqa dt{font-size:13px;font-weight:700;color:var(--muted);margin-top:6px}.rfqa dd{margin:1px 0 0;white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.6}
   .rfd{flex-basis:100%;min-width:0;font-size:14px}.rfd .btn{margin-top:8px}.rfd summary{cursor:pointer;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--muted)}.rfside{max-height:260px;overflow:auto;border:1px solid var(--line);border-radius:8px;padding:6px 10px}
   .notehost{background:var(--surface);border:1px solid var(--line);border-radius:12px;overflow:hidden;margin-bottom:12px}.notehost[hidden]{display:none}
-  .nvbar{display:flex;gap:8px;align-items:center;padding:8px 12px;border-bottom:1px solid var(--line);flex-wrap:wrap}
-  .nvbar h2{margin:0;font-size:16px;flex:1;min-width:10em}
-  .nvpage{display:block;width:100%;border:0;padding:0;margin:0 auto;background:#fff;cursor:pointer;max-width:calc((100vh - 205px) * var(--ar,1.7778));max-width:calc((100dvh - 205px) * var(--ar,1.7778))} /* ノート全体が画面の縦に収まる大きさで止める（上の帯と行の分 205px） */
+  .nvpage{display:block;width:100%;border:0;padding:0;margin:0 auto;background:#fff;cursor:pointer;max-width:calc((100vh - 160px) * var(--ar,1.7778));max-width:calc((100dvh - 160px) * var(--ar,1.7778))} /* ノート全体が画面の縦に収まる大きさで止める（上の帯の分 160px） */
   .nvpage img{display:block;width:100%;height:100%;object-fit:contain}
   .nvwait{display:grid;place-items:center;background:var(--surface2);cursor:default}
   .nvnote{margin:0;padding:8px 12px;border-top:1px solid var(--line)}
@@ -1069,7 +1074,7 @@
   .setsum{margin-left:auto;border:1px solid var(--line);border-radius:999px;background:var(--surface2);padding:5px 12px;font:inherit;font-size:13px;color:var(--ink);cursor:pointer;white-space:nowrap}
   .todolist{display:flex;flex-direction:column;gap:6px}.todo{display:flex;flex-wrap:wrap;gap:6px 12px;align-items:center;border:1px solid var(--line);border-radius:10px;background:var(--surface);padding:10px 12px;font:inherit;color:var(--ink);text-align:left;cursor:pointer}.todo:hover{border-color:var(--accent)}.todo.on{border-color:var(--accent);background:var(--accent-soft)}.todo .go{margin-left:auto;font-weight:700;color:var(--accent)}
   .todow{display:flex;align-items:center;gap:10px}.todow .todo{flex:1;min-width:0}.todow .nochk{font-size:12.5px;color:var(--muted);white-space:nowrap}.todow.nc{border:1px dashed var(--line);border-radius:10px;padding:8px 12px;justify-content:space-between}
-  .t.hist td{vertical-align:middle}.t.hist .hedit{display:flex;gap:6px;margin-top:2px}.t.hist .hedit .lnk3{font-size:12px}.t.hist tr.dup td{background:#fff1f0}.dupmark{display:inline-block;margin-top:2px;font-size:11px;font-weight:700;color:#fff;background:#c0392b;border-radius:999px;padding:0 8px}.hbox{background:var(--surface);border:1px solid var(--line);border-radius:10px;padding:10px 12px;text-align:left}.hbox.hdanger{border-color:#c0392b}.hbox .warn{color:#b03a2e}.hgrid{display:grid;grid-template-columns:80px minmax(0,1fr);gap:6px 10px;align-items:center;margin:8px 0}.t.hist td:nth-child(1),.t.hist td:nth-child(2),.t.hist td:nth-child(7),.t.hist th{white-space:nowrap}.t.hist td:nth-child(3){min-width:160px}.t.hist tr.hk td{background:var(--surface2)}.leadp{border:2px solid var(--accent)}
+  .t.hist td{vertical-align:middle}.hedit{display:inline-flex;flex-wrap:nowrap;gap:20px;white-space:nowrap}.hedit .lnk3{padding:4px 2px}.hedit [data-hdel]{color:var(--ng)}.t.hist .hedit{display:flex;gap:16px;margin-top:2px}.t.hist .hedit .lnk3{font-size:12px}.t.hist tr.dup td{background:#fff1f0}.dupmark{display:inline-block;margin-top:2px;font-size:11px;font-weight:700;color:#fff;background:#c0392b;border-radius:999px;padding:0 8px}.hbox{background:var(--surface);border:1px solid var(--line);border-radius:10px;padding:10px 12px;text-align:left}.hbox.hdanger{border-color:#c0392b}.hbox .warn{color:#b03a2e}.hgrid{display:grid;grid-template-columns:80px minmax(0,1fr);gap:6px 10px;align-items:center;margin:8px 0}.t.hist td:nth-child(1),.t.hist td:nth-child(2),.t.hist td:nth-child(7),.t.hist th{white-space:nowrap}.t.hist td:nth-child(3){min-width:160px}.t.hist tr.hk td{background:var(--surface2)}.leadp{border:2px solid var(--accent)}
   .hthumb{position:relative;display:block;width:150px;height:90px;border:1px solid var(--line);border-radius:6px;background:#fff;padding:0;cursor:zoom-in;overflow:hidden}.hthumb.big2{width:240px;height:140px}.hthumb img{width:100%;height:100%;object-fit:contain;display:block}.hthumb:focus{outline:3px solid var(--accent)}
   .hthumb .hcap{position:absolute;left:0;right:0;bottom:0;background:rgba(27,42,50,.6);color:#fff;font-size:11px;padding:1px 6px;text-align:left}
   .hzbar{position:fixed;bottom:16px;left:50%;transform:translateX(-50%);display:flex;gap:10px;align-items:center;color:#fff;background:rgba(10,15,18,.6);padding:6px 10px;border-radius:12px;z-index:31}
@@ -1616,7 +1621,7 @@
 
 
   <div class="wrap" id="teachView" style="max-width:none">
-    <div class="bar"><span class="app">マナビバ</span><span class="role r-t">教師用</span><span class="muted small">バージョン 0.5.45</span><span class="muted small" style="margin-left:auto">sensei@example.invalid</span></div>
+    <div class="bar"><span class="app">マナビバ</span><span class="role r-t">教師用</span><span class="muted small">バージョン 0.5.46</span><span class="muted small" style="margin-left:auto">sensei@example.invalid</span></div>
     <div id="tnav"></div>
     <div class="newver" id="newVer" hidden></div>
     <div class="subtabs" id="subtabs" hidden></div>
@@ -1628,7 +1633,7 @@
   var INIT_TAB = "hw";
   /* 新しい版のお知らせ：公開している版の情報を読み、今の版より新しければ授業の画面の上に出す（失敗したら何も出さない。✕で閉じると、次の版まで出さない） */
   (function () {
-    var url = '', cur = "0.5.45";
+    var url = '', cur = "0.5.46";
     function newer(a, b) { var x = String(a).split('.').map(Number), y = String(b).split('.').map(Number); for (var i = 0; i < 3; i++) { if ((x[i] || 0) !== (y[i] || 0)) return (x[i] || 0) > (y[i] || 0); } return false; }
     if (!url || !window.fetch) return;
     setTimeout(function () { // 開く速さに響かないよう、少したってから
