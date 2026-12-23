@@ -15,7 +15,7 @@
  */
 
 const APP_NAME = 'マナビバ';
-const APP_VERSION = '0.5.41';
+const APP_VERSION = '0.5.42';
 // 新しい版のお知らせ：公開している版の情報（{ version, url, history: [{ version, date, notes }] }）。先生の画面が読んで、今の版より新しければ知らせる
 const VERSION_URL = 'https://yoshifumi-tsubomoto.github.io/manabiba/version.json';
 
@@ -86,12 +86,10 @@ function doGet(e) {
  * 新しい版で権限が増えたときも、もう一度実行する。
  */
 function authorize() {
-  SpreadsheetApp.getActive();
-  DriveApp.getRootFolder();
-  SlidesApp.getActivePresentation;
-  UrlFetchApp.getRequest;
-  ScriptApp.getProjectTriggers(); // 振り返りをノートに入れる仕掛け
-  FormApp.getActiveForm;
+  // 許可の画面でチェックを外した権限があると、ここで止まって、もう一度許可の画面が出る
+  ScriptApp.requireAllScopes(ScriptApp.AuthMode.FULL);
+  const a = ScriptApp.getAuthorizationInfo(ScriptApp.AuthMode.FULL);
+  if (a.getAuthorizationStatus() === ScriptApp.AuthorizationStatus.REQUIRED) throw new Error('まだ許可していない権限があります。次のURLを開いて、すべてにチェックを入れてください： ' + a.getAuthorizationUrl());
   console.log('許可は済んでいます（' + APP_NAME + ' ' + APP_VERSION + '）');
 }
 
@@ -1860,7 +1858,8 @@ function isLate_(lesson, at, next) {
 /** 開くときの呼び出し：シートをまとめて読み、結果をデータが変わるまでとっておく */
 function api_teachInit() {
   const me = requireTeacher_();
-  return cachedBoot_('ti_' + me.email, function () { return withTables_(['課題', '単元', '授業記録', 'ノートページ', 'ノート', 'テンプレート'], teachInit_); });
+  const d = cachedBoot_('ti_' + me.email, function () { return withTables_(['課題', '単元', '授業記録', 'ノートページ', 'ノート', 'テンプレート'], teachInit_); });
+  return Object.assign({}, d, { rfLost: reflectLost_() }); // これだけは、いつも今のものを渡す
 }
 function teachInit_() {
   return { classes: api_getClasses(), units: api_listUnits(), templates: api_listTemplates(), catalog: unitCatalog_(), subject: String(getSetting_('教科') || '理科'), kanten: kantenList_(),
@@ -5137,7 +5136,7 @@ function onReflectSubmit(e) {
 function reflectToNote_(email, at, qa, respId, editUrl) {
   migrate_(); // 版を上げたあと、まだだれも画面を開いていないとき
   const st = findStudentByEmail_(email) || checkerStudent_(email); // 確認用の生徒（先生が試すとき）も受け取る
-  if (!st) return null; // 名簿にない人
+  if (!st) { reflectLostAdd_(respId, at); return null; } // 名簿にない人：先生に件数だけ知らせる
   const cls = classLabel_(st);
   const L = lessons_().filter(function (l) { return l.cls === cls && !l.hw && !l.home; });
   // 1.「月日」の答えの日の授業 2. 出し直しは、はじめに出した授業のまま 3. 送信した日の授業 4. 最後の授業
@@ -5155,33 +5154,72 @@ function reflectToNote_(email, at, qa, respId, editUrl) {
   }
   try { CacheService.getScriptCache().put('rf_' + email, String(Date.now()), 21600); } catch (e) {}
   const notes = readTable_('ノート').filter(function (r) { return String(r['メールアドレス']).toLowerCase() === email; });
-  // 「月日」を直して、ちがう授業になったとき：前のページを消してから入れ直す
-  if (old && old['授業ID'] !== last.id) {
-    const was = L.filter(function (l) { return l.id === old['授業ID']; })[0], n0 = was && notes.filter(function (r) { return r['単元ID'] === was.unitId; })[0];
-    if (n0) try { const N0 = noteSlides_(n0['ファイルID']), pr = SlidesApp.openById(n0['ファイルID']); N0.ids.forEach(function (id) { if (N0.rf[id] === respId) pr.getSlideById(id).remove(); }); pr.saveAndClose(); } catch (e) { console.warn('前の振り返りのページを消せませんでした：' + e.message); }
-  }
   const note = notes.filter(function (r) { return r['単元ID'] === last.unitId; })[0];
-  if (!note) return { lessonId: last.id };
   const title = (said || kept || same ? '第' + last.n + '時 ' : '') + '振り返り', day = Utilities.formatDate(at, 'Asia/Tokyo', 'M/d');
+  // 「月日」を直して、ちがう単元の授業になったとき：前のノートのページ。生徒が足したものがあるので、消さずに新しいノートへ写す
+  let from = null;
+  if (old && old['授業ID'] !== last.id) {
+    const was = L.filter(function (l) { return l.id === old['授業ID']; })[0], n0 = was && was.unitId !== last.unitId && notes.filter(function (r) { return r['単元ID'] === was.unitId; })[0];
+    if (n0) try { const N0 = noteSlides_(n0['ファイルID']), id0 = N0.ids.filter(function (id) { return N0.rf[id] === respId; })[0]; if (id0) { const p0 = SlidesApp.openById(n0['ファイルID']); from = { pres: p0, sl: p0.getSlideById(id0) }; } } catch (e) { console.warn('前の振り返りのページを開けませんでした：' + e.message); }
+  }
+  if (!note) { // 入れる先のノートがまだない。前のページは、生徒が足したものがなければ消す
+    if (from && !from.sl.getPageElements().some(function (pe) { return !reflectOwn_(pe, from.pres.getPageWidth()); })) { from.sl.remove(); from.pres.saveAndClose(); }
+    return { lessonId: last.id };
+  }
   // 生徒ごとにノートが別なので、ロックはかけない
   const fileId = note['ファイルID'], N = noteSlides_(fileId), have = N.ids.filter(function (id) { return N.rf[id] === respId; })[0];
-  const pres = SlidesApp.openById(fileId);
+  const pres = SlidesApp.openById(fileId), W = pres.getPageWidth();
   let sl = have ? pres.getSlideById(have) : null;
-  if (sl) sl.getPageElements().forEach(function (pe) { pe.remove(); });
-  else {
+  if (!sl || (old && old['授業ID'] !== last.id)) {
     // 置く場所：その授業のページの続き（次の授業のページの手前）。その授業のページがなければ、いちばん最後
     const mine = readTable_('ノートページ').filter(function (r) { return String(r['メールアドレス']).toLowerCase() === email && r['ファイルID'] === fileId; });
     const pg = mine.filter(function (r) { return r['授業ID'] === last.id; })[0], others = {};
     mine.forEach(function (r) { if (r['授業ID'] !== last.id) others[r['ページID']] = 1; });
     let to = pg ? N.ids.indexOf(pg['ページID']) : -1;
-    if (to >= 0) { to++; while (to < N.ids.length && !others[N.ids[to]]) to++; }
-    sl = to >= 0 ? pres.insertSlide(to, SlidesApp.PredefinedLayout.BLANK) : pres.appendSlide(SlidesApp.PredefinedLayout.BLANK);
-    sl.getNotesPage().getSpeakerNotesShape().getText().setText('mnb-reflect:' + respId);
+    if (to >= 0) { to++; while (to < N.ids.length && !others[N.ids[to]]) to++; } else to = N.ids.length;
+    if (sl) sl.move(to);
+    else {
+      sl = from ? pres.insertSlide(to, from.sl) : pres.insertSlide(to, SlidesApp.PredefinedLayout.BLANK);
+      sl.getNotesPage().getSpeakerNotesShape().getText().setText('mnb-reflect:' + respId);
+    }
   }
-  reflectFill_(sl, pres.getPageWidth(), pres.getPageHeight(), title, qa, day);
+  // マナビバが入れた文字だけを入れ替える。生徒が足した絵や文字は残す
+  sl.getPageElements().forEach(function (pe) { if (reflectOwn_(pe, W)) pe.remove(); });
+  const stay = {}; sl.getPageElements().forEach(function (pe) { stay[pe.getObjectId()] = 1; });
+  reflectFill_(sl, W, pres.getPageHeight(), title, qa, day);
+  sl.getPageElements().filter(function (pe) { return !stay[pe.getObjectId()]; }).forEach(function (pe) { pe.setTitle(REFLECT_MARK); if (Object.keys(stay).length) pe.sendToBack(); });
   const pageId = sl.getObjectId();
   pres.saveAndClose();
+  if (from) try { from.sl.remove(); from.pres.saveAndClose(); } catch (e) { console.warn('前の振り返りのページを消せませんでした：' + e.message); } // 新しいほうを保存してから
   return { lessonId: last.id, fileId: fileId, pageId: pageId };
+}
+/** 振り返りのページで、マナビバが入れた文字の箱か。印がない前の版のページは、置いた場所と幅で見分ける */
+const REFLECT_MARK = 'マナビバの振り返り';
+function reflectOwn_(pe, W) {
+  if (pe.getTitle() === REFLECT_MARK) return true;
+  if (pe.getPageElementType() !== SlidesApp.PageElementType.SHAPE || pe.asShape().getShapeType() !== SlidesApp.ShapeType.TEXT_BOX) return false;
+  return Math.abs(pe.getLeft() - 28) < 1 && Math.abs(pe.getWidth() - (W - 56)) < 1;
+}
+/* 名簿にないアカウントから届いた振り返り。だれのものかは残さず、回答IDと日時だけを覚える（中身はフォームの回答で見る） */
+const REFLECT_LOST = 'rf_lost';
+function reflectLostRaw_() { try { return JSON.parse(PropertiesService.getScriptProperties().getProperty(REFLECT_LOST) || '[]') || []; } catch (e) { return []; } }
+function reflectLostAdd_(respId, at) {
+  withLock_(function () {
+    const L = reflectLostRaw_().filter(function (x) { return x.id !== respId; }); L.push({ id: respId, at: at.getTime() });
+    PropertiesService.getScriptProperties().setProperty(REFLECT_LOST, JSON.stringify(L.slice(-60)));
+  });
+}
+/** 返す：{ n: 件数, at: [新しい順に5件までの日時], last: いちばん新しいものの時刻, url: フォームの回答の画面 } か null */
+function reflectLost_() {
+  const L = reflectLostRaw_().sort(function (a, b) { return b.at - a.at; }); if (!L.length) return null;
+  let url = ''; try { const t = reflectTriggers_()[0]; if (t) url = 'https://docs.google.com/forms/d/' + t.getTriggerSourceId() + '/edit#responses'; } catch (e) {}
+  return { n: L.length, url: url, last: L[0].at, at: L.slice(0, 5).map(function (x) { return Utilities.formatDate(new Date(x.at), 'Asia/Tokyo', 'M/d H:mm'); }) };
+}
+/** 先生：「確かめました」。見ていたものまでを消す（そのあとに届いたものは残す） */
+function api_reflectLostSeen(last) {
+  requireTeacher_();
+  withLock_(function () { PropertiesService.getScriptProperties().setProperty(REFLECT_LOST, JSON.stringify(reflectLostRaw_().filter(function (x) { return x.at > Number(last); }))); });
+  return reflectLost_();
 }
 /** 「月日」の答えの日（2026-12-16・12-16・12/16・12月16日）。年がないときは、送信した日より先にならない年にする。なければ null */
 function reflectDay_(qa, at) {
@@ -5211,9 +5249,11 @@ function api_myReflections() { return reflectOf_(requireStudent_(true)); }
 function reflectShort_(x) { return x.q.length <= 14 && x.a.length <= 12 && x.a.indexOf('\n') < 0; }
 /** 見出しと同じ行に出す答え（月日・時限） */
 function reflectHead_(x) { return reflectShort_(x) && /^(月日|日付|日にち|時限|校時)$/.test(x.q.trim()); }
+/** 日付の答えは 12/19 の形で出す（画面側の rfMd と同じ決まり。シートには答えのまま残す） */
+function reflectMd_(a) { const m = String(a).trim().match(/^\d{4}-(\d{1,2})-(\d{1,2})$/); return m ? Number(m[1]) + '/' + Number(m[2]) : a; }
 function reflectFill_(sl, W, H, title, qa, day) {
   const m = 28, hd = qa.filter(reflectHead_), hasDay = hd.some(function (x) { return /日/.test(x.q); });
-  const h1 = title + (hasDay ? '' : '（' + day + '）'), h2 = hd.map(function (x) { return '　' + x.q.trim() + '：' + x.a; }).join('');
+  const h1 = title + (hasDay ? '' : '（' + day + '）'), h2 = hd.map(function (x) { return '　' + x.q.trim() + '：' + reflectMd_(x.a); }).join('');
   const tt = sl.insertTextBox(h1 + h2, m, m * 0.6, W - m * 2, 40).getText();
   tt.getTextStyle().setFontSize(24).setBold(true).setForegroundColor('#1d6a85');
   if (h2) tt.getRange(h1.length, h1.length + h2.length).getTextStyle().setFontSize(15).setForegroundColor('#222222');
@@ -5903,18 +5943,31 @@ function api_toiDelete(id) {
   withLock_(function () { const sh = sheet_('問い'), r = readTable_('問い').filter(function (x) { return x['問いID'] === id && !x['クラス']; })[0]; if (r) sh.deleteRow(r._row); });
   return true;
 }
-/** 先生：送った問いを消す（その問いの答え・付箋も消す。もとに戻せない）。受付中なら、生徒の画面からも消える */
-function api_toiDeleteSent(id) {
+/** 送った問いを消す前に、消えるものを数える。返す：{ id, text, obs, open: 受付中か, count: 答え・付箋, draws: 答えの絵 } か null（もうない） */
+function api_toiDeleteInfo(id) {
   requireTeacher_();
-  const r = readTable_('問い').filter(function (x) { return x['問いID'] === id && x['クラス']; })[0]; if (!r) return true;
-  const cls = String(r['クラス']);
-  withLock_(function () {
+  const r = readTable_('問い').filter(function (x) { return x['問いID'] === id && x['クラス']; })[0]; if (!r) return null;
+  let draws = 0; try { draws = readTable_('答えの絵').filter(function (a) { return a['問いID'] === id && a['絵']; }).length; } catch (e) {}
+  return { id: id, text: String(r['文'] || ''), obs: r['答え方'] === 'obs', open: r['状態'] === '受付中', count: readTable_('答え').filter(function (a) { return a['問いID'] === id; }).length, draws: draws };
+}
+/**
+ * 送った問いを、答え・付箋・答えの絵ごと消す（もとに戻せない）。
+ * shown：先生に見せた { count, open }。順番待ちの中で数え直し、違っていたら消さずに { changed: true, info } を返す。
+ */
+function api_toiDeleteSent(id, shown) {
+  requireTeacher_();
+  if (!shown || typeof shown.count !== 'number') throw new Error('画面が古いままです。読み込み直してから、もう一度消してください。');
+  const res = withLock_(function () {
+    const now = api_toiDeleteInfo(id); if (!now) return { done: true };
+    if (now.count !== shown.count || now.open !== !!shown.open) return { changed: true, info: now };
+    const cls = String(readTable_('問い').filter(function (x) { return x['問いID'] === id; })[0]['クラス']);
     deleteWhere_('答え', function (a) { return a['問いID'] === id; });
     try { deleteWhere_('答えの絵', function (a) { return a['問いID'] === id; }); } catch (e) {}
     deleteWhere_('問い', function (x) { return x['問いID'] === id; });
+    return { done: true, cls: cls };
   });
-  toiEdit_(cls, function (L) { return L.filter(function (v) { return v.id !== id; }); });
-  return true;
+  if (res.cls) toiEdit_(res.cls, function (L) { return L.filter(function (v) { return v.id !== id; }); });
+  return res;
 }
 function api_toiOrder(ids) {
   requireTeacher_();

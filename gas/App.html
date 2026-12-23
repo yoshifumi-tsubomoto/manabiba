@@ -117,7 +117,8 @@
   /* 振り返り（フォームの答え）：質問と答え。生徒のホームと、評価の画面で使う */
   function rfShort(x) { return x.q.length <= 14 && x.a.length <= 12 && x.a.indexOf('\n') < 0; } // 日付・時限・5段階などは、1行にまとめる
   function rfIsHead(x) { return rfShort(x) && /^(月日|日付|日にち|時限|校時)$/.test(x.q.trim()); } // 見出しと同じ行に出す
-  function rfHead(r) { return (r.qa || []).filter(rfIsHead).map(function (x) { return '<span class="rfh">' + esc(x.q) + ' <b>' + esc(x.a) + '</b></span>'; }).join(''); }
+  function rfMd(a) { var m = String(a).trim().match(/^\d{4}-(\d{1,2})-(\d{1,2})$/); return m ? +m[1] + '/' + +m[2] : a; } // 日付の答えは 12/19 の形で
+  function rfHead(r) { return (r.qa || []).filter(rfIsHead).map(function (x) { return '<span class="rfh">' + esc(x.q) + ' <b>' + esc(rfMd(x.a)) + '</b></span>'; }).join(''); }
   function rfQa(r) {
     var L = (r.qa || []).filter(function (x) { return !rfIsHead(x); }), s = L.filter(rfShort), l = L.filter(function (x) { return !rfShort(x); });
     return (s.length ? '<div class="rfs">' + s.map(function (x) { return '<span>' + esc(x.q) + ' <b>' + esc(x.a) + '</b></span>'; }).join('') + '</div>' : '') +
@@ -775,6 +776,7 @@
   .pgsw{display:flex;gap:10px;align-items:center;margin:4px 0}.bbtn[disabled]{opacity:.4;cursor:default}
   .plist{display:flex;flex-direction:column;gap:4px;margin:6px 0}.prow{display:flex;gap:8px;align-items:center;padding:6px 8px;border:1px solid var(--line);border-radius:8px;background:var(--surface)}.prow.done{opacity:.6}.prow .t{flex:1}.pn2{font-weight:700;color:var(--muted);width:1.5em}
   .btn.bigbtn{font-size:17px;padding:12px 18px}
+  #tqDel{z-index:90}.tdbox{max-width:520px!important}.tdbox h2{margin:0}.tdq{border-left:4px solid var(--ng);background:var(--surface2);padding:8px 12px;border-radius:0 8px 8px 0;white-space:pre-wrap;max-height:30vh;overflow:auto;font-weight:700}.tdl{margin:4px 0 0;padding-left:1.4em}.tdng{margin:0;color:var(--ng);font-weight:700}.tdchk{display:flex;gap:10px;align-items:flex-start;padding:10px;border:1px solid var(--ng);border-radius:8px;cursor:pointer}.tdchk input{width:20px;height:20px;flex:none}.tdbar{justify-content:flex-end}.tdbar .btn:disabled{opacity:.4;cursor:not-allowed}.tdbar .btn:focus{outline:3px solid var(--accent,#1d6a86);outline-offset:2px}
   .modal{position:fixed;inset:0;background:rgba(10,15,18,.55);z-index:40;display:grid;place-items:center;padding:16px}.modal .mbox{background:var(--surface);border-radius:14px;padding:16px;max-width:980px;width:100%;max-height:90vh;overflow:auto;display:flex;flex-direction:column;gap:10px}.modal .mbox>*{flex-shrink:0}.modal .seg button{padding:9px 18px;font-size:15px;font-weight:700}
   .big .pgarrow{position:absolute;left:50%;transform:translateX(-50%);z-index:3;min-width:160px;height:34px;border:0;border-radius:10px;background:rgba(27,42,50,.55);color:#fff;font:inherit;font-size:15px;font-weight:700;cursor:pointer;padding:0 16px}.big .pgarrow:hover{background:rgba(27,42,50,.8)}.big .pgarrow.u{top:48px}.big .pgarrow.d{bottom:6px}.big .pgno{position:absolute;bottom:8px;right:10px;z-index:3;background:rgba(27,42,50,.6);color:#fff;border-radius:999px;padding:2px 10px;font-size:13px}
   .blk{position:relative;padding-left:22px;border-top:3px solid transparent;border-bottom:3px solid transparent}.blk.dropb{border-top-color:var(--accent)}.blk.dropa{border-bottom-color:var(--accent)}.grip{position:absolute;left:0;top:2px;cursor:grab;color:var(--muted);opacity:.35;font-size:18px;line-height:1;user-select:none}.blk:hover .grip{opacity:1}
@@ -4497,6 +4499,7 @@
       return '<button class="card ' + (T.cls === c.cls ? 'on' : '') + '" data-cls="' + esc(c.cls) + '"><b>' + esc(c.cls) + '</b><span class="small muted">' + c.count + '人' +
         (c.last ? ' ・ 前回 第' + c.last.n + '時（' + esc(c.last.dateText) + '）' : ' ・ まだ授業の記録なし') + '</span>' + (c.last && c.last.goal ? '<span class="small">' + esc(c.last.goal) + '</span>' : '') + '</button>';
     }).join('') + '</div></div>';
+    h = rfLostBox() + h;
     if (!T.cls) return h + '<p class="muted small">クラスを選ぶと、そのクラスのこれまでの授業・先に進んでいるクラスの授業・次の授業を作る が出ます。</p>';
     var c = d.classes.filter(function (x) { return x.cls === T.cls; })[0];
     var started = !!(c.last && c.last.today), lackH = '';
@@ -5425,10 +5428,52 @@
       return '<li data-qdrag="r:' + k + '" data-qdrop="r:' + k + '" style="--c:' + c + '">' + (q.type === 'pick' && a.ch >= 0 ? '<i>' + TQ_LET[a.ch] + '</i> ' : '') + esc(a.no + ' ' + a.name) + '<br><small>' + esc(a.why || '理由なし') + '</small></li>';
     }).join('') + '</ol><div class="qnewg" data-qdrop="r:end">ここに付箋を置くと、指名の順に入る</div><p class="small muted">☆を押すか、付箋をここへドラッグすると並びます。順番もドラッグで入れかえられます。</p></aside>';
   }
+  /* 送った問いを消す：件数を数え直してから、画面の中の小さな窓で確かめる。答えがあるときは2段階 */
+  var TD = null;
+  function tqDelOpen(id) {
+    TD = { id: id, step: 1, from: document.activeElement }; tqDelDraw();
+    call('api_toiDeleteInfo', id).then(function (f) { if (!TD || TD.id !== id) return; if (!f) { tqDelShut(); toast('この問いは、もうありません'); tqLoad(); return; } TD.f = f; tqDelDraw(); })
+      .catch(function (err) { if (TD && TD.id === id) { tqDelShut(); toast(err.message); } });
+  }
+  function tqDelShut() { var el = $('tqDel'), f = TD && TD.from; TD = null; if (el) el.remove(); try { if (f && f.isConnected) f.focus(); } catch (e) {} }
+  function tqDelDraw() {
+    var el = $('tqDel'), f = TD.f, w = f && (f.obs ? '付箋' : '答え'), u = f && (f.obs ? '枚' : '件');
+    if (!el) { el = document.createElement('div'); el.id = 'tqDel'; el.className = 'modal'; document.body.appendChild(el); }
+    var no = '<button class="btn" data-tddo="no">やめる</button>', red = function (dis) { return '<button class="btn rec" data-tddo="del"' + (dis ? ' disabled' : '') + '>消す</button>'; };
+    var gone = !f ? '' : '<ul class="tdl"><li>この問い</li>' + (f.count ? '<li><b>' + w + ' ' + f.count + u + '</b></li>' : '') + (f.draws ? '<li><b>答えの絵 ' + f.draws + '枚</b></li>' : '') + '</ul>';
+    el.innerHTML = '<div class="mbox tdbox" role="dialog" aria-modal="true" aria-label="問いを消す確認">' + (!f ? '<h2>この問いを消しますか？</h2><p class="muted">答えの数を数えています…</p><div class="bar tdbar">' + no + '</div>' :
+      TD.step === 1 ? '<h2>この問いを消しますか？</h2>' + (TD.msg ? '<div class="ngbox"><b>' + esc(TD.msg) + '</b></div>' : '') + '<div class="tdq">' + esc(f.text) + '</div>' +
+        '<div><b>消えるもの</b>' + gone + '</div>' + (f.open ? '<div class="warnbox">いま<b>受付中</b>です。消すと、<b>生徒の画面からも消えます</b>。</div>' : '') +
+        '<p class="tdng">もとに戻せません。</p><div class="bar tdbar">' + no + (f.open ? '<button class="btn" data-tddo="close">受付をやめるだけにする</button>' : '') + (f.count ? '<button class="btn" data-tddo="next">消す手続きへ進む</button>' : red()) + '</div>' :
+      '<h2>本当に消しますか？</h2><div class="tdq">' + esc(f.text) + '</div><label class="tdchk"><input type="checkbox" id="tdChk"> <span>' + w + ' <b>' + f.count + u + '</b>' + (f.draws ? 'と、答えの絵 <b>' + f.draws + '枚</b>' : '') + ' も消えて、もとに戻せないことを確かめました</span></label>' +
+        '<div class="bar tdbar">' + no + red(true) + '</div>') + '</div>';
+    el.querySelector('[data-tddo="no"]').focus(); // Enter を続けて押しても、消えない
+  }
+  document.addEventListener('change', function (e) { if (e.target.id === 'tdChk') { var b = document.querySelector('#tqDel [data-tddo="del"]'); if (b) b.disabled = !e.target.checked; } });
+  document.addEventListener('keydown', function (e) {
+    if (!TD) return; var el = $('tqDel'); if (!el) return;
+    if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); if (!TD.busy) tqDelShut(); return; }
+    if (e.key === 'Enter' && e.target.dataset && e.target.dataset.tddo !== 'no') { e.preventDefault(); e.stopPropagation(); return; } // 「消す」「進む」は、押すかスペースで
+    if (e.key === 'Tab') { var F = [].slice.call(el.querySelectorAll('button:not([disabled]),input')), i = F.indexOf(document.activeElement); e.preventDefault(); if (F.length) F[(i + (e.shiftKey ? -1 : 1) + F.length) % F.length].focus(); }
+    e.stopPropagation();
+  }, true);
+  document.addEventListener('click', function (e) {
+    var b = e.target.closest && e.target.closest('[data-tddo]'); if (!b || !TD || TD.busy) return;
+    var k = b.dataset.tddo, id = TD.id, f = TD.f;
+    if (k === 'no') { tqDelShut(); return; }
+    if (k === 'next') { TD.step = 2; TD.msg = ''; tqDelDraw(); return; }
+    TD.busy = true; [].forEach.call(document.querySelectorAll('#tqDel button,#tqDel input'), function (x) { x.disabled = true; }); b.textContent = k === 'del' ? '消しています…' : 'やめています…';
+    var bad = function (err) { TD.busy = false; tqDelDraw(); toast(err.message); };
+    if (k === 'close') { call('api_toiClose', id).then(function () { if (TQ.data && TQ.data.q.id === id) TQ.data.q.state = '終了'; tqDelShut(); tqLoad(); toast('受付をやめました。問いと答えは残っています'); }).catch(bad); return; }
+    call('api_toiDeleteSent', id, { count: f.count, open: f.open }).then(function (r) {
+      if (r && r.changed) { TD.busy = false; TD.step = 1; TD.msg = r.info.count !== f.count ? '確かめているあいだに、' + (f.obs ? '付箋' : '答え') + 'が ' + f.count + ' から ' + r.info.count + ' に変わりました。まだ消していません。' : '確かめているあいだに、受付のようすが変わりました。まだ消していません。'; TD.f = r.info; tqDelDraw(); return; }
+      tqDelShut(); if (TQ.id === id) { TQ.id = ''; TQ.data = null; } tqLoad(); toast('問いを消しました');
+    }).catch(bad);
+  });
   function tqAnsView() {
     var I = TQ.init, d = TQ.data;
     var hist = I.sent.length ? '<select id="tqHist">' + I.sent.map(function (q) { return '<option value="' + esc(q.id) + '"' + (q.id === TQ.id ? ' selected' : '') + '>' + (q.state === '受付中' ? '【受付中】' : '') + (q.sentAt ? tqWhen(q.sentAt) + ' ' : '') + (q.prev ? '2回目・' : '') + esc(q.text.slice(0, 30)) + '（' + q.count + (q.type === 'obs' ? '枚' : '人') + '）</option>'; }).join('') + '</select>' +
-      (TQ.proj ? '' : '<button class="lnk3 small" data-tqdelsent="1" title="この問いと、その答え・付箋を消します（もとに戻せません）" style="margin-left:6px">この問いを消す</button>') : '';
+      (TQ.proj ? '' : '<button class="lnk3 small" data-tqdelsent="1" title="この問いと、その答え・付箋を消します（消す前に確かめます）" style="margin-left:6px">この問いを消す</button>') : '';
     if (!d || d.q.id !== TQ.id) return (TQ.proj ? '' : '<div class="qtop">' + hist + '</div>') + '<div class="panel muted">読み込んでいます…</div>';
     var q = d.q, open = q.state === '受付中', n = d.answers.length;
     var ppl = q.type === 'obs' ? d.answers.reduce(function (o, a) { o[a.email] = 1; return o; }, {}) : null;
@@ -5560,15 +5605,14 @@
       return;
     }
     if (d.tqclose) { b.disabled = true; call('api_toiClose', TQ.id).then(function () { TQ.data.q.state = '終了'; TQ.init.open = ''; tqLoad(); toast('受付をやめました'); }).catch(function (err) { b.disabled = false; toast(err.message); }); return; }
-    if (d.tqdelsent) { var qd = (TQ.init.sent.filter(function (x) { return x.id === TQ.id; })[0]) || {}; if (!qd.id) return;
-      if (!confirm('「' + qd.text.slice(0, 40) + '」を消しますか？' + (qd.count ? '\n答え・付箋 ' + qd.count + ' 件も消えます（もとに戻せません）。' : ''))) return;
-      b.disabled = true; call('api_toiDeleteSent', qd.id).then(function () { TQ.id = ''; TQ.data = null; tqLoad(); toast('問いを消しました'); }).catch(function (err) { b.disabled = false; toast(err.message); }); return; }
+    if (d.tqdelsent) { if (TQ.id) tqDelOpen(TQ.id); return; }
     if (d.tqreopen) { b.disabled = true; call('api_toiReopen', TQ.id).then(function () { TQ.data.q.state = '受付中'; TQ.init.open = TQ.id; tqLoad(); toast('受付を再開しました。生徒の画面に問いがまた出ます'); }).catch(function (err) { b.disabled = false; toast(err.message); }); return; }
     if (d.tqagain) { var q0 = TQ.data.q; tqSend(tqFromQ(q0), q0.id); return; }
     if (d.tqplan) { var q = TQ.init.plans.filter(function (x) { return x.id === d.tqplan; })[0]; if (q) { TQ.mk = tqFromQ(q); TQ.pal = -1; tqRender(); } return; }
     if (d.tqnew) { TQ.mk = tqNewMk(); TQ.pal = -1; tqRender(); return; }
     if (d.tqup) { var P = TQ.init.plans, i = +d.tqup; P.splice(i - 1, 0, P.splice(i, 1)[0]); tqRender(); bgSave(call('api_toiOrder', P.map(function (x) { return x.id; })), function () {}); return; }
-    if (d.tqdel) { TQ.init.plans = TQ.init.plans.filter(function (x) { return x.id !== d.tqdel; }); if (m.id === d.tqdel) m.id = ''; tqRender(); bgSave(call('api_toiDelete', d.tqdel), function () {}); toast('予定の問いを消しました'); return; }
+    if (d.tqdel) { var pd = TQ.init.plans.filter(function (x) { return x.id === d.tqdel; })[0]; if (!pd || !confirm('予定の問い「' + pd.text.slice(0, 40) + '」を消しますか？')) return;
+      TQ.init.plans = TQ.init.plans.filter(function (x) { return x.id !== d.tqdel; }); if (m.id === d.tqdel) m.id = ''; tqRender(); bgSave(call('api_toiDelete', d.tqdel), function () {}); toast('予定の問いを消しました'); return; }
     if (d.tqtype) { m.type = d.tqtype; if (m.type === 'pick' && m.ch.length < 2) m.ch = [{ t: '' }, { t: '' }, { t: '' }]; tqRender(); return; }
     if (d.tqpal !== undefined) { TQ.pal = TQ.pal === +d.tqpal ? -1 : +d.tqpal; tqRender(); return; }
     if (d.tqset) { var sp = d.tqset.split(':'), ci = +sp[0], cur = tqCol(m.ch, ci); m.ch.forEach(function (c, j) { if (j !== ci && tqCol(m.ch, j) === sp[1]) c.c = cur; }); m.ch[ci].c = sp[1]; TQ.pal = -1; tqRender(); return; } // 同じ色が2つにならないよう、入れかえる
@@ -6289,12 +6333,23 @@
     return '<div class="panel"><h2>リンク（振り返り・マナビバ手書き）</h2>' +
       '<p class="small muted">生徒が振り返りを書くフォームと、先生が振り返りを読むページのURLを入れます。入れたものは、先生の画面の右上にリンクとして出ます。生徒のホームには、フォーム（振り返りがある授業のとき）と「みんなの振り返り」が出ます。</p>' +
       '<label class="small"><b>振り返りのフォーム</b>（生徒が書く）<br><input id="rlForm" type="url" style="width:100%" placeholder="https://docs.google.com/forms/…" value="' + esc(T.rl.form) + '"></label><br><br>' +
-      reflectAutoBox() +
+      rfLostBox() + reflectAutoBox() +
       '<label class="small"><b>みんなの振り返りを読むページ</b>（生徒も先生も見る。他者参照用）<br><input id="rlView" type="url" style="width:100%" placeholder="https://…" value="' + esc(T.rl.view) + '"></label><br><br>' +
       '<label class="small"><b>マナビバ手書きのURL</b>（ほかのスライドに手で書くアプリ。入れると、生徒のホームにリンクが出ます）<br><input id="rlInk" type="url" style="width:100%" placeholder="https://script.google.com/a/macros/…/exec" value="' + esc(T.rl.ink || '') + '"></label>' +
       '<div class="bar" style="margin-top:10px"><button class="btn pri" data-rlsave="1">保存</button></div></div>';
   }
   /* 振り返りの答えを、生徒のホームとノートに自動で入れる */
+  function rfLostBox() {
+    var x = T.init && T.init.rfLost; if (!x) return '';
+    return '<div class="warnbox" id="rfLost"><b>名簿にない人の振り返りが ' + x.n + '件あります</b>（' + esc(x.at.join('、')) + (x.n > x.at.length ? ' ほか' : '') + '）<br>' +
+      '<span class="small">学校のものではないアカウントなどで出したため、マナビバには入っていません。だれの答えかは、フォームの回答で確かめて、生徒に正しいアカウントで出し直すよう伝えてください。</span>' +
+      '<div class="bar" style="margin-top:6px">' + (x.url ? '<a class="btn small" href="' + esc(x.url) + '" target="_blank">フォームの回答を開く ↗</a>' : '') + '<button class="btn small" data-rflost="' + x.last + '">確かめました（消す）</button></div></div>';
+  }
+  document.addEventListener('click', function (e) {
+    var b = e.target.closest && e.target.closest('[data-rflost]'); if (!b) return; b.disabled = true;
+    var keep = T.init.rfLost; T.init.rfLost = null; var el = $('rfLost'); if (el) el.remove(); // すぐ消す
+    call('api_reflectLostSeen', +b.dataset.rflost).then(function (r) { T.init.rfLost = r; lsPut('ti', T.init); if (r) render(); }).catch(function (err) { T.init.rfLost = keep; render(); toast(err.message); });
+  });
   function reflectAutoBox() {
     if (!T.ra) { T.ra = 'loading'; call('api_reflectAuto').then(function (r) { T.ra = r; render(); }).catch(function (err) { T.ra = { on: false, err: err.message }; render(); }); }
     var r = T.ra === 'loading' ? null : T.ra;
