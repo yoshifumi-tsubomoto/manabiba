@@ -15,7 +15,7 @@
  */
 
 const APP_NAME = 'マナビバ';
-const APP_VERSION = '0.5.47';
+const APP_VERSION = '0.5.48';
 // 新しい版のお知らせ：公開している版の情報（{ version, url, history: [{ version, date, notes }] }）。先生の画面が読んで、今の版より新しければ知らせる
 const VERSION_URL = 'https://yoshifumi-tsubomoto.github.io/manabiba/version.json';
 
@@ -310,7 +310,7 @@ function api_teacherLinks() {
  * シートはすべて1行目が見出し。読み書きは見出し名で行い、列の並びには依存しない。
  * ===================================================================== */
 
-const SCHEMA_VERSION = 36; // 36：「クラスのノート」「共有ページ」シート、テンプレートに「合うノート」 // 35：「みんなの問い」に「仕分けた人」 // 34：「みんなの問い」「みんなの問いの票」「問いボード」「仮説シート」シート // 33：「消した問い」「消した答え」「消した答えの絵」シート（ごみ箱。30日で消える） // 32：「振り返り」シート（フォームの答え。生徒のホームと評価の画面に出す） // 31：「答えの絵」シート、問い・答えに「絵」（問いに絵でも答えられる） // 30：「実験」「実験データ」シート（班で実験データを入れ、クラスのグラフに重ねる） // 29：「質問」シート（質問の流れ） // 28：「資料」シート（資料置き場） // 27：授業記録・授業の予定に「小課題ID」（課題の地図とつなぐ） // 26：「課題の地図」シート // 25：問いに「場面の列」、答えに「場面」（気づきを集める） // 24：座席表に「教室」（教室ごとの机の並び） // 23：班に「席」、「座席表」シート（理科室の班の机の並び） // 22：「問い」「答え」シート（問いかけ） // 21：「班の共有」シート // 20：「班」「班のスライド」「班メモ」シート // 19：授業記録に「点検」 // 18：「督促」シート // 17：「宿題の非表示」シート // 16：提出に「動画ID」 // 15：授業記録に「宿題の形」「宿題のページ」 // 14：「手書き」シート // 13：「授業の予定」シート // 12：「ものさし」シート、評価に「選択」、授業記録に「ものさし」 // 11：授業記録に「配る予定」 // 10：「書き込み」「スタンプ図形」シート  // 8：宿題に遅れ受付・遅れ減点 9：「ひとこと」シート（言葉のスタンプ）  // 2：テンプレートに「サムネイルID」「分類」 3：「お気に入り」「並び順」 4：単元に「教科」 5：「交流」シート 6：授業記録に「種類」（家庭学習） 7：宿題（授業記録に宿題ID・内容・返し方・段階・成績・観点）
+const SCHEMA_VERSION = 38; // 38：「演示の案」「演示の記録」シート // 37：「思い出す問い」「思い出す回」「思い出す記録」シート // 36：「クラスのノート」「共有ページ」シート、テンプレートに「合うノート」 // 35：「みんなの問い」に「仕分けた人」 // 34：「みんなの問い」「みんなの問いの票」「問いボード」「仮説シート」シート // 33：「消した問い」「消した答え」「消した答えの絵」シート（ごみ箱。30日で消える） // 32：「振り返り」シート（フォームの答え。生徒のホームと評価の画面に出す） // 31：「答えの絵」シート、問い・答えに「絵」（問いに絵でも答えられる） // 30：「実験」「実験データ」シート（班で実験データを入れ、クラスのグラフに重ねる） // 29：「質問」シート（質問の流れ） // 28：「資料」シート（資料置き場） // 27：授業記録・授業の予定に「小課題ID」（課題の地図とつなぐ） // 26：「課題の地図」シート // 25：問いに「場面の列」、答えに「場面」（気づきを集める） // 24：座席表に「教室」（教室ごとの机の並び） // 23：班に「席」、「座席表」シート（理科室の班の机の並び） // 22：「問い」「答え」シート（問いかけ） // 21：「班の共有」シート // 20：「班」「班のスライド」「班メモ」シート // 19：授業記録に「点検」 // 18：「督促」シート // 17：「宿題の非表示」シート // 16：提出に「動画ID」 // 15：授業記録に「宿題の形」「宿題のページ」 // 14：「手書き」シート // 13：「授業の予定」シート // 12：「ものさし」シート、評価に「選択」、授業記録に「ものさし」 // 11：授業記録に「配る予定」 // 10：「書き込み」「スタンプ図形」シート  // 8：宿題に遅れ受付・遅れ減点 9：「ひとこと」シート（言葉のスタンプ）  // 2：テンプレートに「サムネイルID」「分類」 3：「お気に入り」「並び順」 4：単元に「教科」 5：「交流」シート 6：授業記録に「種類」（家庭学習） 7：宿題（授業記録に宿題ID・内容・返し方・段階・成績・観点）
 
 /** シートの定義（実装設計書「データ：シートごとの列の定義」と合わせる） */
 const SHEETS = {
@@ -360,6 +360,11 @@ const SHEETS = {
   'みんなの問いの票': ['クラス', '単元ID', 'メールアドレス', '票', '更新日時'],
   '問いボード': ['クラス', '単元ID', '段階', '学習内容の範囲', '仮説シート', '更新日時'],
   '仮説シート': ['クラス', '単元ID', '小課題ID', '班', '内容', '更新した人', '更新日時'],
+  '思い出す問い': ['思い出す問いID', '単元ID', '授業ID', '文', '選択肢', '正しい番号', '答えの文', '説明', 'わけの問い', '状態', '作成日時', '更新日時'],
+  '思い出す回': ['回ID', 'クラス', '授業ID', '問い', '状態', '始めた日時', '結果'],
+  '思い出す記録': ['回ID', 'メールアドレス', '内容', '日時'], // 成績・評価では読まない
+  '演示の案': ['案ID', '単元ID', '見いださせたいこと', 'しやすい考え', '道具', '時間', '型', '中身', '確かめた印', '予備実験', '予備実験のひとこと', '状態', '作成日時', '更新日時'],
+  '演示の記録': ['記録ID', '案ID', 'クラス', '授業ID', '予想の問いID', '気づきの問いID', '状態', '近い問いの印', 'ひとこと', '数', '日時'], // 数：人数と枚数だけ（生徒の文は写さない）
   // ごみ箱：消した問いを、答えごとここへ移す（もとのシートからはなくなるので、ほかの画面には出ない）
   '消した問い': ['問いID', 'クラス', '並び', '場面', '文', '答え方', '選択肢', '根拠', '理由必須', '名前', '前の問いID', '状態', '作成日時', '送った日時', 'まとめ', '場面の列', '絵', '消した日時'],
   '消した答え': ['答えID', '問いID', 'メールアドレス', '選択', '根拠', '理由', 'ノート', '日時', '場面', '絵', '消した日時'],
@@ -427,7 +432,7 @@ function readTable_(name) {
  * 1枚ずつ読むと、行の数に関係なく1枚0.2〜0.5秒かかる。Sheets API の batchGet なら何枚でも1回で済む。
  * 読んだ内容は、その処理の中だけで使う（TBL_MEMO_）。書き込むと捨てる。読めなかったときは、ふつうに1枚ずつ読む。 */
 let TBL_MEMO_ = null;
-const DATE_COLS_ = ['開始日', '日付', '締切', '公開時刻', '提出日時', '送った日時', '見た日時', '実施日', '更新日時', '作成日', '日時', '記録日時']; // 日付の列（見出しを足したらここにも）
+const DATE_COLS_ = ['開始日', '日付', '締切', '公開時刻', '提出日時', '送った日時', '見た日時', '実施日', '更新日時', '作成日', '日時', '記録日時', '始めた日時']; // 日付の列（見出しを足したらここにも）
 function preloadTables_(names) {
   TBL_MEMO_ = TBL_MEMO_ || {};
   const need = names.filter(function (n) { return !TBL_MEMO_[n]; });
@@ -493,7 +498,7 @@ function cachedBoot_(key, fn) {
 }
 
 /** 書いたままの文字で残す：スプレッドシートは「1/2」を日付に、「100%」を数に、「=」で始まる文字を式に変えてしまうので、頭に ' を付けて渡す（' は残らない） */
-const TEXT_COLS = ['文', '理由', '文面', '言葉', '理由メモ', '内容', '課題', '名称', '名前', 'メモ', '場面', '横軸', '縦軸', '横の単位', '縦の単位', '元の疑問', '関係しそう', '予想', '問いの文', 'まとまり', '学習内容', '理由の下書き', '言い直し', 'わかったこと', '班'];
+const TEXT_COLS = ['文', '理由', '文面', '言葉', '理由メモ', '内容', '課題', '名称', '名前', 'メモ', '場面', '横軸', '縦軸', '横の単位', '縦の単位', '元の疑問', '関係しそう', '予想', '問いの文', 'まとまり', '学習内容', '理由の下書き', '言い直し', 'わかったこと', '班', '答えの文', '説明', '見いださせたいこと', 'しやすい考え', '道具', '予備実験のひとこと', 'ひとこと'];
 function cellText_(v) { return typeof v === 'string' && v !== '' ? "'" + v : v; }
 function cell_(h, v) { return typeof v === 'string' && (/^[=+]/.test(v) || TEXT_COLS.indexOf(h) >= 0) ? cellText_(v) : v; }
 
@@ -5942,7 +5947,7 @@ const TEXTBOOKS = {
  * 生徒：「みんなで」の問いに3票（調べられそう／なぞに近づく）。票は話し合いの材料
  * 残った問いは、生徒の「自分の問い」に残り、わかったことを書ける。小課題は、班で仮説シート（4つの欄）を書ける */
 const QB_LANES = ['みんなで', 'つながる', '自分で', 'しまう'], QB_STAGES = ['', 'make', 'vote', 'done'], QB_HOW = ['実験', '観察', '資料', '考える'], QB_ST = ['', '調べている', '解けた'];
-const HYPO_KEYS = ['measure', 'change', 'keep', 'count', 'guess'];
+const HYPO_KEYS = ['measure', 'change', 'keep', 'count', 'guess', 'why'];
 function qbBoard_(cls, unitId) {
   const r = readTable_('問いボード').filter(function (x) { return String(x['クラス']) === cls && String(x['単元ID']) === unitId; })[0];
   return { stage: r && QB_STAGES.indexOf(String(r['段階'])) > 0 ? String(r['段階']) : '', scope: r ? String(r['学習内容の範囲'] || '').split(',').filter(function (c) { return CS_[c]; }) : null, hypo: r ? String(r['仮説シート']).toUpperCase() === 'TRUE' : false };
@@ -6177,7 +6182,7 @@ function api_qbFound(id, st, found) {
   });
   return true;
 }
-/* ---- 仮説シート（4QS の考え方：測るもの → 変えるもの → 変えないもの → 数え方 → 仮説）。班で1枚。班がなければ1人で1枚 ---- */
+/* ---- 仮説シート（4QS の考え方：測るもの → 変えるもの → 変えないもの → 数え方 → 仮説 → そう考えた理由）。班で1枚。班がなければ1人で1枚 ---- */
 function hypoRows_(cls, unitId) {
   return readTable_('仮説シート').filter(function (r) { return String(r['クラス']) === cls && String(r['単元ID']) === unitId; }).map(function (r) { let v = {}; try { v = JSON.parse(r['内容']) || {}; } catch (e) {} return { sub: String(r['小課題ID']), g: String(r['班']), v: v, at: r['更新日時'] instanceof Date ? r['更新日時'].getTime() : 0 }; });
 }
@@ -6262,7 +6267,7 @@ function todayLesson_(cls) {
 }
 /** 先生を呼ぶ・発表したい・質問が使えるか（授業を始めてから GACT_MIN 分） */
 function requireSig_(cls) { const T = todayLesson_(cls); if (!T.at || Date.now() > T.at + GACT_MIN * 60000) throw new Error('これが使えるのは、授業を始めてから' + GACT_MIN + '分までです。'); }
-function api_groupActGet(cls) { requireTeacher_(); return groupActive_(String(cls || '')); }
+function api_groupActGet(cls) { requireTeacher_(); cls = String(cls || ''); return Object.assign({ rc: rcNow_(cls) }, groupActive_(cls)); }
 function groupMemos_(g, me) {
   const R = {}; loadRoster_().forEach(function (s) { R[s.email] = s; });
   return readTable_('班メモ').filter(function (r) { return String(r['クラス']) === g.cls && r['単元ID'] === g.unit.id && String(r['班']) === g.name; })
@@ -6436,6 +6441,204 @@ function api_groupPage(idx) {
   return { idx: idx, count: ids.length, pageId: pageId, aspect: f.pageSize.height.magnitude / f.pageSize.width.magnitude, img: u, url: slideUrl_(fileId, pageId), rev: f.revisionId, day: dayPub_(pageMeta_(fileId)[pageId]) };
 }
 /** 生徒：班のノートの最後に白いページを足す（上に「だれが・いつ」）。返す：新しいページの番号 */
+/* ===================== 思い出す問い（授業の初めに、前に学んだことを思い出す） =====================
+ * 「思い出す問い」：単元にためる（全クラス・次の年も使う）。状態は 下書き／使う／使わない。出すのは「使う」だけ。
+ * 「思い出す回」：クラスに出した1回。終えたときに、問いごとの人数を「結果」に残す（次に出す時期を決めるのに使う）。
+ * 「思い出す記録」：生徒1人・1回で1行。成績・評価の画面からは読まない。
+ * 今の回は キャッシュ「rc_クラス」に置き、生徒の数秒ごとの返事（tickData_）に回IDだけ足す。正しい答えは、答えたあとに初めて返す。 */
+const RC_GAP = [[0.5, 0], [0.8, 7], [9, 21]]; // できた人の割合 → 次に出すまでの日数
+function rcRow_(r) {
+  let ch = []; try { ch = JSON.parse(r['選択肢'] || '[]'); } catch (e) {}
+  return { id: String(r['思い出す問いID']), unit: String(r['単元ID'] || ''), lid: String(r['授業ID'] || ''), t: String(r['文'] || ''), ch: ch, a: ch.length ? Number(r['正しい番号']) || 0 : -1,
+    ans: String(r['答えの文'] || ''), e: String(r['説明'] || ''), deep: String(r['わけの問い']).toUpperCase() === 'TRUE', st: String(r['状態'] || '下書き') };
+}
+function rcRound_(r) {
+  const J = function (s) { try { return JSON.parse(s || '[]') || []; } catch (e) { return []; } };
+  return { id: String(r['回ID']), cls: String(r['クラス']), qs: J(r['問い']), open: String(r['状態']) === '受付中', at: r['始めた日時'] instanceof Date ? r['始めた日時'].getTime() : 0, res: J(r['結果']) };
+}
+function rcRounds_(cls) { const y = schoolYear_(new Date()); return readTable_('思い出す回').map(rcRound_).filter(function (r) { return r.cls === cls && r.at && schoolYear_(new Date(r.at)) === y; }).sort(function (a, b) { return b.at - a.at; }); }
+/** 受付中の回（今日のものだけ）。返す：回ID か '' */
+function rcNow_(cls) { let v = null; try { v = JSON.parse(CacheService.getScriptCache().get('rc_' + cls) || 'null'); } catch (e) {} return v && v.day === dayKey_(new Date()) ? v.id : ''; }
+function rcPut_(cls, id) { const c = CacheService.getScriptCache(); if (id) c.put('rc_' + cls, JSON.stringify({ id: id, day: dayKey_(new Date()) }), 21600); else c.remove('rc_' + cls); }
+/** そのクラスが、その問いのことを学んだ授業（今日より前）。同じ授業 → 同じ単元で同じ課題 → 同じ単元で同じ時 → 終わった単元の最後の授業 */
+function rcLearned_(q, src, L, curUnit) {
+  const own = L.filter(function (l) { return l.id === q.lid; })[0]; if (own) return own;
+  const U = L.filter(function (l) { return l.unitId === q.unit; }), s = src[q.lid];
+  if (s) { const g = U.filter(function (l) { return s.goal && l.goal === s.goal; })[0] || U.filter(function (l) { return l.n === s.n; })[0]; if (g) return g; }
+  return U.length && (!s || q.unit !== curUnit) ? U[0] : null;
+}
+/** 出せる問いの一覧と、選んだ3問。枠：1 前の時間 ／ 2 17日前まで ／ 3 それより前（わけの問いが先） */
+function rcCands_(cls) {
+  const y = String(schoolYear_(new Date())), all = lessons_(), src = {}, now = Date.now(), DAY = 864e5, today = dayKey_(new Date());
+  all.forEach(function (l) { src[l.id] = l; });
+  const L = all.filter(function (l) { return l.cls === cls && !l.hw && !l.home && (!l.year || l.year === y) && dayKey_(l.date) < today; }).sort(function (a, b) { return b.date - a.date; }), last = L[0], tl = all.filter(function (l) { return l.cls === cls && !l.hw && !l.home && dayKey_(l.date) === today; })[0];
+  const curUnit = (tl || last || {}).unitId || '', asked = {};
+  rcRounds_(cls).forEach(function (r) { r.qs.forEach(function (x, i) { if (!asked[x.id]) asked[x.id] = { at: r.at, p: r.res[i] && r.res[i].n ? r.res[i].ok / r.res[i].n : 0 }; }); });
+  const C = []; readTable_('思い出す問い').map(rcRow_).filter(function (q) { return q.st === '使う'; }).forEach(function (q) {
+    const l = rcLearned_(q, src, L, curUnit); if (!l) return;
+    const d = (now - l.date.getTime()) / DAY, k = asked[q.id], gap = k ? RC_GAP.filter(function (g) { return k.p < g[0] || g[0] === 0.8 && k.p <= 0.8; })[0][1] : 0;
+    if (k && dayKey_(new Date(k.at)) === today) return;
+    q.slot = l.id === last.id ? 1 : d <= 17 ? 2 : 3; q.w = q.slot === 1 ? '前の時間' : l.unitId !== curUnit ? '前の単元「' + l.unitName + '」' : l.dateText + 'の授業'; q.at = l.id; q.when = '第' + l.n + '時（' + l.dateText + '）';
+    q.over = (now - (k ? k.at + gap * DAY : l.date.getTime())) / DAY; q.due = !k || q.over > -1; q.asked = !!k; C.push(q); // over：出す時期を過ぎた日数
+  });
+  C.sort(function (a, b) { return b.due - a.due || (a.slot === 3 && b.slot === 3 ? b.deep - a.deep : 0) || b.over - a.over; });
+  const pick = []; [1, 2, 3].forEach(function (s) { const q = C.filter(function (x) { return x.slot === s && x.due; })[0]; if (q) pick.push(q.id); });
+  C.forEach(function (q) { if (pick.length < 3 && q.due && pick.indexOf(q.id) < 0) pick.push(q.id); });
+  return { list: C.slice(0, 60), pick: pick.sort(function (a, b) { const f = function (i) { return C.filter(function (x) { return x.id === i; })[0].slot; }; return f(a) - f(b); }) };
+}
+const RC_TABLES_ = ['思い出す問い', '思い出す回', '思い出す記録', '授業記録', '課題', '単元'];
+/** 先生：「思い出す」を開く。返す：{ list（出せる問い）, pick（選んだ3問のID）, now（受付中か今日の最後の回） } */
+function api_rcInit(cls) {
+  requireTeacher_(); cls = String(cls || '');
+  return withTables_(RC_TABLES_, function () {
+    const c = rcCands_(cls), r = rcRounds_(cls).filter(function (x) { return dayKey_(new Date(x.at)) === dayKey_(new Date()); })[0];
+    return { list: c.list, pick: c.pick, now: r ? rcView_(r) : null };
+  });
+}
+/** 1回の人数。選ぶ問い：できた＝正しい番号。書く問い：自分で付けた ○△× */
+function rcStat_(r, Q) {
+  const R = {}; classStudents_(r.cls).forEach(function (s) { if (!isChecker_(s.email)) R[s.email] = 1; });
+  const seen = {}, S = r.qs.map(function (x) { return { ok: 0, mid: 0, no: 0, n: 0, wait: 0, o: ((Q[x.id] || {}).ch || []).map(function () { return 0; }), m: [0, 0, 0] }; });
+  let n = 0; readTable_('思い出す記録').forEach(function (a) {
+    const e = String(a['メールアドレス']).toLowerCase(); if (String(a['回ID']) !== r.id || !R[e] || seen[e]) return; seen[e] = 1; n++;
+    let A = []; try { A = JSON.parse(a['内容']) || []; } catch (x) {}
+    S.forEach(function (s, i) {
+      const v = A[i] || {}, q = Q[r.qs[i].id]; if (!q || v.c === -2) return; // まだ習っていない人は数えない
+      if (v.c === -1) { s.no++; s.n++; } else if (q.ch.length) { s.o[v.c]++; s.n++; if (v.c === q.a) s.ok++; else s.mid++; }
+      else if (v.m === 0 || v.m === 1 || v.m === 2) { s.m[v.m]++; s.n++; if (v.m === 0) s.ok++; else s.mid++; } else s.wait++;
+    });
+  });
+  return { n: n, total: Object.keys(R).length, s: S };
+}
+function rcBank_() { const Q = {}; readTable_('思い出す問い').map(rcRow_).forEach(function (q) { Q[q.id] = q; }); return Q; }
+function rcView_(r) {
+  const Q = rcBank_(), st = rcStat_(r, Q);
+  return { id: r.id, cls: r.cls, open: r.open && rcNow_(r.cls) === r.id, at: r.at, n: st.n, total: st.total, qs: r.qs.map(function (x, i) { const q = Q[x.id] || { t: '（消した問い）', ch: [], a: -1, ans: '', e: '' }; return { w: x.w, t: q.t, ch: q.ch, a: q.a, ans: q.ans, e: q.e, deep: q.deep, s: st.s[i] }; }) };
+}
+function rcGet_(id) { const r = readTable_('思い出す回').map(rcRound_).filter(function (x) { return x.id === String(id); })[0]; if (!r) throw new Error('見つかりません。画面を読み込み直してください。'); return r; }
+/** 先生：今の人数を見る */
+function api_rcResult(id) { requireTeacher_(); return withTables_(['思い出す問い', '思い出す回', '思い出す記録'], function () { return rcView_(rcGet_(id)); }); }
+/** 先生：続けて思い出せていない生徒（最近3回のうち2回以上、できた問いが1つもない）。声をかけるための一覧で、成績には使わない */
+function api_rcNames(cls) {
+  requireTeacher_(); cls = String(cls || '');
+  return withTables_(['思い出す問い', '思い出す回', '思い出す記録'], function () {
+    const Q = rcBank_(), P = rcRounds_(cls).slice(0, 3), K = {}, bad = {}, seen = {}; P.forEach(function (r) { K[r.id] = r; });
+    readTable_('思い出す記録').forEach(function (a) {
+      const r = K[String(a['回ID'])], e = String(a['メールアドレス']).toLowerCase(); if (!r || seen[r.id + e]) return; seen[r.id + e] = 1; let A = []; try { A = JSON.parse(a['内容']) || []; } catch (x) {}
+      let n = 0, ok = 0; r.qs.forEach(function (x, i) { const v = A[i] || {}, q = Q[x.id]; if (!q || v.c === -2) return; const w = !q.ch.length && v.c !== -1; if (w && !(v.m >= 0 && v.m !== '')) return; n++; if (w ? v.m === 0 : v.c !== -1 && v.c === q.a) ok++; });
+      if (n && !ok) bad[e] = (bad[e] || 0) + 1;
+    });
+    return { rounds: P.length, list: classStudents_(cls).filter(function (s) { return bad[s.email] >= 2 && !isChecker_(s.email); }).map(function (s) { return { no: s.no, name: s.name }; }) };
+  });
+}
+/** 先生：3問を出す。ids：問いのID（1〜3） */
+function api_rcStart(cls, ids) {
+  requireTeacher_(); cls = String(cls || ''); if (!classStudents_(cls).length) throw new Error('クラスが見つかりません。');
+  return withLock_(function () {
+    const C = rcCands_(cls).list, qs = (ids || []).slice(0, 3).map(function (id) { return C.filter(function (q) { return q.id === id; })[0]; }).filter(Boolean); if (!qs.length) throw new Error('出せる問いがありません。');
+    rcRounds_(cls).filter(function (r) { return r.open; }).forEach(rcEnd_);
+    const id = newId_('R'), T = todayLesson_(cls); appendRows_('思い出す回', [{ '回ID': id, 'クラス': cls, '授業ID': T.id, '問い': JSON.stringify(qs.map(function (q) { return { id: q.id, w: q.w, l: q.at }; })), '状態': '受付中', '始めた日時': new Date(), '結果': '' }]);
+    rcCache_(id); rcPut_(cls, id); return rcView_(rcGet_(id));
+  });
+}
+function rcEnd_(r) { updateOnly_('思い出す回', ['回ID'], { '回ID': r.id, '状態': '終了', '結果': JSON.stringify(rcStat_(r, rcBank_()).s.map(function (s) { return { ok: s.ok, n: s.n }; })) }); }
+/** 先生：終える（問いごとの人数を残す） */
+function api_rcClose(id) { requireTeacher_(); return withLock_(function () { const r = rcGet_(id); rcEnd_(r); if (rcNow_(r.cls) === r.id) rcPut_(r.cls, ''); r.open = false; return rcView_(r); }); }
+/** 先生：1つの授業の、思い出す問い。返す：{ l, qs, unitN（単元にたまった数）, ai } */
+function api_rcList(lessonId) {
+  requireTeacher_(); const l = lessons_().filter(function (x) { return x.id === String(lessonId); })[0]; if (!l) throw new Error('授業が見つかりません。');
+  const Q = readTable_('思い出す問い').map(rcRow_), A = aiCfg_();
+  return { l: { id: l.id, n: l.n, date: l.dateText, goal: l.goal, unit: l.unitName, cls: l.cls }, qs: Q.filter(function (q) { return q.lid === l.id; }), unitN: Q.filter(function (q) { return q.unit === l.unitId && q.st === '使う'; }).length, ai: { on: A.on, method: A.method, key: A.hasKey } };
+}
+function rcClean_(o) {
+  const S = function (v, m) { return String(v == null ? '' : v).trim().slice(0, m); }, ch = (Array.isArray(o.ch) ? o.ch : []).map(function (c) { return S(c, 60); }), a = Number(o.a), t = S(o.t, 200);
+  if (!t) throw new Error('問いの文を書いてください。');
+  const row = { '文': t, '説明': S(o.e, 200), 'わけの問い': !!o.deep, '状態': ['下書き', '使う', '使わない'].indexOf(o.st) >= 0 ? o.st : '下書き', '更新日時': new Date() };
+  if (ch.some(Boolean)) {
+    if (!ch[a]) throw new Error('正しい答えを選んでください。'); const K = ch.filter(Boolean); if (K.length < 2) throw new Error('選択肢を2つ以上書いてください。');
+    row['選択肢'] = JSON.stringify(K.slice(0, 4)); row['正しい番号'] = K.indexOf(ch[a]); row['答えの文'] = ''; if (row['正しい番号'] > 3) throw new Error('選択肢は4つまでです。');
+  } else { row['選択肢'] = '[]'; row['正しい番号'] = ''; row['答えの文'] = S(o.ans, 200); if (!row['答えの文']) throw new Error('答えを書いてください。'); }
+  return row;
+}
+/** 先生：思い出す問いを保存する。o：{ id?, lid, t, ch, a, ans, e, deep, st } */
+function api_rcSave(o) {
+  requireTeacher_(); o = o || {}; const row = rcClean_(o);
+  withLock_(function () { if (o.id) { row['思い出す問いID'] = String(o.id); if (!updateOnly_('思い出す問い', ['思い出す問いID'], row)) throw new Error('その問いは見つかりません。'); } else rcAdd_(o.lid, [row]); });
+  return api_rcList(o.lid);
+}
+function rcAdd_(lid, rows) {
+  const l = lessons_().filter(function (x) { return x.id === String(lid); })[0]; if (!l) throw new Error('授業が見つかりません。');
+  appendRows_('思い出す問い', rows.map(function (r) { return Object.assign(r, { '思い出す問いID': newId_('M'), '単元ID': l.unitId, '授業ID': l.id, '作成日時': new Date() }); }));
+}
+/* ---- AI の下書き：渡すのは、単元名・課題・内容・先生が送った問いの文だけ（生徒の答えと名前は渡さない） ---- */
+const RC_AI_SYS = '中学校理科の先生を手伝います。前に学んだことを、次の授業の初めに、ノートを見ずに思い出すための問いを2つ作ります。\n' +
+  '・1つ目は選ぶ問い（choices を3つ、correct は正しいものの番号で0から）。まちがいの選択肢は、中学生がしやすい考えにする。\n・2つ目は短い言葉で書く問い（choices は空、correct は -1、answer に答えの例）。「なぜ」か、初めて見る場面で考える問いにする。\n' +
+  '・理科として正しく、答えが1つに決まる問いにする。この授業で学んでいないことは聞かない。\n・問いは60字まで、選択肢は25字まで、note（答え合わせのときに読む説明）と answer は60字まで。中学生にわかる言葉で書く。\n・教科書や問題集の文を写さない。';
+const RC_AI_SCHEMA = { type: 'object', additionalProperties: false, required: ['items'], properties: { items: { type: 'array', items: { type: 'object', additionalProperties: false, required: ['t', 'choices', 'correct', 'answer', 'note'],
+  properties: { t: { type: 'string' }, choices: { type: 'array', items: { type: 'string' } }, correct: { type: 'integer' }, answer: { type: 'string' }, note: { type: 'string' } } } } } };
+function rcAiUser_(lid) {
+  if (!aiCfg_().on) throw new Error('AIを使う設定になっていません（セットアップの画面の「AI」）。');
+  const l = lessons_().filter(function (x) { return x.id === String(lid); })[0]; if (!l) throw new Error('授業が見つかりません。'); if (!l.goal && !l.content) throw new Error('この授業の課題か内容を書いてから、使ってください。');
+  const G = String((classStudents_(l.cls)[0] || {}).grade || ''), T = readTable_('問い').map(toiRow_).filter(function (q) { return q.cls === l.cls && q.sentAt && sameDay_(new Date(q.sentAt), l.date); }).slice(0, 6), mask = nameMasker_();
+  return mask((G ? '学年：中学' + G + '年\n' : '') + '単元：' + l.unitName + '\n課題：' + (l.goal || 'なし') + (l.content ? '\n内容：' + l.content.slice(0, 500) : '') + (T.length ? '\n授業で先生が出した問い：\n' + T.map(function (q) { return '・' + q.text; }).join('\n') : '')).t;
+}
+function rcAiAdd_(lid, out) {
+  const R = []; ((out && out.items) || []).slice(0, 2).forEach(function (x) { try { const w = !(x.choices || []).length; R.push(rcClean_({ t: x.t, ch: x.choices, a: x.correct, ans: x.answer, e: x.note, deep: w, st: '下書き' })); } catch (e) {} });
+  if (!R.length) throw new Error('使える下書きができませんでした。もう一度押すか、自分で書いてください。');
+  withLock_(function () { rcAdd_(lid, R); }); return api_rcList(lid);
+}
+function api_rcAi(lessonId) { requireTeacher_(); const u = rcAiUser_(lessonId); if (aiCfg_().method !== 'claude') throw new Error('AIの方法が Gemini になっています。'); return rcAiAdd_(lessonId, aiCall_(RC_AI_SYS, u, RC_AI_SCHEMA, 4000)); }
+function api_rcAiPrompt(lessonId) { requireTeacher_(); return RC_AI_SYS + '\n\n答えは、次の形の JSON だけを書いてください（説明は書かない）。\n{"items":[{"t":"問い","choices":["","",""],"correct":0,"answer":"","note":"説明"},{"t":"問い","choices":[],"correct":-1,"answer":"答えの例","note":""}]}\n\n' + rcAiUser_(lessonId); }
+function api_rcAiApply(lessonId, text) {
+  requireTeacher_(); const t = String(text || ''), a = t.indexOf('{'), b = t.lastIndexOf('}'); let out = null; try { out = JSON.parse(t.slice(a, b + 1)); } catch (e) {}
+  if (!out) throw new Error('答えを読めませんでした。Gemini の答えを、全部コピーして貼ってください。'); return rcAiAdd_(lessonId, out);
+}
+/** 生徒：今日の思い出す問いを開く。答える前は、正しい答えと説明を入れない */
+function api_rcOpen(id) { const me = requireStudent_(true); return withTables_(['思い出す問い', '思い出す回', '思い出す記録', '出欠'], function () { return rcMine_(me, rcFor_(me, id)); }); }
+function rcFor_(me, id) { const r = rcGet_(id); if (r.cls !== classLabel_(me.student)) throw new Error('この問いは開けません。'); return r; }
+function rcRec_(me, r) { return readTable_('思い出す記録').filter(function (a) { return String(a['回ID']) === r.id && String(a['メールアドレス']).toLowerCase() === me.email; })[0] || null; }
+function rcMine_(me, r, A, Q) {
+  Q = Q || rcBank_(); if (!A) { const x = rcRec_(me, r); if (x) try { A = JSON.parse(x['内容']); } catch (e) {} }
+  const ab = {}; if (!A) readTable_('出欠').forEach(function (a) { if (String(a['メールアドレス']).toLowerCase() === me.email && String(a['欠席']).toUpperCase() === 'TRUE') ab[a['授業ID']] = 1; });
+  return { id: r.id, mine: A || null, qs: r.qs.map(function (x) {
+    const q = Q[x.id] || { t: '', ch: [] }, o = { w: x.w, t: q.t, ch: q.ch, l: x.l, ab: !!ab[x.l] }; if (A) { o.a = q.a; o.ans = q.ans; o.e = q.e; } return o; }) };
+}
+/** 生徒：3問をまとめて出す。A：[{ c: 番号｜-1 思い出せない｜-2 まだ習っていない } か { t: 書いた答え }]。一度出したら変えられない。返す：答えと説明の入った問い */
+function api_rcAnswer(id, A) {
+  const me = requireStudent_(); if (rcNow_(classLabel_(me.student)) !== String(id)) throw new Error('この問いの受付は終わりました。');
+  const K = rcCache_(id), r = { id: String(id), cls: K.cls, qs: K.qs }, Q = K.Q, had = rcRec_(me, r); if (r.cls !== classLabel_(me.student)) throw new Error('この問いは開けません。'); if (had) return rcMine_(me, r, JSON.parse(had['内容']), Q);
+  const P = (A || []).some(function (v) { return v && v.c === -2; }) ? rcMine_(me, r, null, Q).qs : [], out = r.qs.map(function (x, i) {
+    const v = (A || [])[i] || {}, q = Q[x.id] || { ch: [] }, c = Number(v.c); if (v.c === -1) return { c: -1 }; if (v.c === -2 && P[i].ab) return { c: -2 };
+    if (q.ch.length) { if (!(c >= 0 && c < q.ch.length && c % 1 === 0) || v.c === undefined || v.c === null || v.c === '') throw new Error((i + 1) + '問目の答えを選んでください。'); return { c: c }; }
+    const t = String(v.t || '').trim().slice(0, 300); if (!t) throw new Error((i + 1) + '問目の答えを書いてください。'); return { t: t, m: '' }; });
+  const kept = rcWrite_(r, me.email, out); return rcMine_(me, r, kept, Q);
+}
+/** 記録を書く。クラス全員が同時に出しても速いように、順番が来た人が、待っている人の分もまとめて書く（自分の分が書けたのを確かめてから返る） */
+function rcWrite_(r, email, out) {
+  const c = CacheService.getScriptCache(), pk = function (e) { return 'rcp_' + r.id + '_' + e; }, dk = function (e) { return 'rcd_' + r.id + '_' + e; }, mine = JSON.stringify(out);
+  const was = c.get(dk(email)); if (was) return JSON.parse(was); c.put(pk(email), mine, 21600);
+  const lock = LockService.getScriptLock(); if (!lock.tryLock(25000)) throw new Error('混み合っています。少し待ってからもう一度押してください。');
+  try {
+    const d0 = c.get(dk(email)); if (d0) return JSON.parse(d0);
+    const E = classStudents_(r.cls).map(function (s) { return s.email; }); if (E.indexOf(email) < 0) E.push(email); const W = c.getAll(E.map(pk)), D = c.getAll(E.map(dk)); W[pk(email)] = mine;
+    const L = E.filter(function (e) { return W[pk(e)] && !D[dk(e)]; }), sh = sheet_('思い出す記録'), now = new Date();
+    SpreadsheetApp.flush(); // 待っている間に増えた行を、getLastRow に入れる
+    sh.getRange(sh.getLastRow() + 1, 1, L.length, 4).setValues(L.map(function (e) { return [r.id, e, "'" + W[pk(e)], now]; })); SpreadsheetApp.flush(); // 列の順は SHEETS と同じ
+    const o = {}; L.forEach(function (e) { o[dk(e)] = W[pk(e)]; }); c.putAll(o, 21600); c.removeAll(L.map(pk));
+  } finally { lock.releaseLock(); }
+  return out;
+}
+/** 答えるときに読む表を減らす：回と問いの中身を、出している間だけキャッシュに置く */
+function rcCache_(id) {
+  const c = CacheService.getScriptCache(), k = 'rcq_' + id, hit = c.get(k); if (hit) return JSON.parse(hit);
+  const r = rcGet_(id), B = rcBank_(), Q = {}; r.qs.forEach(function (x) { if (B[x.id]) Q[x.id] = B[x.id]; }); const v = { cls: r.cls, qs: r.qs, Q: Q }; c.put(k, JSON.stringify(v), 21600); return v;
+}
+/** 生徒：書いた答えに、自分で ○（0）△（1）×（2）を付ける。答えの文は変えられない */
+function api_rcMark(id, i, m) {
+  const me = requireStudent_(), r = rcFor_(me, id), x = rcRec_(me, r); if (!x) throw new Error('先に答えてください。');
+  const A = JSON.parse(x['内容']), v = A[Number(i)]; if (!v || v.t === undefined) throw new Error('この問いには付けられません。'); v.m = [0, 1, 2].indexOf(Number(m)) >= 0 ? Number(m) : '';
+  const sh = sheet_('思い出す記録'); sh.getRange(x._row, sh.getRange(1, 1, 1, sh.getLastColumn()).getValues()[0].indexOf('内容') + 1).setValue("'" + JSON.stringify(A)); return true;
+}
 /* ===================== 問いかけ（先生が問いを送り、生徒が答える） =====================
  * 「問い」：クラスが空の行は授業の予定の問い（どのクラスでも使う）。送ると、そのクラスの行（状態「受付中」）を作る。
  * 今の問いは キャッシュ「toi_クラス」に置き、生徒は5秒ごとにそこだけ読む（シートは読まない）。 */
@@ -6640,7 +6843,9 @@ function api_toiBoxes(id, list) {
   if (q.cls) toiEdit_(q.cls, function (L) { L.forEach(function (v) { if (v.id === id) v.ch = boxes; }); return L; });
   return boxes;
 }
-function toiPublic_(q) { return { id: q.id, text: q.text, type: q.type, ch: q.ch, kind: q.kind, need: q.need, again: !!q.prev, sc: (q.scenes || []).length, draw: !!q.draw }; }
+function toiPublic_(q) { return { id: q.id, text: q.text, type: q.type, ch: q.ch, kind: q.kind, need: q.need, again: !!q.prev, sc: toiScNow_(q.scenes), draw: !!q.draw }; }
+/** 今の場面の番号（1から。なければ0）：いちばんあとに押した場面。前の場面に戻ることもある（演示） */
+function toiScNow_(L) { let k = 0; (L || []).forEach(function (s, i) { if (!k || (s.at || 0) >= (L[k - 1].at || 0)) k = i + 1; }); return k; }
 /** 先生：問いかけの画面を開く。返す：{ plans（授業の予定の問い）, sent（このクラスに送った問い・新しい順）, open（受付中の問いID） } */
 function api_toiInit(cls) {
   requireTeacher_();
@@ -6999,7 +7204,7 @@ function tickData_(me) {
   try { out.qs = qForStudent_(me); } catch (e) {}
   try { out.exp = expNow_(cls); } catch (e) {}
   const T = todayLesson_(cls); out.tl = T.id; out.sig = T.at ? T.at + GACT_MIN * 60000 : 0; // 今日の授業・合図と質問が使える時刻まで
-  out.show = showState_(cls);
+  out.show = showState_(cls); out.rc = rcNow_(cls); // 思い出す問い（回IDだけ）
   out.gal = galState_(cls, T.id); // みんなのノート（今日の授業）を見せているか
   out.rfAt = c.get('rf_' + me.email) || ''; // 振り返りが届いた時刻（変わったら画面が読み直す）
   out.qbAt = c.get('qb_' + cls) || ''; // みんなの問いが変わった時刻
@@ -7083,7 +7288,7 @@ function api_toiScene(id, name) {
   const q = toiRow_(r), t = String(name || '').trim().slice(0, 30); if (!t) throw new Error('場面の名前を書いてください。');
   q.scenes.push({ t: t, at: Date.now() });
   withLock_(function () { updateOnly_('問い', ['問いID'], { '問いID': id, '場面の列': JSON.stringify(q.scenes) }); });
-  toiEdit_(q.cls, function (L) { L.forEach(function (v) { if (v.id === id) v.sc = q.scenes.length; }); return L; });
+  toiEdit_(q.cls, function (L) { L.forEach(function (v) { if (v.id === id) v.sc = toiScNow_(q.scenes); }); return L; });
   return q.scenes;
 }
 /** 生徒：気づきの付箋を出す・直す・消す。op：{ o:'add', t, k } | { o:'set', aid, t?, k? } | { o:'del', aid }。返す：{ id } */
@@ -7108,6 +7313,160 @@ function api_toiObs(id, op) {
   if (op.k !== undefined) up['根拠'] = kind(op.k);
   if (op.b !== undefined) up['選択'] = box();
   ansSet_(at, up); return { id: op.aid };
+}
+/* ===== 演示を考える：比べて見せるものを決める → 予備実験で確かめる → 予想 → 見せる（気づきを集める・場面） → 出た問いと並べて残す =====
+ * すべて先生だけ。ねらい・出てほしい問い・結果は、生徒の画面に渡さない（生徒に届くのは、予想の問いと「気づきを集める」だけ）。
+ * 予備実験の印がない案は、ここでも止める。見せるものを変えたら、印を外す。問いの良し悪しは生徒ごとに付けず、成績にも使わない。 */
+const EN_TYPES = ['1つだけ違う', '同じ操作で、結果が逆', '見た目は同じで、結果が違う', '違うはずが、同じ', 'わざと、違いを2つ残す'];
+const EN_ASK = '何が違う？　気づいたこと・ふしぎに思ったことを書こう';
+const EN_LOOK = ['l', 'r', 'x', 'df', 'sm', 'it']; // 見せるもの。変わったら、予備実験をやり直す
+function enJson_(v, d) { try { return v ? JSON.parse(v) : d; } catch (e) { return d; } }
+function enClean_(o) {
+  o = o || {}; const S = function (v, m) { return String(v == null ? '' : v).trim().slice(0, m); }, c = {};
+  ['l', 'r', 'x'].forEach(function (k) { c[k] = S(o[k], 40); }); ['df', 'sm', 'ex', 'rs', 'it', 'care'].forEach(function (k) { c[k] = S(o[k], 300); }); c.pq = S(o.pq, 200); c.to = S(o.to, 300); c.ct = S(o.ct, 200); c.see = S(o.see, 300); // see：予備実験で確かめるところ、to：単元を貫く課題へのつながり、ct：この演示から生まれそうな中心課題
+  c.q = (Array.isArray(o.q) ? o.q : []).slice(0, 3).map(function (x) { return { t: S(x && x.t, 200), h: S(x && x.h, 200) }; });
+  c.pc = (Array.isArray(o.pc) ? o.pc : []).slice(0, 5).map(function (x) { return S(x, 40); }); c.cs = csName_(S(o.cs, 12)) ? S(o.cs, 12) : '';
+  return c;
+}
+function enRow_(r) {
+  const c = enClean_(enJson_(r['中身'], {})), ck = enJson_(r['確かめた印'], []);
+  return Object.assign(c, { id: String(r['案ID']), unit: String(r['単元ID']), aim: String(r['見いださせたいこと'] || ''), mis: String(r['しやすい考え'] || ''), tool: String(r['道具'] || ''), min: Number(r['時間']) || 0,
+    ty: EN_TYPES.indexOf(r['型']) >= 0 ? r['型'] : '', ck: [0, 1, 2, 3, 4, 5].map(function (i) { return ck[i] ? 1 : 0; }), pre: String(r['予備実験']).toUpperCase() === 'TRUE', pn: String(r['予備実験のひとこと'] || ''), del: r['状態'] === '消した' });
+}
+function enPlan_(id) { const r = readTable_('演示の案').filter(function (x) { return x['案ID'] === String(id); })[0]; if (!r) throw new Error('案が見つかりません。'); return enRow_(r); }
+function enRec_(r) { return { id: String(r['記録ID']), plan: String(r['案ID']), cls: String(r['クラス']), pred: String(r['予想の問いID'] || ''), obs: String(r['気づきの問いID'] || ''), st: String(r['状態'] || '準備'), near: enJson_(r['近い問いの印'], []), memo: String(r['ひとこと'] || ''), num: enJson_(r['数'], null), at: r['日時'] instanceof Date ? r['日時'].getTime() : 0 }; }
+function enRecs_() { return readTable_('演示の記録').map(enRec_).sort(function (a, b) { return b.at - a.at; }); }
+/** 使う前に足りないもの（なければ空） */
+function enLack_(p) {
+  if (p.del) return 'この案は消してあります。';
+  if (!p.pre) return '予備実験の印がない案は、授業で使えません。結果・安全・後ろの席からの見え方を確かめてから、印を付けてください。';
+  if (!p.l || !p.r) return '比べて見せる2つを書いてください。';
+  if (!p.pq || p.pc.filter(Boolean).length < 2) return '予想の問いと、選ぶものを2つ以上書いてください。';
+  return '';
+}
+/** 選べる学習内容：単元の名前から見当づけた範囲。見当がつかないときは、その学年（学年もなければ全部） */
+function enItems_(n) {
+  const g = Number(String(n['学年'] || '').replace(/[^\d]/g, '')), s = qbGuessScope_(String(n['名称'])), L = s.length ? s : Object.keys(CS_).filter(function (k) { return !(g >= 1 && g <= 3) || Number(CS_[k][0]) === g; });
+  return L.reduce(function (a, k) { return a.concat(csItems_(k).map(function (x) { return { c: x.c, s: (L.length > 1 ? CS_[k][0] + '年 ' + CS_[k][1] + '・' : '') + x.s, t: x.t, d: x.d }; })); }, []);
+}
+/** この単元を貫く課題（課題の地図の中心課題）を、クラスごとに。まだ書いていないクラスは入らない */
+function enCenters_(u) { const o = {}; readTable_('課題の地図').forEach(function (r) { if (String(r['単元ID']) !== u) return; const t = String((enJson_(r['内容'], {}) || {}).center || '').trim(); if (t) o[String(r['クラス'])] = t; }); return o; }
+/** 先生：単元の案の一覧 */
+function api_enList(unitId) {
+  requireTeacher_(); const u = String(unitId || ''), n = readTable_('単元').filter(function (x) { return x['単元ID'] === u; })[0]; if (!n) throw new Error('単元が見つかりません。');
+  const R = enRecs_(), A = readTable_('演示の案').filter(function (r) { return r['単元ID'] === u; }).map(enRow_).reverse();
+  A.forEach(function (p) { p.recs = R.filter(function (r) { return r.plan === p.id; }).map(function (r) { return { id: r.id, cls: r.cls, st: r.st, at: r.at }; }); });
+  return { unit: u, plans: A.filter(function (p) { return !p.del; }), trash: A.filter(function (p) { return p.del; }), types: EN_TYPES, ask: EN_ASK, centers: enCenters_(u), items: enItems_(n) };
+}
+/** 先生：案を保存する（id がなければ足す）。返す：{ id, pre }。見せるものを変えたときは、予備実験の印が外れる */
+function api_enSave(o) {
+  requireTeacher_(); o = o || {}; const c = enClean_(o), S = function (v, m) { return String(v == null ? '' : v).trim().slice(0, m); };
+  const row = { '見いださせたいこと': S(o.aim, 300), 'しやすい考え': S(o.mis, 300), '道具': S(o.tool, 300), '時間': Math.max(0, Math.min(50, Math.round(Number(o.min)) || 0)), '型': EN_TYPES.indexOf(o.ty) >= 0 ? o.ty : '', '中身': JSON.stringify(c),
+    '確かめた印': JSON.stringify([0, 1, 2, 3, 4, 5].map(function (i) { return o.ck && o.ck[i] ? 1 : 0; })), '予備実験のひとこと': S(o.pn, 300), '更新日時': new Date() };
+  if (!row['見いださせたいこと'] && !c.l && !c.r) throw new Error('見いださせたいことか、見せるものを書いてください。');
+  return withLock_(function () {
+    if (o.id) {
+      const old = enPlan_(o.id), ch = EN_LOOK.some(function (k) { return old[k] !== c[k]; }); row['案ID'] = old.id; if (ch) row['予備実験'] = '';
+      updateOnly_('演示の案', ['案ID'], row); return { id: old.id, pre: old.pre && !ch };
+    }
+    const u = String(o.unit || ''); if (!readTable_('単元').some(function (x) { return x['単元ID'] === u; })) throw new Error('単元が見つかりません。');
+    row['案ID'] = newId_('EN'); row['単元ID'] = u; row['予備実験'] = ''; row['状態'] = ''; row['作成日時'] = new Date();
+    appendRows_('演示の案', [row]); return { id: row['案ID'], pre: false };
+  });
+}
+/** 先生：予備実験の印（pre）・消す／戻す（del）。消しても記録は残る */
+function api_enMark(id, o) {
+  requireTeacher_(); o = o || {};
+  return withLock_(function () {
+    const p = enPlan_(id), row = { '案ID': p.id, '更新日時': new Date() };
+    if (o.pre !== undefined) { if (o.pre && (!p.l || !p.r)) throw new Error('比べて見せる2つを書いてから、印を付けてください。'); row['予備実験'] = o.pre ? 'TRUE' : ''; p.pre = !!o.pre; }
+    if (o.del !== undefined) { row['状態'] = o.del ? '消した' : ''; p.del = !!o.del; }
+    updateOnly_('演示の案', ['案ID'], row); return { id: p.id, pre: p.pre, del: p.del };
+  });
+}
+/** 先生：授業で使う。記録を1つ作るだけで、生徒にはまだ出ない。終わっていない記録があれば、その続き */
+function api_enUse(cls, id) {
+  requireTeacher_(); cls = String(cls || ''); if (!classStudents_(cls).length) throw new Error('クラスが見つかりません。');
+  return withLock_(function () {
+    const p = enPlan_(id), no = enLack_(p); if (no) throw new Error(no);
+    const old = enRecs_().filter(function (r) { return r.plan === p.id && r.cls === cls && r.st !== '終わり'; })[0]; if (old) return enRecOut_(old);
+    const row = { '記録ID': newId_('ER'), '案ID': p.id, 'クラス': cls, '授業ID': '', '状態': '準備', '日時': new Date() }; appendRows_('演示の記録', [row]); return enRecOut_(enRec_(row));
+  });
+}
+function enRecOut_(r) {
+  const o = { id: r.id, plan: r.plan, cls: r.cls, st: r.st, pred: r.pred, obs: r.obs, sc: [], cur: '' };
+  if (r.obs) { const q = readTable_('問い').filter(function (x) { return x['問いID'] === r.obs; })[0], L = q ? toiRow_(q).scenes : [], k = toiScNow_(L); o.sc = L.map(function (s) { return { k: s.k || '', t: s.t }; }); o.cur = k ? L[k - 1].k || '' : ''; }
+  return o;
+}
+function enScene_(p, r, k) { // 場面を切りかえる。前に出した場面なら、そこへ戻る
+  const name = { L: p.l, R: p.r, B: '並べる', X: p.x }[k]; if (!name) throw new Error('その場面はありません。');
+  const q = readTable_('問い').filter(function (x) { return x['問いID'] === r.obs; })[0]; if (!q) throw new Error('気づきの問いが見つかりません（消されたかもしれません）。');
+  const L = toiRow_(q).scenes, old = L.filter(function (s) { return s.k === k; })[0], at = Math.max(Date.now(), 1 + L.reduce(function (m, s) { return Math.max(m, s.at || 0); }, 0));
+  if (old) old.at = at; else L.push({ t: name, at: at, k: k });
+  toiEdit_(r.cls, function (Q) { Q.forEach(function (v) { if (v.id === r.obs) v.sc = toiScNow_(L); }); return Q; });
+  updateOnly_('問い', ['問いID'], { '問いID': r.obs, '場面の列': JSON.stringify(L) });
+  return L;
+}
+/** 先生：授業中に進める。act：pred（予想を送る）・show（予想を閉じて、気づきを集める）・scene（場面 k に切りかえる）・close（受付を終える） */
+function api_enGo(rid, act, k) {
+  requireTeacher_(); // 授業中に待たせないよう、表は1回にまとめて読み、書くのは変わる行だけ
+  return withLock_(function () { return withTables_(['演示の案', '演示の記録', '問い'], function () {
+    const r = enRecs_().filter(function (x) { return x.id === String(rid); })[0]; if (!r) throw new Error('記録が見つかりません。');
+    const p = enPlan_(r.plan), up = { '記録ID': r.id };
+    if (act === 'pred' || act === 'show') {
+      const no = enLack_(p); if (no) throw new Error(no); if (r.st === '終わり') throw new Error('この演示は終わっています。');
+      if (act === 'pred' ? r.st !== '準備' : r.st === '見せる') return enRecOut_(r); // 2度押し
+      const q = act === 'pred' ? { type: 'pick', text: p.pq, ch: p.pc.filter(Boolean).map(function (t) { return { t: t }; }), when: '演示：予想' } : { type: 'obs', text: EN_ASK, when: '演示' };
+      const now = new Date(), sc = act === 'show' ? [{ t: p.l, at: now.getTime(), k: 'L' }] : [], id = newId_('Q');
+      const row = Object.assign(toiClean_(q), { '問いID': id, 'クラス': r.cls, '状態': '受付中', '作成日時': now, '送った日時': now, '前の問いID': '', '場面の列': sc.length ? JSON.stringify(sc) : '' }), old = act === 'show' ? r.pred : '';
+      appendRows_('問い', [row]); if (old) updateOnly_('問い', ['問いID'], { '問いID': old, '状態': '終了' }); // 準備のまま show に来たときは、予想をとばした
+      toiEdit_(r.cls, function (L) { return [toiPublic_(toiRow_(row))].concat(L.filter(function (v) { return v.id !== old; })); });
+      r.st = up['状態'] = act === 'pred' ? '予想' : '見せる'; if (act === 'pred') r.pred = up['予想の問いID'] = id; else r.obs = up['気づきの問いID'] = id;
+      try { up['授業ID'] = todayLesson_(r.cls).id; } catch (e) {}
+      updateOnly_('演示の記録', ['記録ID'], up);
+      return { id: r.id, plan: r.plan, cls: r.cls, st: r.st, pred: r.pred, obs: r.obs, sc: sc.map(function (s) { return { k: s.k, t: s.t }; }), cur: sc.length ? 'L' : '' };
+    }
+    if (act === 'scene') { if (r.st !== '見せる') throw new Error('気づきを集めている間だけ、切りかえられます。'); const L = enScene_(p, r, String(k)); return { id: r.id, plan: r.plan, cls: r.cls, st: r.st, pred: r.pred, obs: r.obs, sc: L.map(function (s) { return { k: s.k || '', t: s.t }; }), cur: String(k) }; }
+    if (act === 'close' && r.st !== '終わり') {
+      const o = enRecOut_(r), num = enStat_(r, p).num, open = {}; readTable_('問い').forEach(function (x) { if (x['状態'] === '受付中') open[x['問いID']] = 1; });
+      toiEdit_(r.cls, function (L) { return L.filter(function (v) { return v.id !== r.pred && v.id !== r.obs; }); });
+      [r.pred, r.obs].forEach(function (q) { if (q && open[q]) updateOnly_('問い', ['問いID'], { '問いID': q, '状態': '終了' }); });
+      up['状態'] = o.st = '終わり'; up['数'] = JSON.stringify(num); updateOnly_('演示の記録', ['記録ID'], up); return o;
+    }
+    return enRecOut_(r);
+  }); });
+}
+/** 1回分の結果：予想の分かれ方・場面ごとの枚数・出た問い（同じ文は1つにまとめる。名前は渡さない）。元の答えがないときは、残した数だけ */
+function enStat_(r, p) {
+  const A = readTable_('答え'), Q = {}, by = {}, near = {}; r.near.forEach(function (x) { near[x] = 1; });
+  readTable_('問い').forEach(function (x) { if (x['問いID'] === r.pred || x['問いID'] === r.obs) Q[x['問いID']] = toiRow_(x); });
+  const P = r.pred ? A.filter(function (a) { return a['問いID'] === r.pred; }) : [], O = r.obs ? A.filter(function (a) { return a['問いID'] === r.obs; }) : [];
+  if (r.num && !P.length && !O.length) return { num: r.num, qs: [], old: true };
+  const pq = Q[r.pred], oq = Q[r.obs];
+  O.forEach(function (a) {
+    const t = String(a['理由'] || '').trim(); if (!t || !((a['根拠'] !== '' && Number(a['根拠']) === 1) || /[？?]$|(だろう|の|です|ます)か[。]?$/.test(t))) return;
+    const k = t.replace(/[\s　。、，．,.!！?？]/g, '') || t, g = by[k] || (by[k] = { a: String(a['答えID']), t: t, who: {}, near: false }); g.who[String(a['メールアドレス']).toLowerCase()] = 1; if (near[a['答えID']]) g.near = true;
+  });
+  const qs = Object.keys(by).map(function (k) { return { a: by[k].a, t: by[k].t, n: Object.keys(by[k].who).length, near: by[k].near }; }).sort(function (a, b) { return b.n - a.n; });
+  return { qs: qs, old: false, num: { total: classStudents_(r.cls).length, skip: !r.pred, pred: (pq ? pq.ch.map(function (c) { return c.t; }) : p.pc.filter(Boolean)).map(function (t, i) { return { t: t, n: P.filter(function (a) { return a['選択'] !== '' && Number(a['選択']) === i; }).length }; }),
+    sc: ((oq && oq.scenes) || []).map(function (s, i) { return { t: s.t, n: O.filter(function (a) { return a['場面'] !== '' && Number(a['場面']) === i; }).length }; }), cards: O.length, q: qs.length, near: qs.filter(function (q) { return q.near; }).length } };
+}
+/** 先生：1つの案の、クラスごとの結果 */
+function api_enResult(id) {
+  requireTeacher_();
+  return withTables_(['演示の案', '演示の記録', '問い', '答え', '課題の地図'], function () {
+    const p = enPlan_(id); return { plan: p, centers: enCenters_(p.unit), recs: enRecs_().filter(function (r) { return r.plan === p.id && r.st !== '準備'; }).map(function (r) { const s = enStat_(r, p); return { id: r.id, cls: r.cls, st: r.st, at: r.at, memo: r.memo, num: s.num, qs: s.qs, old: s.old }; }) };
+  });
+}
+/** 先生：出た問いの「ねらいに近い」（near：答えIDの一覧）・ひとこと を残す */
+function api_enNote(rid, o) {
+  requireTeacher_(); o = o || {};
+  return withLock_(function () {
+    const r = enRecs_().filter(function (x) { return x.id === String(rid); })[0]; if (!r) throw new Error('記録が見つかりません。'); const row = { '記録ID': r.id };
+    if (o.memo !== undefined) row['ひとこと'] = String(o.memo || '').trim().slice(0, 1000);
+    if (Array.isArray(o.near)) { r.near = o.near.map(String).slice(0, 200); row['近い問いの印'] = JSON.stringify(r.near); row['数'] = JSON.stringify(enStat_(r, enPlan_(r.plan)).num); }
+    updateOnly_('演示の記録', ['記録ID'], row); return true;
+  });
 }
 /* 答えの表：同時にたくさん来ても速いよう、表全体を読む間は順番待ちをしない。行を足すときだけ短く順番待ちをし、直すときはその行だけ書く。消すときは行を詰めない（ほかの人の行がずれないように） */
 function ansHead_() {
