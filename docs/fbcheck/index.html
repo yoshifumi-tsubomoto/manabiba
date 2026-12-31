@@ -1,0 +1,80 @@
+<!DOCTYPE html>
+<html lang="ja"><head><meta charset="utf-8"><title>発表の速さの確認</title>
+<meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex">
+<style>
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:#fff;color:#16242b;font:17px/1.7 "BIZ UDPGothic","Hiragino Sans","Noto Sans JP",system-ui,sans-serif}
+main{max-width:860px;margin:0 auto;padding:28px 18px 60px}
+h1{font-size:30px;line-height:1.3;margin:0 0 8px}h2{font-size:20px;margin:34px 0 6px}p{margin:0 0 10px}
+button{font:inherit;font-weight:700;min-height:48px;padding:8px 22px;border-radius:8px;border:2px solid #1d6a86;background:#1d6a86;color:#fff;cursor:pointer}
+button.s{background:#fff;color:#1d6a86}button:disabled{opacity:.5;cursor:default}button:focus-visible{outline:3px solid #e2ad45;outline-offset:2px}
+#ans{margin:20px 0;padding:18px 20px;border-radius:10px;background:#eaf0f2}#ans b{display:block;font-size:25px;line-height:1.4}
+#ans.ok{background:#d8f0e2}#ans.mid{background:#fbeccb}#ans.ng{background:#f9dde2}
+dl{margin:0;border-top:1px solid #cfd9de}dl div{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.2fr);gap:12px;padding:10px 2px;border-bottom:1px solid #cfd9de}dt{color:#4d5e68}dd{margin:0;font-weight:700}
+.pads{display:grid;grid-template-columns:1fr 1fr;gap:12px}.pads p{margin:0 0 4px;font-weight:700}
+.pad{height:240px;border:2px solid #9fb0b9;border-radius:10px;position:relative;overflow:hidden;background:#fbfcfc}#pa{touch-action:none;cursor:crosshair}
+.pad i{position:absolute;width:20px;height:20px;margin:-10px 0 0 -10px;border-radius:50%;background:#d8283f;left:50%;top:50%}#db{transition:left .07s linear,top .07s linear}
+.mu{color:#4d5e68;font-size:15px}
+@media(max-width:560px){.pad{height:180px}h1{font-size:25px}}
+@media(prefers-reduced-motion:reduce){#db{transition:none}}
+</style></head><body><main>
+<h1>発表を速く映せるかの確認</h1>
+<p>学校のネットワークで、学校の Chromebook から開いて押してください。15秒ほどで結果が出ます。名前やノートは送りません。</p>
+<button id="go">確かめる</button>
+<div id="ans" role="status"><b>まだ確かめていません</b><span></span></div>
+<dl id="dl"></dl>
+<div id="try" hidden><h2>マウスを動かして、ずれを見る</h2>
+<p>左の枠の中で、マウスか指を動かしてください。右の赤い丸は、Firebase から返事が来てから動きます。ほかの人の端末での見え方の目安です。</p>
+<div class="pads"><div><p>発表する人</p><div class="pad" id="pa"><i id="da"></i></div></div><div><p>見る人（目安）</p><div class="pad"><i id="db"></i></div></div></div>
+<p class="mu" id="lag" style="margin-top:8px"></p></div>
+<h2>結果を控える</h2>
+<p><button class="s" id="copy" disabled>結果をコピー</button> <span id="cp" class="mu"></span></p>
+<h2>このページがしていること</h2>
+<p class="mu">Firebase で動いている、だれでも読める公開のデータベース（アメリカにある Hacker News のもの）につなぎ、返事が来るまでの時間を20回測ります。送るのは中身のない合図だけです。マウスの位置も送らず、この端末の中だけで使います。実際に使うときは日本に近い場所のものを選べるので、これより速くなる見込みです。</p>
+<p class="mu">わかるのは、このネットワークから Firebase につながるかどうかと、そのときの速さです。40人が同時に使ったときの速さは、わかりません。</p>
+</main>
+<script>
+{
+const $=i=>document.getElementById(i),HOST='hacker-news.firebaseio.com',ASIA='https://manabiba-test.asia-southeast1.firebasedatabase.app/.json';
+let ws=null,n=0,wait=new Map(),out='',res={};
+const lim=(p,ms)=>Promise.race([p,new Promise((_,j)=>setTimeout(()=>j(new Error('時間切れ')),ms))]);
+const row=()=>{$('dl').replaceChildren(...Object.entries(res).map(([k,v])=>{const d=document.createElement('div'),t=document.createElement('dt'),x=document.createElement('dd');t.textContent=k;x.textContent=v;d.append(t,x);return d}))};
+const ans=(c,b,s)=>{$('ans').className=c;$('ans').firstChild.textContent=b;$('ans').lastChild.textContent=s};
+const open=()=>new Promise((ok,ng)=>{
+  const w=new WebSocket('wss://'+HOST+'/.ws?v=5');let up=false;
+  w.onmessage=e=>{let m;try{m=JSON.parse(e.data)}catch(_){return}if(!m||!m.d)return;
+    if(m.t==='c'){if(m.d.t==='h'&&!up){up=true;ws=w;ok()}else if(m.d.t==='r'||m.d.t==='s')w.close();return}
+    const f=wait.get(m.d.r);if(f){wait.delete(m.d.r);f()}};
+  w.onerror=()=>ng(new Error('つながらない'));w.onclose=()=>{if(ws===w)ws=null;ng(new Error('切れた'))};
+  setTimeout(()=>{if(!up)w.close()},12000)});
+const ping=()=>new Promise((ok,ng)=>{if(!ws||ws.readyState!==1)return ng(new Error('切れた'));const r=++n,t=performance.now();wait.set(r,()=>ok(performance.now()-t));ws.send(JSON.stringify({t:'d',d:{r,a:'s',b:{c:{}}}}))});
+const sec=ms=>(ms/1000).toFixed(2)+'秒';
+async function run(){
+  $('go').disabled=true;$('copy').disabled=true;$('try').hidden=true;$('cp').textContent='';if(ws)ws.close();ws=null;wait.clear();res={};row();ans('','確かめています…','そのままお待ちください');
+  let v=[],err='';
+  try{await lim(open(),13000);res['速い通信（WebSocket）']='つながった';row();for(let i=0;i<20;i++){v.push(await lim(ping(),5000));await new Promise(r=>setTimeout(r,150))}}catch(e){err=e.message;if(!v.length)res['速い通信（WebSocket）']=ws?'つながったが、返事がない':'つながらない'}
+  row();
+  let web=false;try{const r=await lim(fetch('https://'+HOST+'/v0/maxitem.json',{cache:'no-store'}),10000);web=r.ok&&typeof await r.json()==='number'}catch(e){}
+  res['ふつうの通信（https）']=web?'つながった':'つながらない';row();
+  let as=false;try{await lim(fetch(ASIA,{mode:'no-cors',cache:'no-store'}),10000);as=true}catch(e){}
+  res['日本に近い場所のアドレス']=as?'返事が来た':'返事が来ない';
+  if(v.length){const s=[...v].sort((a,b)=>a-b),md=s[s.length>>1],mx=s[s.length-1],in5=v.filter(x=>x<=500).length;
+    res['返事までの時間（まん中の値）']=sec(md);res['いちばん遅かったとき']=sec(mx);res['0.5秒以内だった回数']=in5+'回（'+v.length+'回のうち）';
+    if(v.length<20)ans('mid','つながりましたが、途中で切れました','もう一度、確かめてください。');
+    else if(in5>=19)ans('ok','使えそうです','Firebase につながり、ほぼ毎回0.5秒以内に返事が来ました。');
+    else ans('mid','つながりますが、遅いことがあります','0.5秒をこえたことが'+(20-in5)+'回ありました。時間を変えて、もう一度確かめてください。');
+    $('try').hidden=false}
+  else if(web)ans('mid','一部だけつながります','ふつうの通信はできますが、速い通信が止められているようです。');
+  else ans('ng','つながりません','Firebase が止められているか、インターネットにつながっていません。ほかのページが開けるなら、止められているようです。');
+  row();const d=new Date();out='発表の速さの確認　'+d.toLocaleString('ja-JP')+'\n結果：'+$('ans').firstChild.textContent+'\n'+Object.entries(res).map(([k,x])=>k+'：'+x).join('\n')+(err?'\n止まったところ：'+err:'')+'\nブラウザ：'+navigator.userAgent;
+  $('copy').disabled=false;$('go').disabled=false;$('go').textContent='もう一度確かめる'}
+$('go').onclick=run;
+let last=0,used=0;
+$('pa').addEventListener('pointermove',e=>{const r=$('pa').getBoundingClientRect(),x=(e.clientX-r.left)/r.width*100,y=(e.clientY-r.top)/r.height*100;$('da').style.left=x+'%';$('da').style.top=y+'%';
+  const t=performance.now();if(t-last<70)return;last=t;
+  if(used>=600){$('lag').textContent='お試しはここまでです。続けるときは、もう一度確かめるを押してください。';return}used++;
+  ping().then(ms=>{$('db').style.left=x+'%';$('db').style.top=y+'%';$('lag').textContent='いまの遅れ：'+sec(ms)},()=>{$('lag').textContent='通信が切れました。もう一度確かめるを押してください。'})});
+$('go').addEventListener('click',()=>{used=0});
+$('copy').onclick=async()=>{let ok=false;try{await navigator.clipboard.writeText(out);ok=true}catch(_){const a=document.createElement('textarea');a.value=out;document.body.append(a);a.select();try{ok=document.execCommand('copy')}catch(_){}a.remove()}$('cp').textContent=ok?'コピーしました':'コピーできませんでした。画面の写真を撮ってください'};
+}
+</script></body></html>
