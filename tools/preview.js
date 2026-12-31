@@ -11,7 +11,7 @@ function template(src, ctx) { // Apps Script の HTML テンプレートと同�
   js += '__o+=' + JSON.stringify(src.slice(at)) + ';return __o;';
   return new Function('__e', ...Object.keys(ctx), js)(escH, ...Object.values(ctx));
 }
-const T = { email: 'sensei@example.invalid', isTeacher: true, student: null }, S = { email: 's01@example.invalid', isTeacher: false, student: { grade: '2', cls: 'A', no: '1', name: '青木 ゆい' } };
+const T = { email: 'sensei@example.invalid', isTeacher: true, student: null }, S = { email: 's01@example.invalid', isTeacher: false, student: { grade: '2', cls: 'A', no: '1', name: 'あられ ゆい' } };
 const tn = { group: 'teach', reflectForm: '', reflectView: '' }, en = { group: 'eval', hw: 'hw.html', eval: 'eval.html', grade: 'grade.html', reflectForm: '', reflectView: '' };
 ['start', 'toi', 'kmap', 'hwout', 'board', 'prep'].forEach((k) => { tn[k] = 'teacher.html'; });
 const P = [['student.html', 'student', S, null, '', '生徒用', 'r-s'], ['teacher.html', 'teach', T, tn, '', '教師用', 'r-t'], ['hw.html', 'teach', T, en, 'hw', '評価用', 'r-e'], ['eval.html', 'eval', T, en, '', '評価用', 'r-e'], ['grade.html', 'grade', T, en, '', '評価用', 'r-e']];
