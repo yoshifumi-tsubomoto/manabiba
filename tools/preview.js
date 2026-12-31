@@ -22,6 +22,6 @@ P.forEach(([file, page, me, nav, tab, rn, rc]) => {
   let mock = demo.slice(a, b); const mark = '  function pick(fn, args) {'; if (mock.indexOf(mark) < 0) throw new Error('見本のデータの形が変わっています：' + file);
   mock = mock.replace(mark, () => extra + '\n' + mark);
   const ver = (/^const APP_VERSION = '([^']*)'/m.exec(gs) || [])[1];
-  const out = template(html, { data: { page, me, tab, lesson: '', group: tab === 'hw' ? 'eval' : '' }, role: { name: rn, cls: rc, group: '' }, nav, appName: 'マナビバ', appVersion: ver, versionUrl: '' });
+  const out = template(html, { json: (v) => JSON.stringify(v), scr: { v: 'preview', url: 'student.html' }, data: { page, me, tab, lesson: '', group: tab === 'hw' ? 'eval' : '' }, role: { name: rn, cls: rc, group: '' }, nav, appName: 'マナビバ', appVersion: ver, versionUrl: '' });
   fs.writeFileSync(path.join(OUT, file), out.replace('<head>', () => '<head>' + mock)); console.log('preview/' + file);
 });

@@ -1,0 +1,3 @@
+# 公開前の検査（非公開の開発用 tools/pubcheck.py）で、わざと公開しているもの
+docs\.google\.com/spreadsheets/d/1HAFFtpgtuyuNbEEMbqHn4qJ3V7FpMtJ_gKpk369gIM8 # 配布用のテンプレート（中身は架空）
+^docs/icon\.png$ # アプリのアイコン
